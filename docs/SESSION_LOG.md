@@ -36,7 +36,10 @@ has the full history. Read with `CLAUDE.md`, `docs/AGENTIC_ENGINE.md`, `docs/DEP
   Shopping, App; Meta Leads, Traffic, Sales, Awareness, Engagement, App Promotion.
 - Postgres SKIP LOCKED job queue, per-ad-account concurrency cap, standalone worker process.
 - Brain: Claude subscription via MCP `factory_*` tools when no API key (`AGENTIC_BRAIN=claude`); API key pool optional.
-- Hosting: Replit **Reserved VM** (Autoscale sleeps and would stop workers).
+- Hosting (final): **Hostinger VPS KVM 2** (India, Ubuntu 24.04, 8 GB RAM), IP `191.215.54.246`, hostname `srv2285402.hstgr.cloud`.
+  Hostinger shared/managed Node hosting was rejected (apps sleep, MySQL only). Replit Reserved VM remains a fallback.
+- Domain (final): **main domain `digitalrubix.co`** (no subdomain), DNS on Cloudflare. A `@` → 191.215.54.246, CNAME `www` → digitalrubix.co.
+  The owner accepted that the old Replit site on this domain goes away. The free Hostinger domain `digtialrubix.tech` (misspelled) is unused.
 
 ## Critical findings during the chat
 - Google Ads API **v20 was sunset June 2026** → code moved to v26 (`GOOGLE_ADS_API_VERSION`).
@@ -57,11 +60,38 @@ has the full history. Read with `CLAUDE.md`, `docs/AGENTIC_ENGINE.md`, `docs/DEP
    Demand Gen + Display, API v26) · 5. Meta OAuth v25 + scopes ·
 6. Round 3 (approved rules in playbooks, Claude brain mode, optional dev token, deploy guide) · 7. This log + rules export.
 
+## Deployment status (17 Dec 2026, 19:15 IST)
+Done by the owner in the Hostinger web console (as root):
+- `apt update && apt upgrade -y`; installed git, curl, gh; Node 22.24 (nodesource); `npm i -g @anthropic-ai/claude-code`.
+- `gh auth login` as abhijeet548 (web device flow, no token in chat); repo cloned to `/opt/ads`.
+- Claude Code v2.1.x running in `/opt/ads`, logged in with the owner's **Claude Pro** subscription, auto mode on.
+- Cloudflare: both records set to **DNS only (grey cloud)** so certbot HTTP-01 works. (While proxied, the site showed
+  Cloudflare 525 SSL handshake — expected, nothing was listening on 443 yet.)
+
+Still to do on the server (Claude Code there):
+1. PostgreSQL 16 + DB `digital_rubix` / user `rubix` (password generated with openssl, stored only in `.env`).
+2. `.env` from `.env.example`: `PUBLIC_URL=https://digitalrubix.co`,
+   `ALLOWED_ORIGINS=https://digitalrubix.co,https://www.digitalrubix.co`, `SESSION_SECRET` (openssl rand -hex 32),
+   `AGENTIC_BRAIN=claude`, `AGENTIC_WORKERS_IN_API=true` (single process is fine on 8 GB), `GOOGLE_ADS_API_VERSION=v26`.
+   Owner types `ADMIN_EMAILS` / `ADMIN_SEED_PASSWORD` himself.
+3. `pnpm install`, `pnpm typecheck` (first real run — fix errors, commit), `pnpm db:push`, build web + API,
+   copy web `dist/public` into API `dist/public`, pm2 start + `pm2 save` + `pm2 startup`.
+4. nginx reverse proxy → 127.0.0.1:8080 (`proxy_buffering off` for SSE and `/mcp/sse`, long read timeout),
+   certbot for digitalrubix.co + www, ufw allow OpenSSH + Nginx Full.
+5. Then owner: Cloudflare proxy back on (orange) + SSL/TLS mode **Full (strict)**.
+
+## Owner preferences for working style
+- Writes in Hinglish; wants autonomous "do needful" work with decisions taken and explained briefly.
+- Hard rule: nothing that spends money goes live without his review (everything built PAUSED).
+- Secrets (passwords, keys, tokens) are never pasted in chat — he types them on the server.
+- Prefers step-by-step instructions with copy-paste commands and screenshots for checking.
+
 ## Open items / next steps
 1. `pnpm install && pnpm typecheck` — fix any real type errors (previous checks ran without dependencies).
-2. Deploy on Replit Reserved VM per `docs/DEPLOY.md`; set secrets; Google Cloud + Meta app redirect URIs.
+2. Finish the VPS deploy (section above); then Google Cloud OAuth client (redirect `https://digitalrubix.co/api/oauth/google/callback`)
+   and Meta app (redirect `https://digitalrubix.co/api/oauth/meta/callback`); owner pastes their secrets in Admin → Integrations.
 3. Collect account IDs (guides in the chat; summary: Google customer/MCC IDs, Cloud project + OAuth client;
    Meta business ID, act_ IDs, Page/IG IDs, Pixel IDs, lead form IDs, app ID).
-4. Add the claude.ai custom connector (`<PUBLIC_URL>/mcp/sse`), run first paused test builds, fix what live APIs reject.
+4. Add the claude.ai custom connector (`https://digitalrubix.co/mcp/sse`), run first paused test builds, fix what live APIs reject.
 5. Answer: which states are the projects RERA-registered in.
 6. Later: PMax image linking, Demand Gen video ads, replace legacy YouTube tool.

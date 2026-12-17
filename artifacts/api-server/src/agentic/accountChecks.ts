@@ -203,6 +203,26 @@ async function checkLandingPage(url: string): Promise<CheckItem> {
 
 const hostOf = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return ""; } };
 
+// R3 decision (17 Dec 2026): QR code on the creatives of every Indian real-estate project whose state RERA issued one;
+// in Maharashtra and Uttar Pradesh it is mandatory, so go-live is blocked until the reviewer confirms it.
+const QR_MANDATORY: { state: string; test: (b: Brief) => boolean }[] = [
+  { state: "Maharashtra", test: (b) => /maharera/i.test(b.reraWebsite ?? "") || /^P5\d{10}$/i.test((b.reraNumber ?? "").trim())
+      || b.locations.some((l) => /\b(maharashtra|mumbai|thane|navi mumbai|pune|pimpri|chinchwad|nagpur|nashik|aurangabad|kalyan|panvel|vasai|virar)\b/i.test(l)) },
+  { state: "Uttar Pradesh", test: (b) => /up-?rera/i.test(b.reraWebsite ?? "") || /^UPRERA/i.test((b.reraNumber ?? "").trim())
+      || b.locations.some((l) => /\b(uttar pradesh|noida|greater noida|ghaziabad|lucknow|kanpur|agra|varanasi|prayagraj|meerut|mathura|vrindavan)\b/i.test(l)) },
+];
+
+export function reraQrCheck(campaignType: string, brief: Brief): CheckItem | null {
+  const realEstate = (brief.vertical ?? "").toLowerCase().replace(/[\s-]/g, "_") === "real_estate";
+  if (!realEstate || !brief.reraNumber || campaignType === "google_search") return null; // Search ads carry no images
+  const base = { id: "rera_qr", label: "RERA QR code on images" };
+  if (brief.reraQrOnImages === true) return { ...base, result: "pass", detail: "confirmed by reviewer" };
+  const state = QR_MANDATORY.find((s) => s.test(brief))?.state;
+  return state
+    ? { ...base, result: "fail", detail: `${state} RERA requires the project QR code on every ad image/video. Check the creatives, then confirm.` }
+    : { ...base, result: "warn", detail: "Our rule: put the state RERA QR code on all images if the state issued one. Check the creatives, then confirm." };
+}
+
 export async function runPreflight(run: {
   userId: string; platform: string; campaignType: string; adAccountId: string | null; brief: unknown; spec: unknown; createdEntities: unknown;
 }): Promise<Preflight> {
@@ -323,6 +343,10 @@ export async function runPreflight(run: {
       items.push({ id: "extensions", label: "Sitelinks + callouts", result: sl >= 4 && co >= 4 ? "pass" : "warn", detail: `${sl} sitelinks, ${co} callouts (minimum 4 each)` });
     }
   }
+
+  // 9. RERA QR code on creatives (R3).
+  const qr = reraQrCheck(run.campaignType, brief);
+  if (qr) items.push(qr);
 
   // Unknown account/campaign state blocks too: never enable on an unknown that matters.
   const blocking = items.filter((i) => i.result === "fail" || (i.result === "unknown" && (i.id === "account" || i.id === "campaign")));

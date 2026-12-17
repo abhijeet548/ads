@@ -190,8 +190,12 @@ router.post("/runs/:id/preflight", async (req, res) => {
     res.status(409).json({ error: "Preflight applies to new builds awaiting review" }); return;
   }
   try {
+    // The reviewer confirms the RERA QR code is on the creatives (R3); recorded on the brief with who/when.
+    if (req.body?.confirmReraQr === true) {
+      run.brief = { ...((run.brief as object) ?? {}), reraQrOnImages: true, reraQrConfirmedBy: user.email ?? user.id, reraQrConfirmedAt: new Date().toISOString() };
+    }
     const preflight = await runPreflight(run);
-    await db.update(agentRuns).set({ validation: { ...((run.validation as object) ?? {}), preflight }, updatedAt: new Date() }).where(eq(agentRuns.id, run.id));
+    await db.update(agentRuns).set({ brief: run.brief as any, validation: { ...((run.validation as object) ?? {}), preflight }, updatedAt: new Date() }).where(eq(agentRuns.id, run.id));
     res.json({ preflight });
   } catch (e) {
     res.status(502).json({ error: (e as Error).message });

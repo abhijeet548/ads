@@ -138,7 +138,7 @@ The repo’s campaigns are mostly Indian real estate with NRI targeting, so this
 | --- | --- | --- | --- | --- |
 | R1 | India-only real estate: target the specific city (not all of India), INR budgets, Leads objective by default. | MCP prompt | Keep | Approve |
 | R2 | Every Indian project ad shows the RERA registration number and the state RERA website; briefs without them are stopped at intake. | RERA Act s.11(2) | New | Approve |
-| R3 | Images carry the project’s RERA QR code where the state requires it (reported for Maharashtra, Uttar Pradesh, Gujarat, Kerala, Tamil Nadu; confirm per project). | State RERA orders | New | Approve |
+| R3 | Images/videos carry the project’s RERA QR code wherever the state RERA issued one (owner decision 17 Dec 2026: all states). Mandatory in Maharashtra and Uttar Pradesh: go-live is blocked until the reviewer confirms. Other states: warning + confirm. Enforced in the go-live preflight (`rera_qr`); Search campaigns exempt (no images). | State RERA orders | Built | Approved |
 | R4 | Age 25-60 only for India-only audiences; never on audiences in the US, Canada or Europe. | MCP prompt, corrected (C3) | Conflict | Approve |
 | R5 | NRI campaigns (UAE, Singapore, UK, Canada, Australia) are built one per region so each region’s housing rules apply cleanly. | Repo campaign notes | New | Approve |
 | R6 | Use the client’s own audience list as Search observation and as the PMax signal with property-buyer interests; exclude converted leads once that list exists. | Repo campaign notes | Keep | Approve |

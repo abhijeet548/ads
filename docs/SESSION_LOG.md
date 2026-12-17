@@ -171,6 +171,9 @@ usable (119-740-8447: 8 primary conversion actions but 0 conversions in 30 days)
 108-654-2999 → 403 (not reachable via this login; maybe needs another login-customer-id). Meta act_90256790 "Milestone"
 INR active; its pixel last fired Dec 2020 → a Sales build there would be blocked. Account image names are "WhatsApp Image…",
 so reuse correctly does nothing until assets are named by project.
+**RERA QR rule (R3) decided + built:** owner said "do best" → QR on creatives for every Indian real-estate project; Maharashtra/UP
+(detected from RERA website, MahaRERA number format, or city) block go-live until the reviewer clicks "I checked: RERA QR
+code is on all images" (recorded with name + time); other states warn. Search campaigns skip it (no images).
 **Critical bug fixed: Google tokens never refreshed in the tools** (every Google call failed 1 h after connecting).
 
 ## Owner preferences for working style
@@ -183,5 +186,5 @@ so reuse correctly does nothing until assets are named by project.
 1. Owner: change the admin password in Settings (it was shared in chat).
 2. First paused test builds (one Google Search, one Meta Leads) from a real brief; fix what live APIs reject.
 3. Meta token expires 15 Feb 2027 → reconnect Meta before then (consider an expiry reminder in the app).
-4. Answer: which states are the projects RERA-registered in.
+4. ~~RERA states~~ decided 17 Dec 2026: QR code on all projects' creatives; MH + UP mandatory (blocks go-live until reviewer confirms). Built.
 5. Later: PMax image linking, Demand Gen video ads, replace legacy YouTube tool; token refresh for LinkedIn/TikTok/Amazon/Microsoft.

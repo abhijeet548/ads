@@ -358,8 +358,9 @@ function Json({ value }: { value: unknown }) {
 
 const PF_ICON: Record<string, string> = { pass: "✅", warn: "⚠️", fail: "❌", unknown: "❔" };
 
-function Preflight({ run, onRecheck, pending }: { run: any; onRecheck: () => void; pending: boolean }) {
+function Preflight({ run, onRecheck, onConfirmQr, pending }: { run: any; onRecheck: () => void; onConfirmQr: () => void; pending: boolean }) {
   const pf = run.validation?.preflight;
+  const qr = pf?.items.find((i: any) => i.id === "rera_qr" && i.result !== "pass");
   return (
     <div className={`rounded border p-2 text-xs ${pf && !pf.ok ? "border-red-300 bg-red-50" : "border-slate-200"}`}>
       <div className="mb-1 flex items-center justify-between">
@@ -370,6 +371,11 @@ function Preflight({ run, onRecheck, pending }: { run: any; onRecheck: () => voi
         <ul className="space-y-0.5">
           {pf.items.map((i: any) => <li key={i.id}>{PF_ICON[i.result] ?? "•"} <b>{i.label}:</b> {i.detail}</li>)}
         </ul>
+      )}
+      {qr && (
+        <Button size="sm" variant="outline" className="mt-1" disabled={pending} onClick={() => { if (confirm("Confirm: the RERA QR code is printed on ALL images/videos of this campaign?")) onConfirmQr(); }}>
+          I checked: RERA QR code is on all images
+        </Button>
       )}
       {pf && <div className="mt-1 text-muted-foreground">Checked {new Date(pf.checkedAt).toLocaleString()}. Approving re-runs these checks on live data.</div>}
     </div>
@@ -417,7 +423,7 @@ function RunSheet({ runId, onClose, onOpen }: { runId: string | null; onClose: (
                       {run.brief.monthlyBudget ? <> (plan {Number(run.brief.monthlyBudget).toLocaleString()} {run.brief.currency ?? ""}/month)</> : null}
                     </div>
                   )}
-                  {!["optimize", "edit"].includes(run.kind) && <Preflight run={run} onRecheck={() => act.mutate({ path: "preflight" })} pending={act.isPending} />}
+                  {!["optimize", "edit"].includes(run.kind) && <Preflight run={run} onRecheck={() => act.mutate({ path: "preflight" })} onConfirmQr={() => act.mutate({ path: "preflight", body: { confirmReraQr: true } })} pending={act.isPending} />}
                   {run.validation?.warnings?.length > 0 && (
                     <div className="rounded bg-amber-50 p-2 text-xs"><b>Flags for reviewer:</b><ul className="list-disc pl-4">{run.validation.warnings.map((w: string, i: number) => <li key={i}>{w}</li>)}</ul></div>
                   )}
@@ -735,10 +741,11 @@ const FIELD_LABELS: Record<string, string> = {
   landingPageUrl: "Landing page URL", dailyBudget: "Daily budget (account currency)", locations: "Locations (comma separated)",
   imageUrls: "Landscape / main image URLs (comma separated)", squareImageUrls: "Square image URLs (comma separated)", logoUrl: "Square logo URL",
   metaPageId: "Facebook Page ID", leadFormId: "Lead form ID", pixelId: "Pixel ID", merchantCenterId: "Merchant Center ID",
+  reraQrOnImages: "RERA QR code on images? (yes/no)",
   monthlyBudget: "Monthly budget cap (optional; checked before go-live)", currency: "Currency (leave empty: taken from the ad account)",
   appId: "App ID", appStore: "App store (GOOGLE_APP_STORE / APPLE_APP_STORE)", youtubeVideoUrl: "YouTube video URL",
 };
-const OPTIONAL_FIELDS = ["monthlyBudget", "currency", "vertical", "reraNumber", "reraWebsite", "audience", "usps", "offers", "phone", "competitors", "startDate", "endDate", "notes"];
+const OPTIONAL_FIELDS = ["monthlyBudget", "currency", "vertical", "reraNumber", "reraWebsite", "reraQrOnImages", "audience", "usps", "offers", "phone", "competitors", "startDate", "endDate", "notes"];
 const LIST_FIELDS = new Set(["locations", "imageUrls", "squareImageUrls", "usps", "competitors", "videoUrls"]);
 
 function BriefForm() {

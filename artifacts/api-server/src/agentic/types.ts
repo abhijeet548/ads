@@ -65,7 +65,9 @@ export const BriefSchema = z.object({
   vertical: z.string().optional(),                 // e.g. "real_estate"
   reraNumber: z.string().optional(),
   reraWebsite: z.string().optional(),
-  reraExempt: z.string().optional(),               // reason, e.g. "project has OC"
+  reraExempt: z.string().optional(),
+  // RERA QR code printed on the ad images/videos (TRAINER_RULES R3). Confirmed by the reviewer at go-live.
+  reraQrOnImages: z.preprocess((v) => typeof v === "string" ? (v.trim() === "" ? undefined : /^(y|yes|true|1|haan|ha)$/i.test(v.trim())) : v, z.boolean().optional()),               // reason, e.g. "project has OC"
   competitors: z.array(z.string()).optional(),
   conversionTracking: z.boolean().optional(),
   // Free-form notes the trainer/user wants honoured

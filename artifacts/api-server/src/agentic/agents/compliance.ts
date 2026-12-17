@@ -99,7 +99,7 @@ export function applyCompliance(platform: string, brief: Brief, specIn: unknown)
       for (const { at, value } of mustCarry) {
         if (!value.includes(brief.reraNumber)) errors.push(`${at}: must include the RERA number ${brief.reraNumber}`);
       }
-      warnings.push(`RERA website for this project: ${brief.reraWebsite ?? "(add reraWebsite to the brief)"}; images must carry the state RERA QR code where required.`);
+      warnings.push(`RERA website for this project: ${brief.reraWebsite ?? "(add reraWebsite to the brief)"}; images must carry the state RERA QR code (mandatory in Maharashtra and UP; our rule: everywhere it was issued) — confirmed at go-live.`);
     }
 
     if (platform === "meta_ads") {

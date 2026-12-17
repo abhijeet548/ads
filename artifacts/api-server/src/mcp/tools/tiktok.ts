@@ -1,4 +1,4 @@
-import { withRetry, formatApiError } from "../../utils/retry.js";
+import { withRetry, formatApiError, isRejectedBeforeWrite } from "../../utils/retry.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { db } from "@workspace/db";
@@ -25,7 +25,7 @@ async function callTikTokApi(accessToken: string, path: string, method = "GET", 
     const data = await res.json() as any;
     if (data.code !== 0) throw new Error(`TikTok API: ${data.message}`);
     return data.data;
-  }, { maxAttempts: 3, initialDelayMs: 1000 });
+  }, { maxAttempts: 3, initialDelayMs: 1000, ...(method === "GET" ? {} : { retryOn: isRejectedBeforeWrite }) });
 }
 
 function noAccount() {

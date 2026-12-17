@@ -1,4 +1,4 @@
-import { withRetry, formatApiError } from "../../utils/retry.js";
+import { withRetry, formatApiError, isRejectedBeforeWrite } from "../../utils/retry.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { db } from "@workspace/db";
@@ -34,9 +34,9 @@ async function postMetaApi(accessToken: string, path: string, body: Record<strin
       body: JSON.stringify({ ...body, access_token: accessToken }),
     });
     const data: any = await res.json();
-    if (data.error) throw new Error(`Meta API error: ${data.error.message}`);
+    if (data.error) throw new Error(`Meta API error (#${data.error.code}): ${data.error.message}`);
     return data;
-  }, { maxAttempts: 3, initialDelayMs: 1000 });
+  }, { maxAttempts: 3, initialDelayMs: 1000, retryOn: isRejectedBeforeWrite });
 }
 
 function noAccount() {

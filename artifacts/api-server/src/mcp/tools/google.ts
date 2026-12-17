@@ -1,4 +1,4 @@
-import { withRetry, formatApiError } from "../../utils/retry.js";
+import { withRetry, formatApiError, isRejectedBeforeWrite, isGoogleAdsRead } from "../../utils/retry.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { db } from "@workspace/db";
@@ -103,7 +103,7 @@ async function callGoogleApi(
       throw new Error(`Google Ads API error ${res.status}: ${detail}`);
     }
     return res.json() as Promise<unknown>;
-  }, { maxAttempts: 3, initialDelayMs: 1000 });
+  }, { maxAttempts: 3, initialDelayMs: 1000, ...(isGoogleAdsRead(method, path) ? {} : { retryOn: isRejectedBeforeWrite }) });
 }
 
 function noAccount() {

@@ -40,6 +40,29 @@ export async function withRetry<T>(
   throw lastErr;
 }
 
+/**
+ * Retry rule for WRITES (create/update): retry only when the platform clearly refused the request before doing
+ * anything (rate limit / quota). Never after a timeout, dropped connection or 5xx: the object may already exist and a
+ * blind retry creates a duplicate campaign/ad set/ad. Those cases fail loudly; the engine's ledger + healer decide
+ * (rules C6/O6). Meta rate-limit codes: 4, 17, 32, 613, 80000-80014.
+ */
+export function isRejectedBeforeWrite(err: Error): boolean {
+  const m = err.message.toLowerCase();
+  return (
+    /\b429\b/.test(m) ||
+    m.includes("rate limit") ||
+    m.includes("request limit") ||
+    m.includes("too many calls") ||
+    m.includes("resource_exhausted") ||
+    /\(#(4|17|32|613|800\d\d)\)/.test(m)
+  );
+}
+
+/** Google Ads uses POST for some reads (search, suggest, generate*); everything else non-GET is a write. */
+export function isGoogleAdsRead(method: string, path: string): boolean {
+  return method === "GET" || /:(search|searchStream|suggest|generate[A-Za-z]*)$/.test(path.split("?")[0]);
+}
+
 export function mcpError(message: string, hint?: string): { content: Array<{ type: "text"; text: string }>; isError: true } {
   const parts = [message];
   if (hint) parts.push(`\nHint: ${hint}`);

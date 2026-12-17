@@ -7,7 +7,7 @@ import type { BuildStep, PlaybookDefinition } from "../types.js";
  * Template scope available to steps: brief, spec, entities, derived, defaults, item, $index.
  */
 
-const G = "{{brief.adAccountId}}"; // Google customerId (optional — tool falls back to active account)
+const G = "{{brief.adAccountId}}"; // Google customerId: required in every Google playbook (rule P1: never fall back to a default account)
 
 /** Trainer rules approved on 17 Dec 2026 (doc "Digital Rubix — Trainer Rules for Approval", all rows Approve). IDs match the doc. */
 const PROCESS_RULES = [
@@ -102,7 +102,7 @@ const googleSearch: PlaybookDefinition = {
   description: "Google Search: keyword research → themed ad groups → RSAs → assets (sitelinks, callouts, snippets, call) → negatives.",
   status: "stable",
   specKind: "google_search",
-  requiredBriefFields: ["businessName", "product", "landingPageUrl", "dailyBudget", "locations"],
+  requiredBriefFields: ["adAccountId", "businessName", "product", "landingPageUrl", "dailyBudget", "locations"],
   defaults: { phoneCountryCode: "IN", minAdGroups: 2 },
   rules: GOOGLE_RULES,
   research: { googleKeywords: true, googleGeo: true },
@@ -185,7 +185,7 @@ const googlePmax: PlaybookDefinition = {
   description: "Performance Max: asset group with headlines/descriptions, geo targeting and search themes.",
   status: "stable",
   specKind: "google_pmax",
-  requiredBriefFields: ["businessName", "product", "landingPageUrl", "dailyBudget", "locations"],
+  requiredBriefFields: ["adAccountId", "businessName", "product", "landingPageUrl", "dailyBudget", "locations"],
   defaults: {},
   rules: [...GOOGLE_RULES, "PMax: write 5+ headlines (≤30 chars) and 4+ descriptions (≤90 chars, first one ≤60). Search themes = high-intent phrases from research."],
   research: { googleKeywords: true, googleGeo: true },
@@ -222,7 +222,7 @@ const googleDisplay: PlaybookDefinition = {
   description: "Display: campaign + geo + display ad group + responsive display ad from landscape, square and logo images.",
   status: "stable",
   specKind: "google_display",
-  requiredBriefFields: ["businessName", "product", "landingPageUrl", "dailyBudget", "locations", "imageUrls", "squareImageUrls", "logoUrl"],
+  requiredBriefFields: ["adAccountId", "businessName", "product", "landingPageUrl", "dailyBudget", "locations", "imageUrls", "squareImageUrls", "logoUrl"],
   defaults: {},
   rules: [...GOOGLE_RULES, "Display: 5 short headlines (≤30), 1 long headline (≤90), up to 5 descriptions (≤90); images must be landscape 1.91:1 and square 1:1 plus a square logo."],
   research: { googleGeo: true },
@@ -262,7 +262,7 @@ const googleDemandGen: PlaybookDefinition = {
   description: "Demand Gen (YouTube, Discover, Gmail): campaign → image uploads → ad group with locations → multi-asset image ad.",
   status: "stable",
   specKind: "google_demandgen",
-  requiredBriefFields: ["businessName", "product", "landingPageUrl", "dailyBudget", "locations", "logoUrl"],
+  requiredBriefFields: ["adAccountId", "businessName", "product", "landingPageUrl", "dailyBudget", "locations", "logoUrl"],
   defaults: {},
   rules: [
     ...GOOGLE_RULES,
@@ -311,7 +311,7 @@ const googleVideo: PlaybookDefinition = {
   description: "YouTube video campaign. The underlying tool creates a legacy Video Action campaign, which Google has merged into Demand Gen; prefer google_demandgen until Demand Gen video ads are added.",
   status: "beta",
   specKind: "google_video",
-  requiredBriefFields: ["businessName", "product", "landingPageUrl", "dailyBudget", "locations", "youtubeVideoUrl"],
+  requiredBriefFields: ["adAccountId", "businessName", "product", "landingPageUrl", "dailyBudget", "locations", "youtubeVideoUrl"],
   defaults: {},
   rules: GOOGLE_RULES,
   research: {},
@@ -331,7 +331,7 @@ const googleShopping: PlaybookDefinition = {
   description: "Standard Shopping campaign linked to a Merchant Center account.",
   status: "beta",
   specKind: "google_shopping",
-  requiredBriefFields: ["businessName", "product", "landingPageUrl", "dailyBudget", "locations", "merchantCenterId"],
+  requiredBriefFields: ["adAccountId", "businessName", "product", "landingPageUrl", "dailyBudget", "locations", "merchantCenterId"],
   defaults: {},
   rules: GOOGLE_RULES,
   research: {},
@@ -351,7 +351,7 @@ const googleApp: PlaybookDefinition = {
   description: "App campaign (installs) for Google Play or App Store.",
   status: "beta",
   specKind: "google_app",
-  requiredBriefFields: ["businessName", "product", "landingPageUrl", "dailyBudget", "locations", "appId", "appStore"],
+  requiredBriefFields: ["adAccountId", "businessName", "product", "landingPageUrl", "dailyBudget", "locations", "appId", "appStore"],
   defaults: {},
   rules: GOOGLE_RULES,
   research: {},

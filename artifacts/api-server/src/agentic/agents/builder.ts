@@ -1,3 +1,4 @@
+import { isRejectedBeforeWrite } from "../../utils/retry.js";
 import { callTool, type CallContext } from "../toolBridge.js";
 import { getPath, isTruthy, resolve, type Scope } from "../playbooks/template.js";
 import type { Brief, BuildStep, Entities } from "../types.js";
@@ -72,9 +73,15 @@ export async function executeSteps(opts: {
 
       if (!result.ok) {
         if (step.optional) { await markDone(doneKey); continue; }
-        // Validation-type errors won't fix themselves; API/network errors may.
-        const retryable = !/Invalid arguments|INVALID_ARGUMENT|policy|disapproved|required/i.test(result.text);
-        throw new BuildStepError(`${step.title} failed: ${result.text.slice(0, 500)}`, step.id, retryable);
+        // Build steps write to the ad account. Re-running a step is only safe when the platform clearly refused it
+        // (rate limit / quota: rule O6 "wait and retry"). After a timeout, dropped connection or 5xx the object may
+        // already exist, so the run stops instead of re-sending the create (no duplicates, rule C6).
+        const retryable = isRejectedBeforeWrite(new Error(result.text));
+        const unknownOutcome = !retryable && /timeout|timed out|network|econnreset|socket|fetch failed|50[0-4]|unavailable|deadline/i.test(result.text);
+        throw new BuildStepError(
+          `${step.title} failed: ${result.text.slice(0, 500)}` +
+            (unknownOutcome ? " — outcome unknown: the item may have been created. Check the ad account (or run sync) before retrying this run." : ""),
+          step.id, retryable);
       }
 
       if (step.save) {

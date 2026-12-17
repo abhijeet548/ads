@@ -102,3 +102,28 @@ Known gaps: YouTube playbook still uses a legacy Video Action tool (use Demand G
 - **Claude-subscription brain** (`llm/brain.ts`, `mcp/tools/factory.ts`): with no API key, AI steps park as brain tasks; Claude (custom connector) completes them via `factory_next_brain_tasks` / `factory_submit_brain_result`; server validates exactly as in API mode. Factory tool calls don't count toward the plan quota.
 - Google developer token now optional (Google moved API access to Cloud projects in 2026).
 - Deployment: `docs/DEPLOY.md` (Replit Reserved VM).
+
+## Lessons from Adspirer (reviewed 17 Dec 2026)
+Owner asked to study `github.com/amekala` (ads-mcp, MIT) and `github.com/Adspirer` (MIT skill/plugin packs for a hosted
+MCP server; the server code is not public). Our frontend descends from that product. Compared rule by rule with ours;
+nothing copied. Where they are stale (PMax search themes 25) our newer official limits stay (50).
+
+Fixed now:
+- **No blind retries of writes.** `utils/retry.ts`: `isRejectedBeforeWrite` (429 / rate-limit / Meta #4, #17, #32, #613,
+  #800xx) is the only retry condition for create/update calls on Google (`isGoogleAdsRead` keeps search/suggest/generate*
+  retryable), Meta, TikTok and LinkedIn. The builder no longer marks timeouts/5xx as retryable: the run stops with
+  "outcome unknown: check the account before retrying" instead of re-sending a create (duplicate campaigns).
+- **No silent account fallback.** Google playbooks now require `adAccountId` (v2 of all 7), like Meta. Tools still default
+  to the active customer for ad-hoc chat use.
+- Meta budget units checked: one conversion (builder ×100, zero-decimal currencies ×1), tool passes minor units to Graph. OK.
+
+Backlog (good ideas, not built yet):
+1. Review screen: show **monthly spend** (daily × 30.4) next to the daily budget.
+2. **Go-live preflight** before an approval is accepted: account/currency, budget × 30.4 vs plan, bidding vs conversion
+   history (no tCPA without ~30 conv/month), final URLs, ads not disapproved, extensions present (Search).
+3. **Conversion tracking check** before PMax / Meta Sales / Max Conversions builds (warn at review if tracking is not firing).
+4. **Reuse existing approved assets** (images/logos already in the account) before stopping with `needs_input` (rule P10).
+5. Post-build verification beyond "campaign exists + paused": counts of ad groups, keywords, ads, extensions (rule G14).
+6. Optimizer guardrails: bidding change restarts learning (~7 days), so at most one strategy change per campaign per 2 weeks;
+   tCPA moves in 10-20% steps.
+7. Brief currency should come from the ad account, not the brief (an INR budget on an AED account would be wrong).

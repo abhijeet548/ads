@@ -156,6 +156,12 @@ leads_retrieval, + catalog_management, email). Reach: 561 ad accounts (435 activ
 821 Pages, 15 businesses (incl. Digital Rubix, Star Estate, Property Rubix). Long-lived token **expires 15 Feb 2027**
 (no refresh token on Meta: reconnect before then). Connect saves only the user; ad account/Page are chosen per brief.
 
+**Adspirer review** (owner request, see AGENTIC_ENGINE.md "Lessons from Adspirer"): two safety fixes deployed —
+(1) write calls and build steps are no longer retried after a timeout/5xx (duplicate-campaign risk), only after a clear rate
+limit; (2) Google playbooks now require `adAccountId` (v2), so a brief can't silently build in the default account.
+Backlog of 7 improvements recorded there (monthly spend on review, go-live preflight, tracking check, asset reuse, deeper
+post-build verification, optimizer learning-period guard, currency from the account).
+
 ## Owner preferences for working style
 - Writes in Hinglish; wants autonomous "do needful" work with decisions taken and explained briefly.
 - Hard rule: nothing that spends money goes live without his review (everything built PAUSED).

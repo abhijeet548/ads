@@ -1,4 +1,4 @@
-import { withRetry, formatApiError } from "../../utils/retry.js";
+import { withRetry, formatApiError, isRejectedBeforeWrite } from "../../utils/retry.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { db } from "@workspace/db";
@@ -27,7 +27,7 @@ async function callLinkedInApi(accessToken: string, path: string, method = "GET"
     });
     if (!res.ok) throw new Error(`LinkedIn API error ${res.status}: ${await res.text()}`);
     return res.json() as Promise<any>;
-  }, { maxAttempts: 3, initialDelayMs: 1000 });
+  }, { maxAttempts: 3, initialDelayMs: 1000, ...(method === "GET" ? {} : { retryOn: isRejectedBeforeWrite }) });
 }
 
 function noAccount() {

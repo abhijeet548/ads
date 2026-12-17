@@ -4,11 +4,15 @@ import { eq, count } from "drizzle-orm";
 import { logger } from "./logger.js";
 
 const ADMIN_EMAILS = (process.env.ADMIN_EMAILS ?? "").split(",").map(e => e.trim()).filter(Boolean);
-const ADMIN_PASSWORD = process.env.ADMIN_SEED_PASSWORD ?? "Chopra2025";
+const ADMIN_PASSWORD = process.env.ADMIN_SEED_PASSWORD;
 const SALT_ROUNDS = 12;
 
 export async function seedAdminUsers() {
   if (ADMIN_EMAILS.length === 0) return;
+  if (!ADMIN_PASSWORD) {
+    logger.warn("ADMIN_SEED_PASSWORD is not set; skipping admin user seed");
+    return;
+  }
 
   for (const email of ADMIN_EMAILS) {
     const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);

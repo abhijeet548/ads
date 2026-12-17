@@ -68,17 +68,40 @@ Done by the owner in the Hostinger web console (as root):
 - Cloudflare: both records set to **DNS only (grey cloud)** so certbot HTTP-01 works. (While proxied, the site showed
   Cloudflare 525 SSL handshake — expected, nothing was listening on 443 yet.)
 
-Still to do on the server (Claude Code there):
-1. PostgreSQL 16 + DB `digital_rubix` / user `rubix` (password generated with openssl, stored only in `.env`).
-2. `.env` from `.env.example`: `PUBLIC_URL=https://digitalrubix.co`,
-   `ALLOWED_ORIGINS=https://digitalrubix.co,https://www.digitalrubix.co`, `SESSION_SECRET` (openssl rand -hex 32),
-   `AGENTIC_BRAIN=claude`, `AGENTIC_WORKERS_IN_API=true` (single process is fine on 8 GB), `GOOGLE_ADS_API_VERSION=v26`.
-   Owner types `ADMIN_EMAILS` / `ADMIN_SEED_PASSWORD` himself.
-3. `pnpm install`, `pnpm typecheck` (first real run — fix errors, commit), `pnpm db:push`, build web + API,
-   copy web `dist/public` into API `dist/public`, pm2 start + `pm2 save` + `pm2 startup`.
-4. nginx reverse proxy → 127.0.0.1:8080 (`proxy_buffering off` for SSE and `/mcp/sse`, long read timeout),
-   certbot for digitalrubix.co + www, ufw allow OpenSSH + Nginx Full.
-5. Then owner: Cloudflare proxy back on (orange) + SSL/TLS mode **Full (strict)**.
+Done by Claude Code on the VPS (17 Dec 2026) — see the next section.
+Still to do: owner sets `ADMIN_EMAILS` + `ADMIN_SEED_PASSWORD` in `/opt/ads/.env` and restarts; then Cloudflare proxy back on
+(orange) + SSL/TLS **Full (strict)**.
+
+## Claude Code session 1 — VPS deploy (17 Dec 2026)
+Rule from now on: **update this log at the end of every work session** (what was done, what broke, how it was fixed, what is open).
+
+Server state:
+- Installed PostgreSQL 16.16, nginx, certbot (+ nginx plugin), pnpm 12.29, pm2 7.1. ufw on: OpenSSH + Nginx Full only.
+- DB `digital_rubix`, user `rubix`, password from openssl, stored only in `/opt/ads/.env` (chmod 600, gitignored).
+- `.env`: NODE_ENV=production, PUBLIC_URL=https://digitalrubix.co, ALLOWED_ORIGINS (apex + www), SESSION_SECRET and a
+  separate TOKEN_ENCRYPTION_KEY (openssl rand -hex 32 each), SEED_DEMO_DATA=false (no demo data in production),
+  AGENTIC_BRAIN=claude, AGENTIC_WORKERS_IN_API=true, GOOGLE_ADS_API_VERSION=v26. ADMIN_EMAILS / ADMIN_SEED_PASSWORD
+  left for the owner.
+- `pnpm db:push` → 21 tables (incl. agent_*). On first start: 13 playbooks + 19 knowledge datasets seeded, 8 workers started.
+- pm2 process `rubix` (cwd /opt/ads so it reads `.env`), `pm2 startup` (systemd unit `pm2-root`) + `pm2 save`.
+- nginx site `digitalrubix` → 127.0.0.1:8080, buffering off, 24h timeouts, 50 MB body, www → 301 to apex,
+  Cloudflare real-IP config. Let's Encrypt cert for both names (registered without email; auto-renew timer, dry-run OK).
+- One-command redeploy: `bash scripts/deploy-vps.sh`.
+
+What broke and how it was fixed (commit 82807b4):
+1. `pnpm install` failed: pnpm 12 ignores `onlyBuiltDependencies` and refused esbuild's build script → added
+   `allowBuilds` to `pnpm-workspace.yaml` (@clerk/shared denied, not needed). Lockfile regenerated (it now records the
+   overrides; excluded mac/windows binaries dropped).
+2. First real typecheck, 2 API errors (intake.ts, strategist.ts): `generateJson`/brain typed `schema: ZodType<T>`, so T
+   came from the schema *input* and `.default([])` fields became optional → typed as `ZodType<T, ZodTypeDef, unknown>`.
+3. 3 web errors in factory.tsx (`editing` possibly null) → explicit null check.
+4. Production crash found before it hit: Express 5 throws on `app.get("*")` (SPA fallback, only runs when
+   NODE_ENV=production) → `"/{*splat}"`, and /api, /mcp paths keep their JSON 404.
+5. `.env.example` lacked AGENTIC_BRAIN; added as `auto` (code uses `?? "auto"`, so an empty value would not fall back).
+
+Tests passed: https://digitalrubix.co 200, /factory 200, /api/healthz 200, http → https 301, www → apex 301,
+`/mcp/sse` → 401 with `WWW-Authenticate` pointing at `/.well-known/oauth-protected-resource` (correct for the claude.ai
+connector), OAuth metadata served with issuer https://digitalrubix.co. Login test: pending admin credentials (below).
 
 ## Owner preferences for working style
 - Writes in Hinglish; wants autonomous "do needful" work with decisions taken and explained briefly.
@@ -87,11 +110,12 @@ Still to do on the server (Claude Code there):
 - Prefers step-by-step instructions with copy-paste commands and screenshots for checking.
 
 ## Open items / next steps
-1. `pnpm install && pnpm typecheck` — fix any real type errors (previous checks ran without dependencies).
-2. Finish the VPS deploy (section above); then Google Cloud OAuth client (redirect `https://digitalrubix.co/api/oauth/google/callback`)
-   and Meta app (redirect `https://digitalrubix.co/api/oauth/meta/callback`); owner pastes their secrets in Admin → Integrations.
-3. Collect account IDs (guides in the chat; summary: Google customer/MCC IDs, Cloud project + OAuth client;
-   Meta business ID, act_ IDs, Page/IG IDs, Pixel IDs, lead form IDs, app ID).
-4. Add the claude.ai custom connector (`https://digitalrubix.co/mcp/sse`), run first paused test builds, fix what live APIs reject.
-5. Answer: which states are the projects RERA-registered in.
-6. Later: PMax image linking, Demand Gen video ads, replace legacy YouTube tool.
+1. Owner: put `ADMIN_EMAILS` + `ADMIN_SEED_PASSWORD` in `/opt/ads/.env`, `pm2 restart rubix --update-env`, test login.
+2. Owner: Cloudflare proxy ON + SSL/TLS Full (strict).
+3. Google Cloud OAuth client (redirect `https://digitalrubix.co/api/oauth/google/callback`) and Meta app
+   (redirect `https://digitalrubix.co/api/oauth/meta/callback`); secrets go in Admin → Integrations (or `.env`).
+4. Collect account IDs (Google customer/MCC IDs, Cloud project + OAuth client; Meta business ID, act_ IDs, Page/IG IDs,
+   Pixel IDs, lead form IDs, app ID).
+5. claude.ai custom connector `https://digitalrubix.co/mcp/sse`; run first paused test builds; fix what live APIs reject.
+6. Answer: which states are the projects RERA-registered in.
+7. Later: PMax image linking, Demand Gen video ads, replace legacy YouTube tool.

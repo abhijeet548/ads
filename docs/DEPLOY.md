@@ -66,30 +66,44 @@ Hostinger **shared / managed Node.js hosting does not fit**: managed Node.js app
 traffic (the queue, daily sync and weekly learner would stop) and shared plans provide MySQL, not PostgreSQL.
 Use a **Hostinger VPS (KVM 2: 2 vCPU, 8 GB RAM is comfortable; KVM 1 works to start)** with Ubuntu.
 
+**Live setup (done 17 Dec 2026):** VPS `191.215.54.246`, app at `https://digitalrubix.co` (www redirects to it), repo `/opt/ads`.
+
 ## 1. Server (SSH as root, Ubuntu 24.04)
 ```bash
-apt update && apt install -y git nginx postgresql certbot python3-certbot-nginx
+apt update && apt install -y git nginx postgresql-16 certbot python3-certbot-nginx
 curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && apt install -y nodejs
 npm i -g pnpm pm2
-sudo -u postgres psql -c "CREATE USER rubix WITH PASSWORD 'CHANGE_ME';" -c "CREATE DATABASE digital_rubix OWNER rubix;"
+ufw allow OpenSSH && ufw allow 'Nginx Full' && ufw --force enable
+# DB password generated, never printed; it only lives in /opt/ads/.env (DATABASE_URL)
+sudo -u postgres psql -c "CREATE USER rubix WITH PASSWORD '<openssl rand -hex 24>';" -c "CREATE DATABASE digital_rubix OWNER rubix;"
 ```
 
 ## 2. App
 ```bash
 cd /opt && git clone https://github.com/abhijeet548/ads && cd ads
-cp .env.example .env && nano .env     # DATABASE_URL=postgresql://rubix:CHANGE_ME@127.0.0.1:5432/digital_rubix, secrets from section 1 table above,
-                                      # PUBLIC_URL=https://your-domain, AGENTIC_BRAIN=claude, NODE_ENV=production
-pnpm install && pnpm db:push
-pnpm --filter @workspace/adspirer run build
-mkdir -p artifacts/api-server/dist && pnpm --filter @workspace/api-server run build
-cp -r artifacts/adspirer/dist/public artifacts/api-server/dist/public   # API serves the web app from dist/public
-pm2 start "node --enable-source-maps artifacts/api-server/dist/index.mjs" --name rubix && pm2 save && pm2 startup
+cp .env.example .env && chmod 600 .env && nano .env
+#   NODE_ENV=production, PUBLIC_URL=https://digitalrubix.co,
+#   ALLOWED_ORIGINS=https://digitalrubix.co,https://www.digitalrubix.co,
+#   DATABASE_URL=postgresql://rubix:<pw>@127.0.0.1:5432/digital_rubix,
+#   SESSION_SECRET / TOKEN_ENCRYPTION_KEY = openssl rand -hex 32 (each), SEED_DEMO_DATA=false,
+#   AGENTIC_BRAIN=claude, AGENTIC_WORKERS_IN_API=true, GOOGLE_ADS_API_VERSION=v26,
+#   ADMIN_EMAILS / ADMIN_SEED_PASSWORD typed by the owner
+bash scripts/deploy-vps.sh        # install, typecheck, db:push, build web + API, copy web into API dist/public, pm2 start
+pm2 startup systemd -u root --hp /root && pm2 save   # once: start on boot
 ```
-(Check the build order once on the server: the API build clears `dist/`, so copy the web app after it.)
+Redeploy after every push: `cd /opt/ads && bash scripts/deploy-vps.sh`. Logs: `pm2 logs rubix`.
+Build order matters: the API build wipes `artifacts/api-server/dist`, so the web app is copied in after it (the script does this).
+pnpm 12 note: build scripts are approved through `allowBuilds` in `pnpm-workspace.yaml`.
 
-## 3. Domain + HTTPS
-Point an A record (e.g. `ads.yourdomain.com`) to the VPS IP. Nginx site proxying to `127.0.0.1:8080`
-(set `proxy_buffering off;` so live updates and the MCP stream work), then `certbot --nginx -d ads.yourdomain.com`.
+## 3. Domain + HTTPS (nginx)
+- `/etc/nginx/sites-available/digitalrubix` → `proxy_pass http://127.0.0.1:8080`, `proxy_buffering off`, `proxy_cache off`,
+  `proxy_read_timeout 24h` (SSE `/api/agentic/stream` and `/mcp/sse`), `client_max_body_size 50m`,
+  `X-Forwarded-For $remote_addr` (app uses `trust proxy 1`), www → 301 to `https://digitalrubix.co`.
+- `/etc/nginx/conf.d/cloudflare-realip.conf`: Cloudflare IP ranges + `real_ip_header CF-Connecting-IP`, so with the
+  Cloudflare proxy on the app still sees real visitor IPs (rate limits). Refresh from https://www.cloudflare.com/ips/ if they change.
+- Certificates: `certbot --nginx -d digitalrubix.co -d www.digitalrubix.co --redirect` (auto-renew via `certbot.timer`;
+  HTTP-01 renewal keeps working with the Cloudflare proxy on because Cloudflare forwards port 80).
+- Then in Cloudflare: proxy ON (orange) for `@` and `www`, SSL/TLS mode **Full (strict)**.
 
 ## 4. Then continue with sections 3-6 above (Google app, Meta app, connect accounts, connect Claude).
 

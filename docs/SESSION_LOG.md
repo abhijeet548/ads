@@ -130,6 +130,11 @@ Meta scopes: ads_management, ads_read, business_management, pages_show_list, pag
 Privacy `https://digitalrubix.co/privacy` (has the deletion text), terms `/terms`.
 Unverified: Meta "Facebook Login for Business" may need a `config_id` instead of the `scope` param the code sends; test on first connect.
 
+Bug found: clicking Connect with no OAuth keys silently called `/api/oauth/<platform>/simulate-connect`, which saved a FAKE
+account (Google `123-456-7890`, mock token, `metadata.simulated=true`) and showed "Successfully connected" (all 7 platforms).
+Fix: `routes/index.ts` blocks every simulate-connect with 403 when NODE_ENV=production; the UI now shows the real
+"credentials are not configured" message. The fake Google row (created 14:35) was deleted.
+
 ## Owner preferences for working style
 - Writes in Hinglish; wants autonomous "do needful" work with decisions taken and explained briefly.
 - Hard rule: nothing that spends money goes live without his review (everything built PAUSED).

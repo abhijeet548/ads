@@ -27,6 +27,14 @@ router.use("/payments", paymentsRouter);
 router.use("/skills", skillsRouter);
 router.use("/looker", lookerRouter);
 router.use("/agentic", agenticRouter);
+
+// Demo "simulate-connect" routes create fake accounts (mock tokens, fake customer IDs). Never in production:
+// the UI falls back to them when OAuth keys are missing and would report a fake account as "connected".
+router.post("/oauth/:platform/simulate-connect", (req, res, next) => {
+  if (process.env.NODE_ENV !== "production") return next();
+  res.status(403).json({ error: `${req.params.platform} is not configured: add its OAuth keys in Admin → Integrations, then connect again.` });
+});
+
 router.use("/oauth/google", googleOAuthRouter);
 router.use("/oauth/meta", metaOAuthRouter);
 router.use("/oauth/linkedin", linkedinOAuthRouter);

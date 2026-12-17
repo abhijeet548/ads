@@ -170,3 +170,24 @@ at `/chat` (anyone with a panel login, e.g. agency employees without Claude).
   `db:push` never proposes renaming or dropping it.
 - Factory page: "how it works" strip, plain status names, opens on the Review queue when something waits, old Factory chat
   replaced by a link to the Assistant, approve buttons disabled for members.
+
+### Review pass (17 Dec 2026, later)
+- **Claude connector for teams**: `authenticateMcpRequest` maps a member's connector login to the owner's workspace (accounts,
+  quota, skills). Members get only reading tools (all platforms) + the Factory path (`factory_*` except `factory_review` /
+  `factory_decide_knowledge`) + safe utilities (129 tools; no direct writes, no enable, no approve). Owners/reviewers
+  unchanged. Members on Claude can also process engine brain tasks (`factory_next_brain_tasks`) on their own subscription.
+  Connector approvals are recorded under the real person (`auth.actorId`).
+- **Login audit** (`login_events`, `lib/loginAudit.ts`): password sign-ins (success + failure with reason), Google/Facebook/
+  LinkedIn sign-ins and Claude-connector authorizations, with real client IP (Cloudflare → nginx real_ip → trust proxy 1) and
+  device. Owner sees self + team on /team ("Login activity").
+- **Rate limits**: API limit per logged-in person (3000/15 min; an office shares one IP and the chat polls), 300/15 min per IP
+  when logged out. Login attempts: 20/15 min per IP+email (typos never lock out colleagues) + 200/15 min per IP; reading the
+  session is not counted. Before this, one busy chat could have locked out a whole office.
+- **Engine brain**: `.env` `AGENTIC_BRAIN` switched from `claude` to `auto` (same as before without a key; with a key the engine
+  stops waiting for claude.ai).
+- **Members in the panel**: short menu (Start here, Prompts, Settings, Docs), land on /chat, owner-only pages redirect there.
+- **Responsive**: chat list is a slide-over on phones, rename/delete visible on touch, auto-growing input, Enter = new line on
+  touch devices, safe-area padding; Factory header/tabs wrap or scroll. Checked with headless Chromium at 390/820/1440 px: no
+  horizontal overflow.
+- Chat logic: only the newest draft in a chat can be submitted (older shows "Replaced"); Submit disabled when every brief is
+  incomplete; chats over ~24 MB of replayed files ask for a new chat; plain-words run statuses in the prompt.

@@ -155,7 +155,7 @@ export function registerFactoryTools(server: McpServer, auth: AuthContext) {
       const runs = await db.select().from(agentRuns).where(and(eq(agentRuns.userId, auth.userId), inArray(agentRuns.id, runIds)));
       const results = [];
       for (const run of runs) {
-        try { const r = await review(auth.userId, run, decision, notes ? `${notes} (via Claude)` : "via Claude"); results.push({ runId: run.id, ok: true, resultRunId: r.runId }); }
+        try { const r = await review(auth.actorId ?? auth.userId, run, decision, notes ? `${notes} (via Claude)` : "via Claude"); results.push({ runId: run.id, ok: true, resultRunId: r.runId }); }
         catch (e) { results.push({ runId: run.id, ok: false, error: (e as Error).message }); }
       }
       return text(results);

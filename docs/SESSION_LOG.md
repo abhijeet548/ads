@@ -184,6 +184,12 @@ files — so employees without Claude can create/update/optimize ads; "easy enou
 key to answer** (Factory → AI keys) — owner decision pending. Incident: one deploy went down ~3 min (missing runtime package
 @opentelemetry/api after adding the Claude SDK) → fixed; deploy script now health-checks and stops on db:push prompts.
 
+**Full review pass** (owner: "analyze whole system, logic, layman-friendly, all devices, Claude MCP with team, IP login logging,
+cost-effective"): team-aware Claude connector (members: agency accounts, safe tools only), login audit with IP on /team, rate
+limits per person (old per-IP limit would have locked out an office), AGENTIC_BRAIN=auto, member menu, phone/tablet layout
+verified with screenshots, chat draft logic. Gaurav has already opened the Assistant (one chat "hey"; no key yet). Details:
+AGENTIC_ENGINE.md "Review pass".
+
 ## Owner preferences for working style
 - Writes in Hinglish; wants autonomous "do needful" work with decisions taken and explained briefly.
 - Hard rule: nothing that spends money goes live without his review (everything built PAUSED).

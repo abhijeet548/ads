@@ -16,6 +16,44 @@ async function api<T = any>(url: string, options?: RequestInit): Promise<T> {
   return body as T;
 }
 
+function device(ua: string | null): string {
+  if (!ua) return "—";
+  if (/Claude|anthropic|python|node|axios/i.test(ua)) return "Claude connector";
+  const os = /Android/.test(ua) ? "Android" : /iPhone|iPad/.test(ua) ? "iPhone/iPad" : /Windows/.test(ua) ? "Windows" : /Mac OS/.test(ua) ? "Mac" : /Linux/.test(ua) ? "Linux" : "";
+  const br = /Edg\//.test(ua) ? "Edge" : /Chrome\//.test(ua) ? "Chrome" : /Firefox\//.test(ua) ? "Firefox" : /Safari\//.test(ua) ? "Safari" : "";
+  return [br, os].filter(Boolean).join(" · ") || ua.slice(0, 40);
+}
+const METHOD: Record<string, string> = { password: "Password", google: "Google", facebook: "Facebook", linkedin: "LinkedIn", claude_connector: "Claude connector", signup: "Sign-up" };
+
+function LoginActivity() {
+  const { data } = useQuery({ queryKey: ["team-logins"], queryFn: () => api<{ events: any[] }>("/team/logins"), refetchInterval: 60000 });
+  const events = data?.events ?? [];
+  return (
+    <Card>
+      <CardHeader><CardTitle className="text-base">Login activity</CardTitle>
+        <CardDescription>Panel logins (including failed attempts) and Claude connector connections for you and your team, with IP address.</CardDescription></CardHeader>
+      <CardContent className="p-0">
+        <Table>
+          <TableHeader><TableRow><TableHead>When</TableHead><TableHead>Who</TableHead><TableHead>How</TableHead><TableHead>Result</TableHead><TableHead>IP</TableHead><TableHead>Device</TableHead></TableRow></TableHeader>
+          <TableBody>
+            {events.length === 0 && <TableRow><TableCell colSpan={6} className="text-sm text-muted-foreground">No logins recorded yet.</TableCell></TableRow>}
+            {events.map((e, i) => (
+              <TableRow key={i}>
+                <TableCell className="whitespace-nowrap text-xs">{new Date(e.at).toLocaleString()}</TableCell>
+                <TableCell className="text-xs">{e.email || "—"}</TableCell>
+                <TableCell className="text-xs">{METHOD[e.method] ?? e.method}</TableCell>
+                <TableCell className="text-xs">{e.success ? <span className="text-green-700">OK</span> : <span className="text-red-700">Failed{e.detail ? ` (${e.detail})` : ""}</span>}</TableCell>
+                <TableCell className="font-mono text-xs">{e.ip ?? "—"}</TableCell>
+                <TableCell className="text-xs">{device(e.device)}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </CardContent>
+    </Card>
+  );
+}
+
 interface Member { id: string; email: string; name: string | null; role: string; createdAt: string }
 
 export default function TeamPage() {
@@ -34,7 +72,7 @@ export default function TeamPage() {
     return <div className="p-6 text-sm text-muted-foreground">You are a member of a team. Only the account owner manages team members.</div>;
   }
   return (
-    <div className="space-y-6 p-6">
+    <div className="space-y-6">
       <div>
         <h1 className="flex items-center gap-2 text-2xl font-semibold"><Users className="h-6 w-6" /> Team</h1>
         <p className="text-sm text-muted-foreground">
@@ -86,6 +124,7 @@ export default function TeamPage() {
         </CardContent>
       </Card>
       {data?.members?.length ? <Badge variant="secondary">{data.members.length} member(s)</Badge> : null}
+      <LoginActivity />
     </div>
   );
 }

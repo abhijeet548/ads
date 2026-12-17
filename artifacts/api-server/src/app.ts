@@ -1,7 +1,7 @@
 import express, { type Express } from "express";
 import cors from "cors";
 import helmet from "helmet";
-import { rateLimit } from "express-rate-limit";
+import { rateLimit, ipKeyGenerator } from "express-rate-limit";
 import pinoHttp from "pino-http";
 import session from "express-session";
 import connectPgSimple from "connect-pg-simple";
@@ -56,21 +56,39 @@ const allowedOrigins = isProd
 
 app.use(cors({ credentials: true, origin: allowedOrigins }));
 
+// Limits are per logged-in PERSON (a whole office shares one IP; the chat polls while it works), per IP otherwise.
+const userOrIp = (req: express.Request) => {
+  const uid = (req as any).session?.userId as string | undefined;
+  return uid ? `u:${uid}` : `ip:${ipKeyGenerator(req.ip ?? "")}`;
+};
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 300,
+  limit: (req) => ((req as any).session?.userId ? 3000 : 300),
+  keyGenerator: userOrIp,
   standardHeaders: true,
   legacyHeaders: false,
   skip: (req) => req.path.startsWith("/api/payments/webhook"),
   message: { error: "Too many requests, please try again later." },
 });
 
+// Login/sign-up attempts: per IP + email, so one person's typos never lock out colleagues on the same IP,
+// plus a wider per-IP cap against password spraying. Reading the session (/api/auth/me) is not counted.
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 20,
+  limit: 20,
+  skip: (req) => req.method === "GET",
+  keyGenerator: (req) => `${ipKeyGenerator(req.ip ?? "")}:${String(req.body?.email ?? "").toLowerCase().slice(0, 200)}`,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: "Too many auth attempts, please try again later." },
+});
+const authIpLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 200,
+  skip: (req) => req.method === "GET",
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many auth attempts from this network, please try again later." },
 });
 
 app.use("/api/payments/webhook", express.raw({ type: "application/json" }));
@@ -111,7 +129,7 @@ app.use(
   }),
 );
 
-app.use("/api/auth", authLimiter);
+app.use("/api/auth", authIpLimiter, authLimiter);
 app.use("/api", apiLimiter);
 app.use("/api", csrfOriginCheck);
 app.use("/api", router);

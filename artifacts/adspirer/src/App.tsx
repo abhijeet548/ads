@@ -78,13 +78,16 @@ class ErrorBoundary extends React.Component<
 function HomeRedirect() {
   const { user, loading } = useAuth();
   if (loading) return null;
-  return user ? <Redirect to="/dashboard" /> : <LandingPage />;
+  return user ? <Redirect to={user.teamRole && user.teamRole !== "owner" ? "/chat" : "/dashboard"} /> : <LandingPage />;
 }
 
-function ProtectedRoute({ component: Component }: { component: React.ComponentType }) {
+// Team members (agency employees) work in the owner's workspace: pages about the owner's own setup
+// (connections, billing, AI-client setup, team, dashboard) send them to the Ads Assistant.
+function ProtectedRoute({ component: Component, ownerOnly }: { component: React.ComponentType; ownerOnly?: boolean }) {
   const { user, loading } = useAuth();
   if (loading) return null;
   if (!user) return <Redirect to="/sign-in" />;
+  if (ownerOnly && user.teamRole && user.teamRole !== "owner") return <Redirect to="/chat" />;
   return <Layout><Component /></Layout>;
 }
 
@@ -101,25 +104,25 @@ function AppRoutes() {
       <Route path="/privacy" component={PrivacyPage} />
       <Route path="/terms" component={TermsPage} />
       <Route path="/onboarding">
-        {() => <ProtectedRoute component={OnboardingPage} />}
+        {() => <ProtectedRoute component={OnboardingPage} ownerOnly />}
       </Route>
       <Route path="/chat">
         {() => <ProtectedRoute component={ChatPage} />}
       </Route>
       <Route path="/team">
-        {() => <ProtectedRoute component={TeamPage} />}
+        {() => <ProtectedRoute component={TeamPage} ownerOnly />}
       </Route>
       <Route path="/dashboard">
-        {() => <ProtectedRoute component={DashboardPage} />}
+        {() => <ProtectedRoute component={DashboardPage} ownerOnly />}
       </Route>
       <Route path="/connections">
-        {() => <ProtectedRoute component={ConnectionsPage} />}
+        {() => <ProtectedRoute component={ConnectionsPage} ownerOnly />}
       </Route>
       <Route path="/billing">
-        {() => <ProtectedRoute component={BillingPage} />}
+        {() => <ProtectedRoute component={BillingPage} ownerOnly />}
       </Route>
       <Route path="/setup">
-        {() => <ProtectedRoute component={SetupPage} />}
+        {() => <ProtectedRoute component={SetupPage} ownerOnly />}
       </Route>
       <Route path="/settings">
         {() => <ProtectedRoute component={SettingsPage} />}
@@ -134,7 +137,7 @@ function AppRoutes() {
         {() => <ProtectedRoute component={FactoryPage} />}
       </Route>
       <Route path="/skills">
-        {() => <ProtectedRoute component={SkillsPage} />}
+        {() => <ProtectedRoute component={SkillsPage} ownerOnly />}
       </Route>
       <Route>
         <div className="flex h-screen items-center justify-center">

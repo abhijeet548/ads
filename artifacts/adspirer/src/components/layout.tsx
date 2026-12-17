@@ -60,6 +60,16 @@ interface NavGroup {
 
 const NAV_GROUPS: NavGroup[] = [
   {
+    id: "start",
+    name: "Start here",
+    icon: Sparkles,
+    info: "Make and manage ads: chat with the assistant, then review and approve in the Factory",
+    items: [
+      { name: "Ads Assistant (chat)", href: "/chat", info: "Create, change and optimize campaigns by chatting; attach images, PDFs, Excel" },
+      { name: "Campaign Factory", href: "/factory", info: "Review queue, progress and approvals for every campaign" },
+    ],
+  },
+  {
     id: "analytics",
     name: "Analytics & Overview",
     icon: LayoutDashboard,
@@ -86,8 +96,6 @@ const NAV_GROUPS: NavGroup[] = [
     icon: Brain,
     info: "Define custom brand rules, prompt suites, and AI client connectors",
     items: [
-      { name: "Ads Assistant (chat)", href: "/chat", info: "Create, change and optimize campaigns by chatting; attach images, PDFs, Excel" },
-      { name: "Campaign Factory", href: "/factory", info: "Agentic bulk campaign builder with playbooks and human review" },
       { name: "Agent Skills & Rules", href: "/skills", info: "Custom business rules and system prompt memory" },
       { name: "Production Prompts", href: "/prompts", info: "Ready-to-use prompt templates for search, budget, and creatives" },
       { name: "AI Client Setup", href: "/setup", info: "Connect Claude, Cursor, ChatGPT, Windsurf, or Gemini CLI" },
@@ -128,8 +136,8 @@ function getBreadcrumb(path: string, searchStr?: string): { section: string; tit
   if (path.startsWith("/dashboard")) return { section: "Analytics", title: "Executive Dashboard" };
   if (path.startsWith("/onboarding")) return { section: "Ad Networks", title: "Onboarding Wizard" };
   if (path.startsWith("/connections")) return { section: "Ad Networks", title: "Connected Accounts" };
-  if (path.startsWith("/factory")) return { section: "Agent Intelligence", title: "Campaign Factory" };
-  if (path.startsWith("/chat")) return { section: "Agent Intelligence", title: "Ads Assistant" };
+  if (path.startsWith("/factory")) return { section: "Start here", title: "Campaign Factory" };
+  if (path.startsWith("/chat")) return { section: "Start here", title: "Ads Assistant" };
   if (path.startsWith("/team")) return { section: "Workspace", title: "Team" };
   if (path.startsWith("/skills")) return { section: "Agent Intelligence", title: "Agent Skills & Rules" };
   if (path.startsWith("/prompts")) return { section: "Agent Intelligence", title: "Production Prompts" };
@@ -214,13 +222,15 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const getActiveGroupId = (path: string) => {
     if (path.startsWith("/admin")) return "admin-hub";
     if (path.startsWith("/onboarding") || path.startsWith("/connections")) return "ad-networks";
-    if (path.startsWith("/factory") || path.startsWith("/chat") || path.startsWith("/skills") || path.startsWith("/prompts") || path.startsWith("/setup")) return "intelligence";
+    if (path.startsWith("/factory") || path.startsWith("/chat")) return "start";
+    if (path.startsWith("/skills") || path.startsWith("/prompts") || path.startsWith("/setup")) return "intelligence";
     if (path.startsWith("/billing") || path.startsWith("/team") || path.startsWith("/settings") || path.startsWith("/docs")) return "workspace";
     return "analytics";
   };
 
   // All accordion groups OPEN by default (matches Leads Rubix standard)
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
+    start: true,
     analytics: true,
     "ad-networks": true,
     intelligence: true,
@@ -288,6 +298,13 @@ export function Layout({ children }: { children: React.ReactNode }) {
   };
 
   const isAdmin = user?.isAdmin === true;
+  // Team members get a short menu: the Assistant, the Factory and their own settings.
+  const isMember = !!user?.teamRole && user.teamRole !== "owner";
+  const MEMBER_PAGES = new Set(["/chat", "/factory", "/prompts", "/settings", "/docs"]);
+  const navGroups = NAV_GROUPS
+    .filter((g) => !g.adminOnly || isAdmin)
+    .map((g) => (isMember ? { ...g, items: g.items?.filter((i) => MEMBER_PAGES.has(i.href)) } : g))
+    .filter((g) => !isMember || (g.items && g.items.length > 0));
   const breadcrumb = getBreadcrumb(location, currentSearch);
 
   return (
@@ -341,7 +358,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
           {/* Navigation Area */}
           <nav className="flex-1 overflow-y-auto px-2.5 py-4 space-y-4">
-            {NAV_GROUPS.filter((g) => !g.adminOnly || isAdmin).map((group) => {
+            {navGroups.map((group) => {
               const isGroupExpanded = expandedGroups[group.id] ?? false;
               const hasSubItems = Boolean(group.items && group.items.length > 0);
 

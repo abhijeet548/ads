@@ -154,15 +154,15 @@ export default function FactoryPage() {
   useEffect(() => { if (tab === null && stats) setTab(stats?.runs?.awaiting_review ? "review" : "new"); }, [stats, tab]);
 
   return (
-    <div className="space-y-6 p-6">
-      <div className="flex items-center justify-between">
+    <div className="space-y-4 sm:space-y-6">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <h1 className="text-2xl font-semibold flex items-center gap-2"><Factory className="h-6 w-6" /> Campaign Factory</h1>
           <p className="text-sm text-muted-foreground">
             Agents plan, write and build campaigns PAUSED, following your playbooks. Nothing goes live without your review.
           </p>
         </div>
-        <div className="flex gap-2 text-sm">
+        <div className="flex flex-wrap gap-1.5 text-xs sm:gap-2 sm:text-sm">
           <div className="rounded border px-3 py-1">{live ? "● live" : "○ offline"}</div>
           {["running", "queued", "awaiting_brain", "needs_input", "awaiting_review", "live", "failed"].map((s) => (
             <div key={s} className="rounded border px-3 py-1"><StatusBadge status={s} /> <b>{stats?.runs?.[s] ?? 0}</b></div>
@@ -181,7 +181,7 @@ export default function FactoryPage() {
       </div>
 
       <Tabs value={tab ?? "new"} onValueChange={setTab}>
-        <TabsList>
+        <TabsList className="h-auto max-w-full justify-start overflow-x-auto">
           <TabsTrigger value="new"><Rocket className="mr-1 h-4 w-4" />Create & change</TabsTrigger>
           <TabsTrigger value="review"><ListChecks className="mr-1 h-4 w-4" />Review queue {stats?.runs?.awaiting_review ? `(${stats.runs.awaiting_review})` : ""}</TabsTrigger>
           <TabsTrigger value="campaigns"><Megaphone className="mr-1 h-4 w-4" />Campaigns</TabsTrigger>
@@ -491,7 +491,7 @@ function RunSheet({ runId, onClose, onOpen }: { runId: string | null; onClose: (
             )}
 
             <Tabs defaultValue="spec">
-              <TabsList>
+              <TabsList className="h-auto max-w-full justify-start overflow-x-auto">
                 <TabsTrigger value="spec">{["optimize", "edit"].includes(run.kind) ? "Proposal" : "Campaign spec"}</TabsTrigger>
                 <TabsTrigger value="entities">Created IDs</TabsTrigger>
                 <TabsTrigger value="strategy">Strategy</TabsTrigger>
@@ -670,7 +670,7 @@ function AiKeys() {
 function CreateAndChange({ onOpen }: { onOpen: (id: string) => void }) {
   return (
     <Tabs defaultValue="chat">
-      <TabsList>
+      <TabsList className="h-auto max-w-full justify-start overflow-x-auto">
         <TabsTrigger value="chat"><MessageSquare className="mr-1 h-4 w-4" />Chat</TabsTrigger>
         <TabsTrigger value="form"><FileText className="mr-1 h-4 w-4" />Form</TabsTrigger>
         <TabsTrigger value="upload"><Upload className="mr-1 h-4 w-4" />CSV / JSON upload</TabsTrigger>

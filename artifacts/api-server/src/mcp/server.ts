@@ -19,9 +19,26 @@ import { logger } from "../lib/logger.js";
 import { getPlanLimits } from "../lib/plans.js";
 
 export interface AuthContext {
+  /** Workspace whose ad accounts and campaigns are used (a team member's owner). */
   userId: string;
   apiKeyId: number;
   plan: string;
+  /** The person who connected (differs from userId for team members). */
+  actorId?: string;
+  role?: "owner" | "member" | "reviewer";
+}
+
+// Team members on the connector: the owner's accounts, but only reading tools and the Factory path
+// (prepare -> build PAUSED -> human approval). No direct writes, no enabling, no approving.
+const MEMBER_UTILITY_TOOLS = new Set([
+  "get_connections_status", "get_usage_status", "get_business_profile", "echo_test", "get_benchmark_context",
+  "audit_conversion_tracking", "list_monitors", "get_monitor_alerts", "list_scheduled_tasks", "get_user_skills",
+  "generate_looker_studio_link", "generate_report_now",
+]);
+export function memberMcpAllowed(name: string): boolean {
+  if (/^(google|meta|linkedin|tiktok|amazon|microsoft|chatgpt)_(list_|get_|search_|analyze_|check_|detect_|keyword_suggestions$|suggest_ad_content$)/.test(name)) return true;
+  if (name.startsWith("factory_")) return name !== "factory_review" && name !== "factory_decide_knowledge";
+  return MEMBER_UTILITY_TOOLS.has(name);
 }
 
 function platformFromToolName(name: string): string | null {
@@ -100,13 +117,23 @@ export async function authenticateMcpRequest(req: Request): Promise<AuthResult> 
 
   if (!keyRow) return { ok: false, status: 401, message: "Invalid API key" };
 
-  const [user] = await db
-    .select({ plan: users.plan, toolCallsUsed: users.toolCallsUsed, toolCallsResetAt: users.toolCallsResetAt })
+  const [actor] = await db
+    .select({ id: users.id, teamOwnerId: users.teamOwnerId, teamRole: users.teamRole })
     .from(users)
     .where(eq(users.id, keyRow.userId))
     .limit(1);
+  if (!actor) return { ok: false, status: 401, message: "User not found" };
+  // Team members work in (and use the quota of) the owner's workspace.
+  const workspaceId = actor.teamOwnerId ?? actor.id;
+  const role: AuthContext["role"] = actor.teamOwnerId ? (actor.teamRole === "reviewer" ? "reviewer" : "member") : "owner";
 
-  if (!user) return { ok: false, status: 401, message: "User not found" };
+  const [user] = await db
+    .select({ plan: users.plan, toolCallsUsed: users.toolCallsUsed, toolCallsResetAt: users.toolCallsResetAt })
+    .from(users)
+    .where(eq(users.id, workspaceId))
+    .limit(1);
+
+  if (!user) return { ok: false, status: 401, message: "Team owner account not found" };
 
   const planLimits = await getPlanLimits();
   const limit = planLimits[user.plan] ?? 15;
@@ -118,7 +145,7 @@ export async function authenticateMcpRequest(req: Request): Promise<AuthResult> 
   if (isNewPeriod) {
     const nextReset = new Date(now);
     nextReset.setMonth(nextReset.getMonth() + 1);
-    await db.update(users).set({ toolCallsUsed: 0, toolCallsResetAt: nextReset }).where(eq(users.id, keyRow.userId));
+    await db.update(users).set({ toolCallsUsed: 0, toolCallsResetAt: nextReset }).where(eq(users.id, workspaceId));
     used = 0;
   }
 
@@ -134,7 +161,7 @@ export async function authenticateMcpRequest(req: Request): Promise<AuthResult> 
 
   await db.update(apiKeys).set({ lastUsedAt: new Date() }).where(eq(apiKeys.id, keyRow.id));
 
-  return { ok: true, auth: { userId: keyRow.userId, apiKeyId: keyRow.id, plan: user.plan } };
+  return { ok: true, auth: { userId: workspaceId, apiKeyId: keyRow.id, plan: user.plan, actorId: actor.id, role } };
 }
 
 export async function recordToolCall(
@@ -241,6 +268,7 @@ export async function createMcpServerForSession(auth: AuthContext) {
     if (typeof args[lastIdx] === "function") {
       const originalHandler = args[lastIdx] as (...a: unknown[]) => Promise<unknown>;
       const toolName = args[0] as string;
+      if (auth.role === "member" && !memberMcpAllowed(toolName)) return undefined; // not offered to members
       const platform = platformFromToolName(toolName);
       args[lastIdx] = async (...handlerArgs: unknown[]) => {
         const startMs = Date.now();

@@ -40,3 +40,16 @@ export interface ChatAttachment { fileId: string; name: string; mime: string; si
 export type ChatSession = typeof chatSessions.$inferSelect;
 export type ChatMessage = typeof chatMessages.$inferSelect;
 export type ChatFile = typeof chatFiles.$inferSelect;
+
+/** Login audit: every panel sign-in (success and failure) and every Claude-connector authorization, with IP. */
+export const loginEvents = pgTable("login_events", {
+  id: serial("id").primaryKey(),
+  userId: varchar("user_id", { length: 36 }),
+  email: varchar("email", { length: 255 }).notNull().default(""),
+  method: varchar("method", { length: 30 }).notNull(),      // password | signup | google | facebook | linkedin | claude_connector
+  success: integer("success").notNull(),                   // 1 | 0
+  ip: varchar("ip", { length: 64 }),
+  userAgent: varchar("user_agent", { length: 300 }),
+  detail: varchar("detail", { length: 200 }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [index("login_events_user_idx").on(t.userId, t.id)]);

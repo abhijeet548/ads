@@ -6,6 +6,7 @@ export interface AuthUser {
   name: string | null;
   plan: string;
   isAdmin?: boolean;
+  teamRole?: "owner" | "member" | "reviewer";
 }
 
 interface AuthContextValue {

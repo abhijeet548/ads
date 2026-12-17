@@ -1,3 +1,4 @@
+import { recordLogin } from "../lib/loginAudit.js";
 import { Router } from "express";
 import { createHash, randomBytes } from "crypto";
 import { db } from "@workspace/db";
@@ -196,6 +197,7 @@ router.get("/authorize", async (req, res) => {
   if (state) callbackUrl.searchParams.set("state", state);
 
   logger.info({ userId, clientId: client_id }, "OAuth: issued authorization code (DB)");
+  recordLogin(req, { userId, method: "claude_connector", success: true, detail: String(client_id ?? "").slice(0, 100) });
   res.redirect(callbackUrl.toString());
 });
 

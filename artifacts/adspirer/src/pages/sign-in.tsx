@@ -80,7 +80,7 @@ export default function SignInPage() {
       if (target) {
         window.location.href = target;
       } else {
-        setLocation("/dashboard");
+        setLocation("/");
       }
     }
   }, [user, authLoading, setLocation]);
@@ -100,7 +100,7 @@ export default function SignInPage() {
       if (redirect) {
         window.location.href = redirect;
       } else {
-        setLocation("/dashboard");
+        setLocation("/");
       }
     } catch (err: any) {
       setError(err.message ?? "Sign in failed. Check your credentials.");

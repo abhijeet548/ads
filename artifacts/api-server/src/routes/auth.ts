@@ -4,6 +4,7 @@ import { db } from "@workspace/db";
 import { users } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { createId } from "../lib/id.js";
+import { recordLogin } from "../lib/loginAudit.js";
 import { isAdminUser } from "../middlewares/adminOnly.js";
 
 const router = Router();
@@ -17,6 +18,8 @@ function userPayload(user: any, admin: boolean) {
     plan: user.plan,
     avatarUrl: user.avatarUrl ?? null,
     isAdmin: admin,
+    // "owner" works on their own connections; team members use the owner's (see lib/team.ts).
+    teamRole: user.teamOwnerId ? (user.teamRole === "reviewer" ? "reviewer" : "member") : "owner",
   };
 }
 
@@ -63,15 +66,18 @@ router.post("/signin", async (req, res) => {
 
   const [user] = await db.select().from(users).where(eq(users.email, email.toLowerCase())).limit(1);
   if (!user || !user.passwordHash) {
+    recordLogin(req, { email, method: "password", success: false, detail: "unknown email" });
     res.status(401).json({ error: "Invalid email or password" });
     return;
   }
 
   const valid = await compare(password, user.passwordHash);
   if (!valid) {
+    recordLogin(req, { userId: user.id, email, method: "password", success: false, detail: "wrong password" });
     res.status(401).json({ error: "Invalid email or password" });
     return;
   }
+  recordLogin(req, { userId: user.id, email: user.email, method: "password", success: true });
 
   const admin = await isAdminUser(user.id);
   req.session.userId = user.id;

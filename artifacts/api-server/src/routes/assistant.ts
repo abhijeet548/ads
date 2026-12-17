@@ -3,14 +3,14 @@ import fs from "fs/promises";
 import path from "path";
 import { randomUUID } from "crypto";
 import { hash } from "bcryptjs";
-import { db, users, chatSessions, chatMessages, chatFiles } from "@workspace/db";
-import { and, asc, desc, eq } from "drizzle-orm";
+import { db, users, chatSessions, chatMessages, chatFiles, loginEvents } from "@workspace/db";
+import { and, asc, desc, eq, gt, inArray, or } from "drizzle-orm";
 import { getSessionUser } from "../middlewares/sessionAuth.js";
 import { actorOf } from "../lib/team.js";
 import { createId } from "../lib/id.js";
 import { submitOperations, type Operation } from "../agentic/service.js";
 import { logger } from "../lib/logger.js";
-import { PRIVATE_UPLOADS, PUBLIC_UPLOADS, NoChatKeyError, buildUserContent, filePath, ownFiles, runTurn, type Progress } from "../agentic/chat/assistant.js";
+import { PRIVATE_UPLOADS, PUBLIC_UPLOADS, NoChatKeyError, ChatTooLongError, buildUserContent, filePath, ownFiles, runTurn, type Progress } from "../agentic/chat/assistant.js";
 
 /** Panel assistant (chat sessions, uploads) + team management. Mounted at /api/assistant. */
 const router = Router();
@@ -105,7 +105,7 @@ router.post("/sessions/:id/messages", async (req, res) => {
       });
       await db.insert(chatMessages).values({ sessionId: s.id, role: "assistant", text: result.text, apiMessages: result.apiMessages as unknown[], meta: result.meta as unknown as Record<string, unknown> });
     } catch (e) {
-      const msg = e instanceof NoChatKeyError ? e.message : `Something went wrong: ${(e as Error).message}`.slice(0, 1000);
+      const msg = e instanceof NoChatKeyError || e instanceof ChatTooLongError ? e.message : `Something went wrong: ${(e as Error).message}`.slice(0, 1000);
       logger.warn({ sessionId: s.id, err: (e as Error).message }, "chat turn failed");
       // No apiMessages: a failed turn is not replayed; the user's message stays and the next turn continues from it.
       await db.insert(chatMessages).values({ sessionId: s.id, role: "assistant", text: msg, meta: { error: true } });
@@ -127,6 +127,10 @@ router.post("/sessions/:id/messages/:mid/submit", async (req, res) => {
   const meta = (m?.meta ?? {}) as Record<string, any>;
   if (!m || !meta.drafts?.operations?.length) { res.status(404).json({ error: "No draft on this message" }); return; }
   if (meta.submitted || submitting.has(mid)) { res.status(409).json({ error: "Already submitted" }); return; }
+  // Only the latest draft in a chat can be submitted (an older one was replaced; submitting both would build twice).
+  const later = await db.select({ id: chatMessages.id, meta: chatMessages.meta }).from(chatMessages)
+    .where(and(eq(chatMessages.sessionId, s.id), gt(chatMessages.id, mid)));
+  if (later.some((x) => (x.meta as any)?.drafts)) { res.status(409).json({ error: "A newer draft exists further down this chat. Submit that one." }); return; }
   submitting.add(mid);
   try {
     const results = await submitOperations(a.workspaceId, meta.drafts.operations as Operation[], `Chat: ${s.title}`.slice(0, 120));
@@ -175,6 +179,18 @@ router.get("/team", async (req, res) => {
   const rows = await db.select({ id: users.id, email: users.email, name: users.name, role: users.teamRole, createdAt: users.createdAt })
     .from(users).where(eq(users.teamOwnerId, a.actorId)).orderBy(asc(users.createdAt));
   res.json({ members: rows, owner: true });
+});
+
+// Login activity (panel + Claude connector) of the owner and their team, newest first.
+router.get("/team/logins", async (req, res) => {
+  const a = await actorOr401(req, res); if (!a) return;
+  if (!a.isOwner) { res.status(403).json({ error: "Only the account owner can see login activity" }); return; }
+  const team = await db.select({ id: users.id }).from(users).where(eq(users.teamOwnerId, a.actorId));
+  const ids = [a.actorId, ...team.map((u) => u.id)];
+  const rows = await db.select().from(loginEvents)
+    .where(or(inArray(loginEvents.userId, ids), inArray(loginEvents.email, [a.email, ...(await db.select({ e: users.email }).from(users).where(eq(users.teamOwnerId, a.actorId))).map((x) => x.e)])))
+    .orderBy(desc(loginEvents.id)).limit(200);
+  res.json({ events: rows.map((r) => ({ at: r.createdAt, email: r.email, method: r.method, success: r.success === 1, ip: r.ip, device: r.userAgent, detail: r.detail })) });
 });
 
 router.post("/team", async (req, res) => {

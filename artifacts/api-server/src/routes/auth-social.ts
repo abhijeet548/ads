@@ -1,3 +1,4 @@
+import { recordLogin } from "../lib/loginAudit.js";
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { users } from "@workspace/db";
@@ -142,6 +143,7 @@ router.get("/google/callback", async (req, res) => {
       avatarUrl: profile.picture,
     });
 
+    recordLogin(req, { userId: user.id, email: user.email, method: "google", success: true });
     req.session.userId = user.id;
     req.session.save(() => res.redirect("/dashboard"));
   } catch {
@@ -197,6 +199,7 @@ router.get("/facebook/callback", async (req, res) => {
       avatarUrl: profile.picture?.data?.url,
     });
 
+    recordLogin(req, { userId: user.id, email: user.email, method: "facebook", success: true });
     req.session.userId = user.id;
     req.session.save(() => res.redirect("/dashboard"));
   } catch {
@@ -255,6 +258,7 @@ router.get("/linkedin/callback", async (req, res) => {
       avatarUrl: profile.picture,
     });
 
+    recordLogin(req, { userId: user.id, email: user.email, method: "linkedin", success: true });
     req.session.userId = user.id;
     req.session.save(() => res.redirect("/dashboard"));
   } catch {

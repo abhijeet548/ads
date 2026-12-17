@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
-import { Bot, FileText, Image as ImageIcon, Loader2, Paperclip, Pencil, Plus, Send, Trash2, X, CheckCircle2, AlertTriangle, Wrench } from "lucide-react";
+import { Menu, Bot, FileText, Image as ImageIcon, Loader2, Paperclip, Pencil, Plus, Send, Trash2, X, CheckCircle2, AlertTriangle, Wrench } from "lucide-react";
 
 // ───────────── API ─────────────
 async function api<T = any>(url: string, options?: RequestInit): Promise<T> {
@@ -30,12 +30,15 @@ const SUGGESTIONS = [
 ];
 const ACCEPT = "image/png,image/jpeg,image/webp,image/gif,application/pdf,.csv,.tsv,.txt,.md,.json,.xlsx";
 
+const isTouch = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
+
 function fmtSize(n: number) { return n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`; }
 
 export default function ChatPage() {
   const qc = useQueryClient();
   const { toast } = useToast();
   const [active, setActive] = useState<string | null>(null);
+  const [listOpen, setListOpen] = useState(false); // phones: chat list as a slide-over
   const { data: me } = useQuery({ queryKey: ["assistant-me"], queryFn: () => api("/me") });
   const { data: list } = useQuery({ queryKey: ["chat-sessions"], queryFn: () => api<{ sessions: Session[] }>("/sessions"), refetchInterval: 15000 });
   const sessions = list?.sessions ?? [];
@@ -44,7 +47,7 @@ export default function ChatPage() {
 
   const create = useMutation({
     mutationFn: () => api<{ session: Session }>("/sessions", { method: "POST", body: "{}" }),
-    onSuccess: (r) => { qc.invalidateQueries({ queryKey: ["chat-sessions"] }); setActive(r.session.id); },
+    onSuccess: (r) => { qc.invalidateQueries({ queryKey: ["chat-sessions"] }); setActive(r.session.id); setListOpen(false); },
   });
   const rename = useMutation({
     mutationFn: ({ id, title }: { id: string; title: string }) => api(`/sessions/${id}`, { method: "PATCH", body: JSON.stringify({ title }) }),
@@ -57,23 +60,25 @@ export default function ChatPage() {
   });
 
   return (
-    <div className="flex h-[calc(100vh-64px)] min-h-[500px]">
-      {/* Sessions */}
-      <aside className="flex w-64 shrink-0 flex-col border-r bg-slate-50/60">
+    // Fill the layout's main area edge to edge (it has padding + its own scroll).
+    <div className="relative -m-4 flex h-[calc(100dvh-4rem)] sm:-m-6 lg:-m-8">
+      {listOpen && <div className="fixed inset-0 z-30 bg-black/30 md:hidden" onClick={() => setListOpen(false)} />}
+      {/* Sessions: fixed column on tablets/desktops, slide-over on phones */}
+      <aside className={`${listOpen ? "flex" : "hidden"} absolute inset-y-0 left-0 z-40 w-72 max-w-[85vw] flex-col border-r bg-slate-50 shadow-xl md:static md:z-auto md:flex md:w-64 md:shadow-none`}>
         <div className="p-3">
           <Button className="w-full" onClick={() => create.mutate()} disabled={create.isPending}><Plus className="mr-1 h-4 w-4" /> New chat</Button>
         </div>
         <div className="flex-1 overflow-y-auto px-2 pb-3">
           {sessions.length === 0 && <p className="px-2 text-xs text-muted-foreground">No chats yet.</p>}
           {sessions.map((s) => (
-            <div key={s.id} onClick={() => setActive(s.id)}
+            <div key={s.id} onClick={() => { setActive(s.id); setListOpen(false); }}
               className={`group mb-0.5 flex cursor-pointer items-center gap-1 rounded px-2 py-2 text-sm ${active === s.id ? "bg-white shadow-sm" : "hover:bg-white/70"}`}>
               {s.busy ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-muted-foreground" /> : null}
               <span className="flex-1 truncate">{s.title}</span>
-              <button title="Rename" className="hidden rounded p-1 hover:bg-slate-100 group-hover:block" onClick={(e) => {
+              <button title="Rename" className="rounded p-1 hover:bg-slate-100 md:hidden md:group-hover:block" onClick={(e) => {
                 e.stopPropagation(); const t = prompt("Rename chat", s.title); if (t?.trim()) rename.mutate({ id: s.id, title: t.trim() });
               }}><Pencil className="h-3.5 w-3.5" /></button>
-              <button title="Delete" className="hidden rounded p-1 hover:bg-red-50 group-hover:block" onClick={(e) => {
+              <button title="Delete" className="rounded p-1 hover:bg-red-50 md:hidden md:group-hover:block" onClick={(e) => {
                 e.stopPropagation(); if (confirm(`Delete "${s.title}"? This cannot be undone.`)) remove.mutate(s.id);
               }}><Trash2 className="h-3.5 w-3.5 text-red-600" /></button>
             </div>
@@ -89,6 +94,11 @@ export default function ChatPage() {
 
       {/* Conversation */}
       <main className="flex min-w-0 flex-1 flex-col">
+        <div className="flex items-center gap-2 border-b px-3 py-2 md:hidden">
+          <Button variant="outline" size="sm" onClick={() => setListOpen(true)}><Menu className="mr-1 h-4 w-4" />Chats</Button>
+          <span className="flex-1 truncate text-sm font-medium">{sessions.find((s) => s.id === active)?.title ?? "Ads Assistant"}</span>
+          <Button size="sm" variant="ghost" onClick={() => create.mutate()} title="New chat"><Plus className="h-4 w-4" /></Button>
+        </div>
         {active ? <Conversation key={active} sessionId={active} /> : (
           <Empty onStart={() => create.mutate()} />
         )}
@@ -119,6 +129,7 @@ function Conversation({ sessionId }: { sessionId: string }) {
   const [drag, setDrag] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const bottom = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
 
   const { data } = useQuery({
     queryKey: ["chat-messages", sessionId],
@@ -126,6 +137,7 @@ function Conversation({ sessionId }: { sessionId: string }) {
     refetchInterval: (q) => (q.state.data?.busy ? 1500 : false),
   });
   const messages = data?.messages ?? [];
+  const latestDraftId = Math.max(0, ...messages.filter((m) => m.meta?.drafts).map((m) => m.id));
   const busy = data?.busy ?? false;
   const step = data?.progress?.[data.progress.length - 1]?.step;
 
@@ -155,7 +167,7 @@ function Conversation({ sessionId }: { sessionId: string }) {
     mutationFn: () => api(`/sessions/${sessionId}/messages`, {
       method: "POST", body: JSON.stringify({ text, fileIds: pending.flatMap((p) => (p.file ? [p.file.fileId] : [])) }),
     }),
-    onSuccess: () => { setText(""); setPending([]); qc.invalidateQueries({ queryKey: ["chat-messages", sessionId] }); },
+    onSuccess: () => { setText(""); setPending([]); if (box.current) box.current.style.height = "auto"; qc.invalidateQueries({ queryKey: ["chat-messages", sessionId] }); },
     onError: (e: Error) => toast({ title: "Not sent", description: e.message, variant: "destructive" }),
   });
   const canSend = !busy && !send.isPending && !uploading && (text.trim().length > 0 || pending.some((p) => p.file));
@@ -178,7 +190,7 @@ function Conversation({ sessionId }: { sessionId: string }) {
               </div>
             </div>
           )}
-          {messages.map((m) => <MessageView key={m.id} m={m} sessionId={sessionId} />)}
+          {messages.map((m) => <MessageView key={m.id} m={m} sessionId={sessionId} latestDraftId={latestDraftId} />)}
           {busy && (
             <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> {step ?? "Working…"}</div>
           )}
@@ -187,7 +199,7 @@ function Conversation({ sessionId }: { sessionId: string }) {
       </div>
 
       {/* Composer */}
-      <div className="border-t bg-white p-3">
+      <div className="border-t bg-white p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         <div className="mx-auto max-w-3xl">
           {pending.length > 0 && (
             <div className="mb-2 flex flex-wrap gap-2">
@@ -206,11 +218,12 @@ function Conversation({ sessionId }: { sessionId: string }) {
             <Button variant="outline" size="icon" title="Attach files (images, PDF, Excel, CSV, text)" onClick={() => fileInput.current?.click()}><Paperclip className="h-4 w-4" /></Button>
             <input ref={fileInput} type="file" multiple accept={ACCEPT} className="hidden" onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
             <Textarea
-              value={text} rows={1} placeholder="Message the Ads Assistant… (Shift+Enter for a new line)"
+              ref={box} value={text} rows={1} placeholder={isTouch ? "Message the Ads Assistant…" : "Message the Ads Assistant… (Shift+Enter for a new line)"}
               className="max-h-48 min-h-[42px] resize-none"
-              onChange={(e) => setText(e.target.value)}
+              onChange={(e) => { setText(e.target.value); e.target.style.height = "auto"; e.target.style.height = `${Math.min(e.target.scrollHeight, 192)}px`; }}
               onPaste={(e) => { const imgs = Array.from(e.clipboardData.files); if (imgs.length) { e.preventDefault(); addFiles(imgs); } }}
-              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (canSend) send.mutate(); } }}
+              // Desktop: Enter sends, Shift+Enter new line. Phones/tablets: Enter is a new line; the button sends.
+              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !isTouch) { e.preventDefault(); if (canSend) send.mutate(); } }}
             />
             <Button size="icon" onClick={() => send.mutate()} disabled={!canSend} title="Send">
               {send.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
@@ -223,7 +236,7 @@ function Conversation({ sessionId }: { sessionId: string }) {
   );
 }
 
-function MessageView({ m, sessionId }: { m: Message; sessionId: string }) {
+function MessageView({ m, sessionId, latestDraftId }: { m: Message; sessionId: string; latestDraftId: number }) {
   if (m.role === "user") {
     return (
       <div className="flex flex-col items-end gap-1">
@@ -255,23 +268,28 @@ function MessageView({ m, sessionId }: { m: Message; sessionId: string }) {
         <div className={`prose prose-sm max-w-none ${meta.error ? "text-red-700" : ""}`}>
           <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: (p) => <a {...p} target="_blank" rel="noreferrer" /> }}>{m.text}</ReactMarkdown>
         </div>
-        {meta.drafts && <DraftCard draft={meta.drafts} submitted={meta.submitted} sessionId={sessionId} messageId={m.id} />}
+        {meta.drafts && <DraftCard draft={meta.drafts} submitted={meta.submitted} sessionId={sessionId} messageId={m.id} replaced={!meta.submitted && m.id < latestDraftId} />}
       </div>
     </div>
   );
 }
 
+function fmtAccount(id?: string): string {
+  if (!id) return "?";
+  return /^\d{10}$/.test(id) ? `${id.slice(0, 3)}-${id.slice(3, 6)}-${id.slice(6)}` : id;
+}
+
 function opLine(o: any): string {
   if (o.type === "create") {
     const b = o.brief ?? {};
-    return `Create ${b.campaignType ?? "?"} · ${b.businessName ?? ""} ${b.product ? `— ${b.product}` : ""} · ${b.locations?.join?.(", ") ?? ""} · ${b.dailyBudget ?? "?"} ${b.currency ?? ""}/day · account ${b.adAccountId ?? "?"}`;
+    return `Create ${b.campaignType ?? "?"} · ${b.businessName ?? ""} ${b.product ? `— ${b.product}` : ""} · ${b.locations?.join?.(", ") ?? ""} · ${b.dailyBudget ?? "?"} ${b.currency ?? ""}/day · account ${fmtAccount(b.adAccountId)}`;
   }
   if (o.type === "edit") return `Edit run ${o.runId.slice(0, 8)}: ${o.instruction}`;
   if (o.type === "optimize") return `Optimize run ${o.runId.slice(0, 8)}`;
   return `Import campaigns from ${o.platform}${o.adAccountId ? ` ${o.adAccountId}` : ""}`;
 }
 
-function DraftCard({ draft, submitted, sessionId, messageId }: { draft: any; submitted?: any; sessionId: string; messageId: number }) {
+function DraftCard({ draft, submitted, sessionId, messageId, replaced }: { draft: any; submitted?: any; sessionId: string; messageId: number; replaced?: boolean }) {
   const qc = useQueryClient();
   const { toast } = useToast();
   const issues: { index: number; errors: string[] }[] = draft.issues ?? [];
@@ -281,6 +299,7 @@ function DraftCard({ draft, submitted, sessionId, messageId }: { draft: any; sub
     onError: (e: Error) => toast({ title: "Not submitted", description: e.message, variant: "destructive" }),
   });
   const results: any[] = submitted?.results ?? [];
+  const allIncomplete = draft.operations.length > 0 && issues.length >= draft.operations.length;
   return (
     <div className="rounded-lg border bg-white p-3 text-sm">
       <div className="mb-1 font-medium">Draft: {draft.summary}</div>
@@ -297,13 +316,15 @@ function DraftCard({ draft, submitted, sessionId, messageId }: { draft: any; sub
           );
         })}
       </ol>
-      {submitted ? (
+      {replaced ? (
+        <div className="text-xs text-muted-foreground">Replaced by a newer draft below.</div>
+      ) : submitted ? (
         <div className="flex items-center gap-2 text-xs text-green-700">
           <CheckCircle2 className="h-4 w-4" /> Submitted by {submitted.by} · <Link href="/factory" className="underline">Open Campaign Factory</Link>
         </div>
       ) : (
         <div className="flex items-center gap-2">
-          <Button size="sm" onClick={() => { if (confirm(`Submit ${draft.operations.length} operation(s)? They are built PAUSED and wait for approval.`)) submit.mutate(); }} disabled={submit.isPending}>
+          <Button size="sm" onClick={() => { if (confirm(`Submit ${draft.operations.length} operation(s)? They are built PAUSED and wait for approval.`)) submit.mutate(); }} disabled={submit.isPending || allIncomplete} title={allIncomplete ? "Answer the questions above first" : undefined}>
             {submit.isPending ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : null} Submit
           </Button>
           {issues.length > 0 && <span className="text-xs text-red-700">Some briefs are incomplete. Answer the questions above first, or submit the complete ones.</span>}

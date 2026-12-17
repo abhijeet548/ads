@@ -193,7 +193,7 @@ at `/chat` (anyone with a panel login, e.g. agency employees without Claude).
   incomplete; chats over ~24 MB of replayed files ask for a new chat; plain-words run statuses in the prompt.
 
 ### Subscription-only mode (17 Dec 2026, owner decision: "use Claude subscription / MCP for chat and factory, not key")
-- `.env` `AGENTIC_BRAIN=claude`: engine AI steps always park as brain tasks for Claude (claude.ai connector); the panel chat
+- `.env` `AGENTIC_BRAIN=claude`: engine AI steps always park as brain tasks for Claude (claude.ai connector), even with a key. Panel chat (updated): switches on by itself when an API key is saved (PANEL_CHAT=off disables); before that
   never calls the API (`/api/assistant/status` → `apiChat:false`, send → 409) even if a key is saved. To allow API billing
   later, set `AGENTIC_BRAIN=auto` and restart.
 - `/chat` without API chat = "Chat with Claude" guide: connector URL + steps, Claude Project instructions, ready prompts,

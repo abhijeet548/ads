@@ -15,7 +15,7 @@ pnpm monorepo (Node 22+, TypeScript):
 
 ## Agentic Campaign Engine (core product direction)
 - Goal: bulk, agent-driven Google + Meta campaign creation that follows trainer playbooks, never goes live without human review.
-- Design + decisions: `docs/AGENTIC_ENGINE.md`. Code: `artifacts/api-server/src/agentic/`, API `routes/agentic.ts`, UI `artifacts/adspirer/src/pages/factory.tsx`.
+- Design + decisions: `docs/AGENTIC_ENGINE.md`. Full build history + open items: `docs/SESSION_LOG.md`. Approved trainer rules: `docs/TRAINER_RULES.md`. Code: `artifacts/api-server/src/agentic/`, API `routes/agentic.ts`, UI `artifacts/adspirer/src/pages/factory.tsx`.
 - Invariants — do not break:
   - LLM only produces validated JSON specs; the deterministic Builder executes playbook steps. Never let an LLM call tools freely or invent IDs.
   - Everything is created PAUSED. Enable/activate tools are blocked by `toolBridge.ts` unless the job carries an approved `agent_approvals` row.

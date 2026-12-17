@@ -1,0 +1,175 @@
+# Digital Rubix — Trainer Rules for Approval
+
+Dec 17, 2026 · @Abhijeet Pandey
+
+These are every rule the agents will follow, pulled from the existing system (the old MCP system prompt, built-in skills, the Adspirer workflow spec in the repo, and the new playbooks), checked against Google and Meta policy, Indian RERA law and the current ad APIs. Nothing becomes active until you approve it.
+
+**Status: all 88 rules approved on 17 Dec 2026 and active in the playbooks** (rule IDs are referenced in the code so each rule can be traced).
+
+## How to approve
+
+Each rule has a **Status** set by the review and a **Decision** column for you. Set Decision on every row; rows left blank stay as written.
+
+- **Keep** — rule found in the system and consistent with policy.
+- **Conflict** — rule clashes with platform policy, the law, or another rule. The recommendation column says how the conflict is resolved.
+- **Updated** — rule kept but corrected to the current official limit or behaviour.
+- **New** — rule added from official docs or law; it was missing.
+
+Decision options: **Approve** (use as recommended), **Change** (comment on the row with your version), **Drop** (remove the rule). Approved rules become version 2 of each playbook.
+
+## Critical findings
+
+Twelve issues need a decision before any campaign is built. Two are blocking: the Google API version the code calls was shut down in June 2026, and Meta housing ads are created without the required Special Ad Category.
+
+| # | Finding | Risk if ignored | Resolution built into the engine | Status | Decision |
+| --- | --- | --- | --- | --- | --- |
+| C1 | Code calls Google Ads API v20, which Google sunset in June 2026. Current version is v26.2 (Nov 2026). | Every Google call fails today. | Upgraded to v26 and made the version a setting, with a weekly check against Google’s sunset table. | Updated |  |
+| C2 | Meta campaigns are always created with no Special Ad Category. Meta requires HOUSING for property ads aimed at the US, Canada and parts of Europe. Your NRI targets include London and Canada. | Ads rejected; account risk. | HOUSING category and country set automatically when a real-estate brief targets those regions. | Conflict | Approve |
+| C3 | Rule “Indian real estate: age 25-60” clashes with Meta Housing (age fixed 18-65+, limited targeting) and Google housing policy in US/Canada (no age, gender or ZIP targeting). | Disapproval in those regions. | Age 25-60 kept for India-only audiences; removed automatically for US, Canada and Europe audiences, and flagged at review. | Conflict | Approve |
+| C4 | No rule requires the RERA registration number. RERA Act section 11(2) requires it and the RERA website in every project ad; MahaRERA, UP RERA and others also require a QR code. | Regulator penalties for the developer. | RERA number becomes a required brief field for Indian project ads and is placed in ad text; images must carry the QR code where the state requires it. | New | Approve |
+| C5 | Meta rules assume fixed interest targeting. Meta has merged or retired many interests (retired ones stopped delivering from 15 Jan 2026), removed exclusions, and made Advantage+ Audience the default. | Ad sets with dead interest IDs stop delivering. | Interests treated as suggestions; IDs re-checked at build time; broad + Advantage+ Audience preferred. | Updated | Approve |
+| C6 | “Never retry campaign creation automatically” (workflow spec) vs “retry with a simpler bid strategy” (old system prompt) vs your self-healing goal. | Either stuck runs or duplicate campaigns. | Self-healing with a ledger: a step is retried only with an approved fix and only when the ledger proves nothing was created; everything stays paused. | Conflict | Approve |
+| C7 | “Never silently pick a bid strategy — ask the user” vs “default to Maximize Clicks” vs full autonomy. | Blocks bulk runs or hides decisions. | Agent picks from the approved bidding table and shows the choice and reason at review; nothing spends before approval. | Conflict | Approve |
+| C8 | Meta copy rule encourages emojis. Google editorial policy disallows emoji and non-standard symbols. | Google disapprovals. | Emojis allowed on Meta only; blocked by the validator on Google. | Conflict | Approve |
+| C9 | Briefs carry a phone number. Google does not allow phone numbers in ad text. | Disapproval. | Phone goes only into a call asset on Google; validator blocks it in headlines and descriptions. | New | Approve |
+| C10 | Competitive section suggests claims like “50% cheaper than \[competitor\]”. | Misrepresentation / trademark disapprovals; ASCI complaints. | No competitor names in ad copy and no comparative or superlative claims unless the brief includes proof. | Conflict | Approve |
+| C11 | PMax search themes capped at 25 in the playbook; Google’s limit is now 50 per asset group. | Lost reach. | Limit raised to 50, 80 characters each. | Updated | Approve |
+| C12 | Demand Gen had no copy limits. Google: headlines up to 40 characters with at least one of 30 or fewer, descriptions up to 90, business name 25, 1-5 each. | “Incomplete” ad strength; no Display serving. | Limits added to the Demand Gen playbook and validator. | New | Approve |
+
+## Process and safety rules
+
+These govern every run on both platforms. Sources: **MCP prompt** = old system prompt, **Skills** = built-in skills page, **Workflow spec** = ad-campaign-management spec in the repo, **Playbook** = new engine defaults.
+
+| ID | Rule | Source | Status | Decision |
+| --- | --- | --- | --- | --- |
+| P1 | Check the connected account, its status and currency before creating anything. | MCP prompt, Skills | Keep | Approve |
+| P2 | Research the brand site and 3-5 competitors before any new campaign; keyword research is mandatory for Search; never use generic SEO keywords. | Workflow spec | Keep | Approve |
+| P3 | Load the trainer’s rules and the client’s saved skills at the start of every run; they override defaults. | MCP prompt, Workflow spec | Keep | Approve |
+| P4 | Never build without budget, locations, objective and a landing page or creative. Missing fields stop the brief at intake instead of being guessed. | MCP prompt, Skills | Updated | Approve |
+| P5 | Everything is created PAUSED. Go-live, rebuilds and optimizations each need a human approval. | Workflow spec, your instruction | Keep | Approve |
+| P6 | IDs are copied exactly from platform responses, as strings. The AI never writes an ID; code takes them from tool results. | Workflow spec | Updated | Approve |
+| P7 | No claims (prices, discounts, awards, rankings) that are not in the brief. | Playbook | Keep | Approve |
+| P8 | A paused or zero-balance account can still be built on; only suspended or cancelled accounts block creation. | MCP prompt | Keep | Approve |
+| P9 | Keep a per-campaign ledger: every created ID, counts of keywords, ads and assets, and a PASS/FAIL check. | MCP prompt, Workflow spec | Keep | Approve |
+| P10 | When a required image, video or logo is missing, the run pauses as “needs input” instead of building without it. | MCP prompt, Workflow spec | Updated | Approve |
+| P11 | Never change a live budget without approval. | Workflow spec | Keep | Approve |
+| P12 | Changes made directly in Google Ads or Meta Ads Manager are detected daily, recorded, and shown before the engine edits that campaign again. | New | New | Approve |
+
+## Bidding and budget rules
+
+The agent chooses bidding from this table, not from instinct, and shows its choice with the reason on the review screen.
+
+| ID | Rule | Source | Status | Decision |
+| --- | --- | --- | --- | --- |
+| B1 | New account, or fewer than 30 conversions in the last 30 days: Maximize Clicks. | Skills, MCP prompt | Keep | Approve |
+| B2 | 30+ conversions a month: Maximize Conversions or Target CPA; set CPA at or slightly above the historical average (B2B: start 20% above and tighten). | Workflow spec | Keep | Approve |
+| B3 | E-commerce with a return target: Target ROAS based on margin and history. | Workflow spec | Keep | Approve |
+| B4 | Brand-term campaigns: Manual CPC or Maximize Clicks. | Workflow spec | Keep | Approve |
+| B5 | Before choosing, read 90 days of account performance and the strategies already in use. | Workflow spec | Keep | Approve |
+| B6 | If creation fails on a conversion-based strategy, the heal step retries once with Maximize Clicks and records the change for review. | MCP prompt (reworded for C6) | Updated | Approve |
+| B7 | Warn below these daily minimums (converted to account currency): Search $10, PMax $10, Display $5, Demand Gen $10, YouTube $10, Meta $5 per ad set. | Workflow spec | Keep | Approve |
+| B8 | Meta budgets are sent in the currency’s smallest unit (paise for INR). The old tool description said otherwise; the engine converts. | Official Meta API | Updated | Approve |
+| B9 | Meta budget is split evenly across ad sets unless the trainer sets weights. | New | New | Approve |
+| B10 | Device adjustments (mobile +10-30%, desktop 0%, tablet -70 to -90%) apply only with Manual CPC or Maximize Clicks; Smart Bidding ignores them except -100%. | MCP prompt, corrected | Updated | Approve |
+
+## Google Search, assets and ad quality
+
+Code checks every limit below before anything reaches Google; text that fails is rewritten by the agent, up to three tries.
+
+| ID | Rule | Source | Status | Decision |
+| --- | --- | --- | --- | --- |
+| G1 | Build order: keyword research, campaign, locations, ad groups, keywords, RSAs, sitelinks, callouts, structured snippets, call asset, negatives, device adjustments. | MCP prompt | Keep | Approve |
+| G2 | RSA headlines 30 characters max, descriptions 90, display paths 15; every line a complete thought. | MCP prompt, Workflow spec | Keep | Approve |
+| G3 | Each RSA has at least 10 headlines and 4 descriptions, with no duplicates. | Playbook | Keep | Approve |
+| G4 | Brand name in at least 2 headlines; a call to action in at least 2. | Playbook | Keep | Approve |
+| G5 | Each ad group’s top 3-5 keyword themes appear in its headlines. | Workflow spec | Keep | Approve |
+| G6 | One intent per ad group; Phrase and Exact preferred; Broad only in discovery ad groups. | Playbook | Keep | Approve |
+| G7 | At least 5 negatives per campaign covering jobs, free, DIY and off-intent terms, unless the brief says otherwise. | Playbook | Keep | Approve |
+| G8 | Sitelinks: text 25 characters, two descriptions of 35; URLs must be real pages on the brief’s domain; at least 4, target 8. | Workflow spec (said 10+) | Updated | Approve |
+| G9 | Callouts: 25 characters each, at least 4, target 8. | Workflow spec | Keep | Approve |
+| G10 | Structured snippets use an approved header (e.g. Amenities, Types, Services) with 3-10 values of 25 characters. | MCP prompt | Keep | Approve |
+| G11 | Check existing assets first and never add duplicates; verify assets after adding. | Workflow spec | Keep | Approve |
+| G12 | Google editorial: no emoji, no gimmicky capitals (FREE), no repeated punctuation (!!), no exclamation in headlines, no phone numbers in text. | Official Google policy | New | Approve |
+| G13 | Competitor names allowed in keywords only when the strategy calls for it, never in ad copy without your approval. | Workflow spec | Keep | Approve |
+| G14 | A build counts as done only if: campaign is paused, ad groups, keywords (with match types), RSAs and assets all exist as planned, and bidding matches. Otherwise it is marked partial and goes to review flagged. | Workflow spec | Keep | Approve |
+
+## Performance Max, Demand Gen, YouTube, Display, Shopping, App
+
+All six types get the same research, review and pause rules as Search; these are their format-specific rules.
+
+| ID | Rule | Source | Status | Decision |
+| --- | --- | --- | --- | --- |
+| X1 | PMax text: 3-15 headlines of 30, 1-5 long headlines of 90, 2-5 descriptions of 90 (one of 60 or fewer), business name of 25. | Workflow spec, Official Google | Updated | Approve |
+| X2 | PMax images: at least 1 landscape (1.91:1), 1 square and 1 square logo; 20 marketing images total across all ratios; up to 5 logos. Below minimum, the run waits for assets. | Workflow spec | Keep | Approve |
+| X3 | PMax search themes: up to 50 per asset group, 80 characters each, no near-duplicates. | Official Google (was 25) | Updated | Approve |
+| X4 | PMax audience signal: one per asset group combining all segments; segment IDs come from audience search, never guessed. | Workflow spec | Keep | Approve |
+| X5 | PMax and Demand Gen get the same sitelinks, callouts and snippets as Search. | Workflow spec | Keep | Approve |
+| X6 | Demand Gen image ads: 1-5 headlines of 40 (one of 30 or fewer), 1-5 descriptions of 90, business name of 25, a square logo, and at least one landscape or square image; 20 images max. | Official Google | New | Approve |
+| X7 | Demand Gen video ads: 1-5 YouTube videos (public or unlisted), headlines of 40, long headlines and descriptions of 90, logo required. | Official Google | New | Approve |
+| X8 | Demand Gen locations and audiences are set on the ad group; all channels on unless the trainer turns some off. | Workflow spec | Keep | Approve |
+| X9 | YouTube-only campaigns are Demand Gen with Gmail, Discover and Display off; up to 5 videos. | Workflow spec | Keep | Approve |
+| X10 | Display uses responsive display ads: images and a logo are required; frequency caps optional. | Workflow spec | Keep | Approve |
+| X11 | Shopping needs a linked Merchant Center ID and a product group before go-live. | Existing tool | Keep | Approve |
+| X12 | App campaigns need the app ID and store; up to 4 ad texts of 25 characters. | Existing tool | Keep | Approve |
+
+## Meta rules
+
+Meta now favours broad audiences and automation, so targeting rules are written as signals the engine suggests, not hard filters.
+
+| ID | Rule | Source | Status | Decision |
+| --- | --- | --- | --- | --- |
+| M1 | Build order: account info, campaign, image upload, ad sets, creatives, ads. | MCP prompt, Skills | Keep | Approve |
+| M2 | Headline 40 characters; primary text kept under 125 so it is not cut off. | Workflow spec | Keep | Approve |
+| M3 | Emojis and line breaks are allowed in Meta text; bold and HTML are not. | Workflow spec | Keep | Approve |
+| M4 | 2-3 ads per ad set, each testing a different angle (benefit, offer, proof). | Playbook | Keep | Approve |
+| M5 | Interests only from Meta’s own targeting search, re-checked at build; Advantage+ Audience on by default; broad audiences preferred for conversion goals. | Playbook, updated for Meta changes | Updated | Approve |
+| M6 | Property ads reaching the US, Canada or Europe use Special Ad Category HOUSING with its country; age 18-65+ and no detailed exclusions there. | Official Meta | New | Approve |
+| M7 | No copy that asserts personal attributes (“Are you overweight?”, “Struggling with debt?”). | Official Meta | Keep | Approve |
+| M8 | Lead ads need a lead form ID; body 125 characters; lead with the offer and give a reason to submit. | Playbook | Keep | Approve |
+| M9 | Sales campaigns need a Pixel ID and optimize for Purchase unless the trainer changes the event. | Playbook | Keep | Approve |
+| M10 | Creative fatigue: frequency above 3 and CTR down more than 20% week on week flags the ad and proposes fresh creatives. | Skills | Keep | Approve |
+| M11 | No promised investment returns or rental yields unless the brief gives documented figures; securities or investment products need SEBI verification on Meta in India. | Official Meta, ASCI | New | Approve |
+
+## Real estate and India rules
+
+The repo’s campaigns are mostly Indian real estate with NRI targeting, so this vertical gets its own rules; they apply only to real-estate briefs.
+
+| ID | Rule | Source | Status | Decision |
+| --- | --- | --- | --- | --- |
+| R1 | India-only real estate: target the specific city (not all of India), INR budgets, Leads objective by default. | MCP prompt | Keep | Approve |
+| R2 | Every Indian project ad shows the RERA registration number and the state RERA website; briefs without them are stopped at intake. | RERA Act s.11(2) | New | Approve |
+| R3 | Images carry the project’s RERA QR code where the state requires it (reported for Maharashtra, Uttar Pradesh, Gujarat, Kerala, Tamil Nadu; confirm per project). | State RERA orders | New | Approve |
+| R4 | Age 25-60 only for India-only audiences; never on audiences in the US, Canada or Europe. | MCP prompt, corrected (C3) | Conflict | Approve |
+| R5 | NRI campaigns (UAE, Singapore, UK, Canada, Australia) are built one per region so each region’s housing rules apply cleanly. | Repo campaign notes | New | Approve |
+| R6 | Use the client’s own audience list as Search observation and as the PMax signal with property-buyer interests; exclude converted leads once that list exists. | Repo campaign notes | Keep | Approve |
+| R7 | Preferred calls to action: Book Site Visit, Get Brochure, Get Quote, Learn More. | Repo campaign notes, MCP prompt | Keep | Approve |
+| R8 | Never say “RERA approved”, “guaranteed possession” or similar unless the brief provides the registration and the developer’s written commitment. | New (ASCI, RERA) | New | Approve |
+
+## Optimization, sync and self-healing
+
+These rules keep the system running on its own without ever spending money or overwriting work without a human.
+
+| ID | Rule | Source | Status | Decision |
+| --- | --- | --- | --- | --- |
+| O1 | Live campaigns are reviewed every 24 hours; the optimizer can only propose whitelisted actions (add negatives, pause an ad, ad group or ad set, change a Meta ad set budget), and every proposal waits for approval. | Playbook | Keep | Approve |
+| O2 | No optimization on thin data: under 1,000 impressions the optimizer reports and proposes nothing. | Playbook | Keep | Approve |
+| O3 | One proposal can move a budget by at most 30%. | New | New | Approve |
+| O4 | Negatives come from search terms with spend and no conversions, plus off-intent terms such as “\[brand\] login”. | Workflow spec | Keep | Approve |
+| O5 | A/B tests change one variable, run 2 weeks on a 50/50 split, and state the success metric up front. | Workflow spec | Keep | Approve |
+| O6 | Approved self-heal fixes only: rate limit, wait and retry; text rejected as too long, rewrite; conversion bidding rejected, Maximize Clicks; retired Meta interest, search and replace; expired login, pause and ask to reconnect. Anything else fails with the reason. | New (resolves C6) | New | Approve |
+| O7 | Daily sync compares each campaign in Google and Meta with the engine’s ledger; edits made in the ad panels are recorded and never overwritten without approval. | New | New | Approve |
+| O8 | Knowledge datasets (policies, limits, benchmarks, winning copy patterns) are refreshed weekly as proposals; agents use only approved items. | New | New | Approve |
+| O9 | Edits and rebuilds create a new paused version for review; the previous version stays as it is until the new one is approved. | New | New | Approve |
+
+## Sources
+
+- [Google Ads API sunset dates](https://developers.google.com/google-ads/api/docs/sunset-dates) and [v26 announcement](https://developers.google.com/ads/blog/posts/2026/10/announcing-v26-of-google-ads-api)
+- [Meta Marketing API: Special Ad Category](https://developers.facebook.com/documentation/ads-commerce/marketing-api/audiences/special-ad-category) and [Meta Advertising Standards](https://transparency.meta.com/en-gb/policies/ad-standards)
+- [Meta Marketing API changelog v24 (detailed targeting consolidation)](https://developers.facebook.com/documentation/ads-commerce/marketing-api/marketing-api-changelog/version24.0)
+- [Google: Housing in personalized advertising](https://support.google.com/adspolicy/answer/16701755)
+- [Google: Editorial policy](https://support.google.com/adspolicy/answer/6021546)
+- [Google: Demand Gen specs and format requirements](https://support.google.com/google-ads/answer/17091672)
+- [Google: Performance Max search themes](https://support.google.com/google-ads/answer/14767319)
+- [Andhra Pradesh RERA: advertisement provisions under s.11](https://rera.ap.gov.in/RERA/Views/AdvertisementGuidelines.aspx)
+- [Meta: SEBI verification for securities ads in India](https://developers.facebook.com/blog/post/2025/06/26/verification-and-transparency-requirements-for-advertisers-targeting-users-in-india-with-securities-and-investments-ads/)
+- Repo: old MCP system prompt (`mcp/server.ts`), built-in skills (`pages/skills.tsx`), workflow spec and campaign notes (`attached_assets/`)

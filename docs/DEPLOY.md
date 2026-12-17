@@ -57,3 +57,42 @@ Open `<PUBLIC_URL>`, sign in with `ADMIN_EMAILS` / `ADMIN_SEED_PASSWORD` → **C
 ## Throughput note
 With the subscription brain, speed is bounded by your Claude usage limits (each campaign needs about 2-3 brain tasks).
 For thousands of campaigns at once, add an API key later — nothing else changes.
+
+---
+
+# Alternative: Hostinger VPS (not shared hosting)
+
+Hostinger **shared / managed Node.js hosting does not fit**: managed Node.js apps are stopped after a period without
+traffic (the queue, daily sync and weekly learner would stop) and shared plans provide MySQL, not PostgreSQL.
+Use a **Hostinger VPS (KVM 2: 2 vCPU, 8 GB RAM is comfortable; KVM 1 works to start)** with Ubuntu.
+
+## 1. Server (SSH as root, Ubuntu 24.04)
+```bash
+apt update && apt install -y git nginx postgresql certbot python3-certbot-nginx
+curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && apt install -y nodejs
+npm i -g pnpm pm2
+sudo -u postgres psql -c "CREATE USER rubix WITH PASSWORD 'CHANGE_ME';" -c "CREATE DATABASE digital_rubix OWNER rubix;"
+```
+
+## 2. App
+```bash
+cd /opt && git clone https://github.com/abhijeet548/ads && cd ads
+cp .env.example .env && nano .env     # DATABASE_URL=postgresql://rubix:CHANGE_ME@127.0.0.1:5432/digital_rubix, secrets from section 1 table above,
+                                      # PUBLIC_URL=https://your-domain, AGENTIC_BRAIN=claude, NODE_ENV=production
+pnpm install && pnpm db:push
+pnpm --filter @workspace/adspirer run build
+mkdir -p artifacts/api-server/dist && pnpm --filter @workspace/api-server run build
+cp -r artifacts/adspirer/dist/public artifacts/api-server/dist/public   # API serves the web app from dist/public
+pm2 start "node --enable-source-maps artifacts/api-server/dist/index.mjs" --name rubix && pm2 save && pm2 startup
+```
+(Check the build order once on the server: the API build clears `dist/`, so copy the web app after it.)
+
+## 3. Domain + HTTPS
+Point an A record (e.g. `ads.yourdomain.com`) to the VPS IP. Nginx site proxying to `127.0.0.1:8080`
+(set `proxy_buffering off;` so live updates and the MCP stream work), then `certbot --nginx -d ads.yourdomain.com`.
+
+## 4. Then continue with sections 3-6 above (Google app, Meta app, connect accounts, connect Claude).
+
+## Claude Code on the VPS (optional)
+Install the Claude Code CLI on the server and sign in with your Claude subscription to update, debug and redeploy
+directly on the server. Day-to-day AI work (brain tasks) runs through the claude.ai connector as described above.

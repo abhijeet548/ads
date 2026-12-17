@@ -200,6 +200,10 @@ Built Gemini engine with multi-key failover → Claude fallback; Factory stays o
 owner to add Gemini key(s) in Campaign Factory → AI keys, then test a real chat. Claude key (no credit) paused.
 Answered: running Claude Code with a Pro login as the panel's backend for a team is not allowed by Anthropic's terms.
 
+**Owner-only Claude Code workspace**: owner said only they use it (no team). Set up /opt/ads-assistant + ads-remote
+service (Remote Control on the owner's Pro login, locked permissions). Waiting: owner accepts the folder trust prompt once,
+then `systemctl enable --now ads-remote`. Gemini panel chat waits for a key.
+
 ## Owner preferences for working style
 - Writes in Hinglish; wants autonomous "do needful" work with decisions taken and explained briefly.
 - Hard rule: nothing that spends money goes live without his review (everything built PAUSED).

@@ -95,6 +95,7 @@ export default function ChatPage() {
             Signed in as <b>{me.name ?? me.email}</b> <Badge variant="secondary" className="ml-1">{me.role}</Badge>
             {!me.canApprove && <div className="mt-1">You can create and change campaigns; the owner or a reviewer approves go-live.</div>}
             <a href="/chat?guide=1" className="mt-1 block underline">Use the Claude app instead · upload images</a>
+            <a href="https://claude.ai/code" target="_blank" rel="noreferrer" className="mt-1 block underline">Open my Claude Code workspace (Pro)</a>
           </div>
         )}
       </aside>
@@ -409,7 +410,10 @@ export function ClaudeMode({ connectorUrl, brainWaiting, apiChat }: { connectorU
           <ul className="space-y-1">
             {CLAUDE_PROMPTS.map((p) => <li key={p}><CopyBox value={p} label="Prompt" /></li>)}
           </ul>
-          <a href="https://claude.ai/new" target="_blank" rel="noreferrer" className="inline-block pt-1"><Button><Bot className="mr-1 h-4 w-4" />Open Claude</Button></a>
+          <div className="flex flex-wrap gap-2 pt-1">
+            <a href="https://claude.ai/new" target="_blank" rel="noreferrer"><Button><Bot className="mr-1 h-4 w-4" />Open Claude</Button></a>
+            <a href="https://claude.ai/code" target="_blank" rel="noreferrer"><Button variant="outline">Open Claude Code workspace</Button></a>
+          </div>
         </div>
       </div>
 

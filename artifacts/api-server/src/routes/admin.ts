@@ -611,7 +611,7 @@ router.get("/assets", ...adminOnly, async (req, res) => {
 
 router.get("/api-health", ...adminOnly, async (_req, res) => {
   const platformApis = [
-    { platform: "google_ads", name: "Google Ads", endpoint: "https://googleads.googleapis.com/v20/", requiredEnv: "GOOGLE_CLIENT_ID" },
+    { platform: "google_ads", name: "Google Ads", endpoint: `https://googleads.googleapis.com/${process.env.GOOGLE_ADS_API_VERSION ?? "v26"}/`, requiredEnv: "GOOGLE_CLIENT_ID" },
     { platform: "meta_ads", name: "Meta Ads", endpoint: "https://graph.facebook.com/v25.0/", requiredEnv: "META_APP_ID" },
     { platform: "linkedin_ads", name: "LinkedIn Ads", endpoint: "https://api.linkedin.com/v2/", requiredEnv: "LINKEDIN_CLIENT_ID" },
     { platform: "tiktok_ads", name: "TikTok Ads", endpoint: "https://business-api.tiktok.com/open_api/v1.3/", requiredEnv: "TIKTOK_APP_ID" },

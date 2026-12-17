@@ -8,6 +8,9 @@ import type { AuthContext } from "../server.js";
 import { logger } from "../../lib/logger.js";
 import { decryptAccountTokens } from "../../lib/tokenCrypto.js";
 
+/** Google Ads API version. v20 was sunset June 2026; keep this current (see docs/AGENTIC_ENGINE.md). */
+export const GOOGLE_ADS_API_VERSION = process.env.GOOGLE_ADS_API_VERSION ?? "v26";
+
 async function getGoogleAccount(userId: string) {
   const [account] = await db.select().from(connectedAccounts)
     .where(and(eq(connectedAccounts.userId, userId), eq(connectedAccounts.platform, "google_ads")))
@@ -62,7 +65,7 @@ async function callGoogleApi(
     if (loginCustomerId) {
       headers["login-customer-id"] = loginCustomerId;
     }
-    const res = await fetch(`https://googleads.googleapis.com/v20/${path}`, {
+    const res = await fetch(`https://googleads.googleapis.com/${GOOGLE_ADS_API_VERSION}/${path}`, {
       method,
       headers,
       body: body ? JSON.stringify(body) : undefined,
@@ -736,10 +739,12 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         if (!imgRes.ok) throw new Error(`Failed to download image: ${imgRes.status}`);
         const buffer = await imgRes.arrayBuffer();
         const base64 = Buffer.from(buffer).toString("base64");
-        const mimeType = imgRes.headers.get("content-type") ?? "image/jpeg";
-        const assetType = type === "LOGO" ? "LOGO" : "IMAGE";
+        // Google Ads has no LOGO asset type: logos are IMAGE assets linked with a logo field type.
+        const ct = (imgRes.headers.get("content-type") ?? "").toLowerCase();
+        const mimeType = ct.includes("png") ? "IMAGE_PNG" : ct.includes("gif") ? "IMAGE_GIF" : "IMAGE_JPEG";
+        void type;
         const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/assets:mutate`, "POST", {
-          operations: [{ create: { name: assetName, type: assetType, imageAsset: { data: base64, mimeType } } }]
+          operations: [{ create: { name: `${assetName} ${Date.now()}`, type: "IMAGE", imageAsset: { data: base64, mimeType } } }]
         }, loginCustomerId) as any;
         const assetResourceName = data.results?.[0]?.resourceName;
         return { content: [{ type: "text" as const, text: JSON.stringify({ asset_resource_name: assetResourceName, message: `Image asset "${assetName}" uploaded. Use this resource name in google_create_pmax_campaign.` }) }] };
@@ -1557,8 +1562,9 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       campaignName: z.string().describe("Campaign name"),
       dailyBudgetMicros: z.number().describe("Daily budget in micros"),
       targetCpaMicros: z.number().optional().describe("Target CPA in micros"),
+      biddingStrategy: z.enum(["MAXIMIZE_CLICKS", "MAXIMIZE_CONVERSIONS", "TARGET_CPA"]).default("MAXIMIZE_CLICKS").describe("Maximize Clicks needs no conversion tracking (default for new accounts)"),
     },
-    async ({ customerId, campaignName, dailyBudgetMicros, targetCpaMicros }) => {
+    async ({ customerId, campaignName, dailyBudgetMicros, targetCpaMicros, biddingStrategy }) => {
       const account = await getGoogleAccount(auth.userId);
       if (!account) return noAccount();
       try {
@@ -1570,12 +1576,96 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
           operations: [{ create: { name: `${campaignName} Budget ${Date.now()}`, amountMicros: dailyBudgetMicros, deliveryMethod: "STANDARD" } }]
         }, loginCustomerId) as any;
         const budgetRN = budgetData.results?.[0]?.resourceName;
-        const bidStrategy = targetCpaMicros ? { targetCpa: { targetCpaMicros } } : { maximizeConversions: {} };
+        const bidStrategy = biddingStrategy === "TARGET_CPA" && targetCpaMicros ? { targetCpa: { targetCpaMicros } }
+          : biddingStrategy === "MAXIMIZE_CONVERSIONS" ? { maximizeConversions: {} } : { targetSpend: {} };
         const campaignData = await callGoogleApi(account.accessToken, `customers/${cleanId}/campaigns:mutate`, "POST", {
           operations: [{ create: { name: campaignName, advertisingChannelType: "DEMAND_GEN", status: "PAUSED", campaignBudget: budgetRN, startDate: new Date().toISOString().slice(0, 10).replace(/-/g, ""), containsEuPoliticalAdvertising: 3, ...bidStrategy } }]
         }, loginCustomerId) as any;
         const campaignId = campaignData.results?.[0]?.resourceName?.split("/").pop();
         return { content: [{ type: "text" as const, text: JSON.stringify({ campaign_id: campaignId, message: `Demand Gen campaign "${campaignName}" created. Status: PAUSED. Add creative assets to launch.` }) }] };
+      } catch (e: any) {
+        return { content: [{ type: "text" as const, text: formatApiError("Google Ads", e) }], isError: true };
+      }
+    }
+  );
+
+  server.tool(
+    "google_create_demandgen_ad_group",
+    "Create an ad group inside a Demand Gen campaign. Location targeting for Demand Gen is set on the ad group.",
+    {
+      customerId: z.string().optional(),
+      campaignId: z.string(),
+      adGroupName: z.string(),
+      locationIds: z.array(z.number()).optional().describe("Geo target constant IDs from google_list_geo_targets"),
+    },
+    async ({ customerId, campaignId, adGroupName, locationIds }) => {
+      const account = await getGoogleAccount(auth.userId);
+      if (!account) return noAccount();
+      try {
+        const cleanId = (customerId ?? account.googleCustomerId ?? "").replace(/-/g, "");
+        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
+        const ag = await callGoogleApi(account.accessToken, `customers/${cleanId}/adGroups:mutate`, "POST", {
+          operations: [{ create: { name: adGroupName, campaign: `customers/${cleanId}/campaigns/${campaignId}`, status: "ENABLED" } }],
+        }, loginCustomerId) as any;
+        const adGroupRN = ag.results?.[0]?.resourceName as string | undefined;
+        const adGroupId = adGroupRN?.split("/").pop();
+        if (adGroupRN && locationIds?.length) {
+          await callGoogleApi(account.accessToken, `customers/${cleanId}/adGroupCriteria:mutate`, "POST", {
+            operations: locationIds.map((id) => ({ create: { adGroup: adGroupRN, location: { geoTargetConstant: `geoTargetConstants/${id}` } } })),
+          }, loginCustomerId);
+        }
+        return { content: [{ type: "text" as const, text: JSON.stringify({ ad_group_id: adGroupId, resource_name: adGroupRN, locations: locationIds?.length ?? 0 }) }] };
+      } catch (e: any) {
+        return { content: [{ type: "text" as const, text: formatApiError("Google Ads", e) }], isError: true };
+      }
+    }
+  );
+
+  server.tool(
+    "google_create_demandgen_image_ad",
+    "Create a Demand Gen multi-asset (image) ad. Needs uploaded image asset resource names (google_upload_asset): landscape 1.91:1 and/or square 1:1 images and a square logo.",
+    {
+      customerId: z.string().optional(),
+      adGroupId: z.string(),
+      adName: z.string(),
+      finalUrl: z.string(),
+      businessName: z.string().max(25),
+      headlines: z.array(z.string().max(40)).min(1).max(5),
+      descriptions: z.array(z.string().max(90)).min(1).max(5),
+      marketingImageAssets: z.array(z.string()).default([]).describe("Landscape 1.91:1 image asset resource names"),
+      squareMarketingImageAssets: z.array(z.string()).default([]).describe("Square 1:1 image asset resource names"),
+      logoImageAssets: z.array(z.string()).min(1).max(5),
+      callToActionText: z.string().max(10).optional(),
+    },
+    async ({ customerId, adGroupId, adName, finalUrl, businessName, headlines, descriptions, marketingImageAssets, squareMarketingImageAssets, logoImageAssets, callToActionText }) => {
+      const account = await getGoogleAccount(auth.userId);
+      if (!account) return noAccount();
+      try {
+        if (marketingImageAssets.length + squareMarketingImageAssets.length === 0) {
+          return { content: [{ type: "text" as const, text: "Demand Gen image ads need at least one landscape or square image." }], isError: true };
+        }
+        const cleanId = (customerId ?? account.googleCustomerId ?? "").replace(/-/g, "");
+        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
+        const ad: Record<string, any> = {
+          name: adName,
+          finalUrls: [finalUrl],
+          demandGenMultiAssetAd: {
+            businessName,
+            headlines: headlines.map((t) => ({ text: t })),
+            descriptions: descriptions.map((t) => ({ text: t })),
+            marketingImages: marketingImageAssets.slice(0, 20).map((a) => ({ asset: a })),
+            squareMarketingImages: squareMarketingImageAssets.slice(0, 20).map((a) => ({ asset: a })),
+            logoImages: logoImageAssets.map((a) => ({ asset: a })),
+            ...(callToActionText ? { callToActionText } : {}),
+          },
+        };
+        const res = await callGoogleApi(account.accessToken, `customers/${cleanId}/adGroupAds:mutate`, "POST", {
+          operations: [{ create: { adGroup: `customers/${cleanId}/adGroups/${adGroupId}`, status: "ENABLED", ad } }],
+        }, loginCustomerId) as any;
+        const rn = res.results?.[0]?.resourceName as string | undefined;
+        return { content: [{ type: "text" as const, text: JSON.stringify({ ad_resource_name: rn, ad_id: rn?.split("~").pop() }) }] };
       } catch (e: any) {
         return { content: [{ type: "text" as const, text: formatApiError("Google Ads", e) }], isError: true };
       }
@@ -2862,9 +2952,10 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       businessName: z.string().describe("Business or brand name"),
       finalUrl: z.string().describe("Landing page URL"),
       imageAssetIds: z.array(z.string()).describe("List of uploaded image asset resource names (marketing images)"),
+      squareImageAssetIds: z.array(z.string()).optional().describe("Square (1:1) image asset resource names; required by Google alongside landscape images"),
       logoAssetIds: z.array(z.string()).optional().describe("List of uploaded logo asset resource names"),
     },
-    async ({ customerId, adGroupId, headlines, longHeadline, descriptions, businessName, finalUrl, imageAssetIds, logoAssetIds }) => {
+    async ({ customerId, adGroupId, headlines, longHeadline, descriptions, businessName, finalUrl, imageAssetIds, squareImageAssetIds, logoAssetIds }) => {
       const account = await getGoogleAccount(auth.userId);
       if (!account) return noAccount();
       try {
@@ -2880,18 +2971,18 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
             descriptions: descriptions.map(d => ({ text: d })),
             businessName,
             marketingImages: imageAssetIds.map(id => ({ asset: id })),
-            squareMarketingImages: imageAssetIds.map(id => ({ asset: id })),
-            finalUrls: [finalUrl],
-          }
+            squareMarketingImages: (squareImageAssetIds?.length ? squareImageAssetIds : imageAssetIds).map(id => ({ asset: id })),
+          },
+          finalUrls: [finalUrl],
         };
         if (logoAssetIds?.length) {
-          ad.responsiveDisplayAd.logos = logoAssetIds.map(id => ({ asset: id }));
           ad.responsiveDisplayAd.squareLogos = logoAssetIds.map(id => ({ asset: id }));
         }
+        // Ad is ENABLED inside a PAUSED campaign: the campaign status is the single go-live switch.
         const result = await callGoogleApi(account.accessToken, `customers/${cleanId}/adGroupAds:mutate`, "POST", {
-          operations: [{ create: { adGroup: agId, status: "PAUSED", ad } }]
+          operations: [{ create: { adGroup: agId, status: "ENABLED", ad } }]
         }, loginCustomerId) as any;
-        return { content: [{ type: "text" as const, text: JSON.stringify({ created: true, resource_name: result.results?.[0]?.resourceName, message: "Responsive Display Ad created (PAUSED). Review in Google Ads UI before enabling." }) }] };
+        return { content: [{ type: "text" as const, text: JSON.stringify({ created: true, resource_name: result.results?.[0]?.resourceName, message: "Responsive Display Ad created inside the paused campaign." }) }] };
       } catch (e: any) {
         return { content: [{ type: "text" as const, text: formatApiError("Google Ads", e) }], isError: true };
       }

@@ -2,7 +2,7 @@ import { db, agentRunEvents, agentRuns } from "@workspace/db";
 import { eq, sql } from "drizzle-orm";
 import type { LlmUsage } from "./llm/gateway.js";
 
-export type EventType = "agent_output" | "tool_call" | "validation" | "error" | "approval" | "info";
+export type EventType = "agent_output" | "tool_call" | "validation" | "error" | "approval" | "info" | "heal" | "drift";
 
 export async function logEvent(runId: string, stage: string, type: EventType, message: string, data?: unknown) {
   await db.insert(agentRunEvents).values({ runId, stage, type, message: message.slice(0, 4000), data: (data ?? null) as never });

@@ -76,3 +76,23 @@ artifacts/adspirer/src/pages/factory.tsx     Campaign Factory UI (batches, runs,
 2. Connect Google Ads / Meta in Connected Accounts.
 3. `pnpm db:push` (tables are also created automatically at startup).
 4. Workers start inside the API server by default (`AGENTIC_WORKERS_IN_API=true`).
+
+## Round 2 additions (Dec 2026)
+
+| Module | File | What it does |
+|---|---|---|
+| Compliance layer | `agents/compliance.ts` | Google editorial (emoji, caps, punctuation, phone), claims/competitors, RERA number in every description/primary text, Meta HOUSING Special Ad Category + 18-65 age for US/CA/Europe audiences. Errors go back to the composer; policy notes go to the reviewer. |
+| Knowledge datasets | `knowledge/` | 9 datasets (policies, format specs, copy patterns, keyword/audience libraries, benchmarks, learnings, API versions, reviewer feedback). Seeded approved; injected into strategist, composer and change agent. |
+| Weekly learner | `knowledge/learner.ts` | Once per ISO week: turns validation failures, reviewer notes, applied optimizations, heal events and drift into **proposed** knowledge; watches Google API versions. Only approved items reach agents. |
+| Input modes | `service.ts`, `agents/intake.ts` | Chat (intake agent drafts operations, user confirms), Form (per playbook), CSV/JSON with `operation` = create / edit / optimize / import. One service path for all. |
+| Edit + optimize | `agents/change.ts` | Whitelisted change proposals (edit = human instruction, optimize = data). IDs must exist in the campaign; text goes through compliance; args re-parsed so no status smuggling; never gets go-live permission. |
+| Sync / drift | `sync.ts` | Daily read of live structure/status/budget (no metrics). Changes made in Google Ads / Ads Manager are recorded as drift and shown; engine never overwrites them without approval. Also post-build verification. |
+| Import | `service.ts` | Brings existing account campaigns under management (sync, edit, optimize). |
+| Self-healing | `agents/healer.ts` | Only approved fixes: conversion bidding → Maximize Clicks, retired Meta interests → removed, rejected copy → rewrite (only if nothing created yet), expired login / missing assets → `needs_input`. Never loops, never duplicates. |
+| Real-time | `GET /api/agentic/stream` | Server-Sent Events; UI refreshes on change instead of polling (API rate limit is 300 req / 15 min). |
+| Demand Gen | `google_create_demandgen_ad_group`, `google_create_demandgen_image_ad` | Full build: campaign (Max Clicks default) → landscape/square/logo uploads → ad group with locations → multi-asset image ad. |
+| Display | playbook + fixed RDA tool | Separate landscape and square images, square logo, final URL on the ad. |
+
+Fixed existing bugs: Google API v20 (sunset) → v26 configurable; image upload sent invalid `LOGO` type and wrong MIME format; RDA reused landscape images as square; Meta always sent no Special Ad Category; Meta ad set budget description wrong (paise, not rupees); a template string in the Google OAuth route never interpolated.
+
+Known gaps: YouTube playbook still uses a legacy Video Action tool (use Demand Gen); PMax images are not yet attached by the engine (needs asset-group image linking); nothing has been tested against live ad accounts yet.

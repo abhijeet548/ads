@@ -134,13 +134,17 @@ export function registerMetaAdsTools(server: McpServer, auth: AuthContext) {
       name: z.string().describe("Campaign name"),
       objective: z.enum(["OUTCOME_TRAFFIC", "OUTCOME_ENGAGEMENT", "OUTCOME_LEADS", "OUTCOME_SALES", "OUTCOME_APP_PROMOTION", "OUTCOME_AWARENESS"]),
       status: z.enum(["ACTIVE", "PAUSED"]).default("PAUSED"),
-      dailyBudgetCents: z.number().optional().describe("Daily budget in cents (1000 = $10)"),
+      dailyBudgetCents: z.number().optional().describe("Daily budget in the currency's smallest unit (paise/cents)"),
+      specialAdCategories: z.array(z.enum(["HOUSING", "FINANCIAL_PRODUCTS_SERVICES", "EMPLOYMENT", "ISSUES_ELECTIONS_POLITICS"])).default([])
+        .describe("Required for housing/credit/employment ads in regions Meta regulates (US, Canada, parts of Europe)"),
+      specialAdCategoryCountry: z.array(z.string()).optional().describe("ISO country codes; required when a special ad category is set"),
     },
-    async ({ accountId, name, objective, status, dailyBudgetCents }) => {
+    async ({ accountId, name, objective, status, dailyBudgetCents, specialAdCategories, specialAdCategoryCountry }) => {
       const account = await getMetaAccount(auth.userId);
       if (!account) return noAccount();
       try {
-        const body: Record<string, any> = { name, objective, status, special_ad_categories: [] };
+        const body: Record<string, any> = { name, objective, status, special_ad_categories: specialAdCategories };
+        if (specialAdCategories.length) body.special_ad_category_country = specialAdCategoryCountry ?? [];
         if (dailyBudgetCents) body.daily_budget = dailyBudgetCents;
         const data = await postMetaApi(account.accessToken, `${accountId}/campaigns`, body);
         return { content: [{ type: "text" as const, text: data.id ? JSON.stringify({ campaign_id: data.id, message: `Campaign "${name}" created. Next: use meta_create_ad_set to define audience and budget.` }) : JSON.stringify(data) }] };
@@ -178,7 +182,7 @@ export function registerMetaAdsTools(server: McpServer, auth: AuthContext) {
     {
       campaignId: z.string().describe("Meta campaign ID"),
       name: z.string().describe("Ad set name"),
-      dailyBudget: z.number().describe("Daily budget in account currency minor units (e.g. 1000 = INR 1000 or USD 10)"),
+      dailyBudget: z.number().describe("Daily budget in the currency smallest unit (paise for INR, cents for USD): 100000 = INR 1000"),
       optimizationGoal: z.enum(["LINK_CLICKS", "LEAD_GENERATION", "CONVERSIONS", "REACH", "VIDEO_VIEWS", "OFFSITE_CONVERSIONS"]),
       billingEvent: z.enum(["IMPRESSIONS", "LINK_CLICKS"]).default("IMPRESSIONS"),
       bidAmount: z.number().optional().describe("Manual bid in minor currency units"),
@@ -1002,14 +1006,17 @@ export function registerMetaAdsTools(server: McpServer, auth: AuthContext) {
       geoLocations: z.object({ countries: z.array(z.string()).optional(), cities: z.array(z.object({ key: z.string(), name: z.string() })).optional() }).describe("Geo targeting"),
       ageMin: z.number().optional().default(18),
       ageMax: z.number().optional().default(65),
+      specialAdCategories: z.array(z.enum(["HOUSING", "FINANCIAL_PRODUCTS_SERVICES", "EMPLOYMENT"])).default([]),
+      specialAdCategoryCountry: z.array(z.string()).optional(),
     },
-    async ({ accountId, campaignName, adSetName, adName, dailyBudgetCents, leadFormId, pageId, imageHash, adTitle, adBody, geoLocations, ageMin, ageMax }) => {
+    async ({ accountId, campaignName, adSetName, adName, dailyBudgetCents, leadFormId, pageId, imageHash, adTitle, adBody, geoLocations, ageMin, ageMax, specialAdCategories, specialAdCategoryCountry }) => {
       const account = await getMetaAccount(auth.userId);
       if (!account) return noAccount();
       try {
         const campData = await postMetaApi(account.accessToken, `${accountId}/campaigns`, {
           name: campaignName, objective: "OUTCOME_LEADS", status: "PAUSED",
-          special_ad_categories: [],
+          special_ad_categories: specialAdCategories,
+          ...(specialAdCategories.length ? { special_ad_category_country: specialAdCategoryCountry ?? [] } : {}),
         });
         const campId = campData.id;
         const adSetData = await postMetaApi(account.accessToken, `${accountId}/adsets`, {

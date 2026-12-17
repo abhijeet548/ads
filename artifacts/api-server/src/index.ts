@@ -4,6 +4,7 @@ import { logger } from "./lib/logger.js";
 import { runMigrations } from "./lib/migrations.js";
 import { seedAdminUsers, seedDemoData } from "./lib/seed.js";
 import { seedDefaultPlaybooks } from "./agentic/playbooks/store.js";
+import { seedKnowledge } from "./agentic/knowledge/store.js";
 import { startWorkers } from "./agentic/worker.js";
 
 const rawPort = process.env["PORT"] || "8080";
@@ -19,6 +20,7 @@ async function main() {
   await seedAdminUsers();
   await seedDemoData();
   await seedDefaultPlaybooks();
+  await seedKnowledge();
   const { default: app } = await import("./app.js");
   app.listen(port, (err) => {
     if (err) {

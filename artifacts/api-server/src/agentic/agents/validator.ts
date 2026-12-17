@@ -55,6 +55,14 @@ export function validateSpec(spec: unknown, rules: ValidationRules, brief: Brief
     }
   }
 
+  for (const r of rules.oneAtMost ?? []) {
+    for (const { at, value } of collect(spec, r.path)) {
+      if (Array.isArray(value) && value.length && !value.some((v) => typeof v === "string" && [...v].length <= r.max)) {
+        errors.push(`${at}: at least one item must be ${r.max} characters or fewer`);
+      }
+    }
+  }
+
   // Duplicate texts inside one list (Google rejects duplicate headlines/descriptions)
   for (const p of ["adGroups[].rsa.headlines", "adGroups[].rsa.descriptions", "headlines", "descriptions", "callouts"]) {
     for (const { at, value } of collect(spec, p)) {

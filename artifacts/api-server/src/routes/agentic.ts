@@ -14,6 +14,11 @@ import { DEFAULT_PLAYBOOKS } from "../agentic/playbooks/defaults.js";
 import { accountGroupKey } from "../agentic/pipeline.js";
 import { missingBriefFields } from "../agentic/agents/validator.js";
 import { logEvent } from "../agentic/events.js";
+import { createBatch, submitOperations, triggerOptimize, type Operation } from "../agentic/service.js";
+import { runIntake } from "../agentic/agents/intake.js";
+import { decideKnowledge } from "../agentic/knowledge/store.js";
+import { DATASETS } from "../agentic/knowledge/seed.js";
+import { knowledgeItems } from "@workspace/db";
 
 const router = Router();
 router.use(requireSession);
@@ -88,45 +93,35 @@ router.post("/batches", async (req, res) => {
   const briefs = Array.isArray(req.body?.briefs) ? req.body.briefs : null;
   if (!briefs || briefs.length === 0) { res.status(400).json({ error: "briefs[] is required" }); return; }
   if (briefs.length > MAX_BATCH) { res.status(400).json({ error: `Max ${MAX_BATCH} briefs per batch` }); return; }
+  const r = await createBatch(user.id, String(req.body?.name ?? `Batch ${new Date().toISOString().slice(0, 16)}`), briefs);
+  if (!r.batchId) { res.status(400).json({ error: "No valid briefs", rejected: r.rejected }); return; }
+  res.status(201).json({ batchId: r.batchId, accepted: r.accepted, rejected: r.rejected });
+});
 
-  const rejected: { index: number; errors: string[] }[] = [];
-  const accepted: { brief: Brief; playbookId: number; platform: string; campaignType: string }[] = [];
-  const playbookCache = new Map<string, Awaited<ReturnType<typeof getActivePlaybook>>>();
+/** Mixed operations from any input mode (CSV with an `operation` column, chat drafts, API). */
+router.post("/operations", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const ops = Array.isArray(req.body?.operations) ? (req.body.operations as Operation[]) : null;
+  if (!ops?.length) { res.status(400).json({ error: "operations[] is required" }); return; }
+  if (ops.length > MAX_BATCH) { res.status(400).json({ error: `Max ${MAX_BATCH} operations` }); return; }
+  const bad = ops.findIndex((o) => !o || !["create", "edit", "optimize", "import"].includes((o as { type?: string }).type ?? ""));
+  if (bad >= 0) { res.status(400).json({ error: `operations[${bad}].type must be create | edit | optimize | import` }); return; }
+  const results = await submitOperations(user.id, ops, String(req.body?.name ?? `Operations ${new Date().toISOString().slice(0, 16)}`));
+  res.status(201).json({ results });
+});
 
-  for (let i = 0; i < briefs.length; i++) {
-    const parsed = BriefSchema.safeParse(briefs[i]);
-    if (!parsed.success) {
-      rejected.push({ index: i, errors: parsed.error.issues.map((x) => `${x.path.join(".")}: ${x.message}`) });
-      continue;
-    }
-    const key = resolvePlaybookKey(parsed.data.campaignType);
-    if (!key) { rejected.push({ index: i, errors: [`Unknown campaignType "${parsed.data.campaignType}"`] }); continue; }
-    if (!playbookCache.has(key)) playbookCache.set(key, await getActivePlaybook(user.id, key));
-    const pb = playbookCache.get(key);
-    if (!pb) { rejected.push({ index: i, errors: [`Playbook "${key}" not available`] }); continue; }
-    const missing = missingBriefFields(parsed.data, (pb.definition as PlaybookDefinition).requiredBriefFields);
-    if (missing.length) { rejected.push({ index: i, errors: [`Missing for ${pb.name}: ${missing.join(", ")}`] }); continue; }
-    accepted.push({ brief: parsed.data, playbookId: pb.id, platform: pb.platform, campaignType: pb.key });
+/** Chat intake: conversation in, draft operations out (nothing runs until /operations). */
+router.post("/chat", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const messages = Array.isArray(req.body?.messages) ? req.body.messages : [];
+  if (!messages.length) { res.status(400).json({ error: "messages[] is required" }); return; }
+  try {
+    res.json(await runIntake(user.id, messages.map((m: { role?: string; content?: unknown }) => ({
+      role: m.role === "assistant" ? "assistant" as const : "user" as const, content: String(m.content ?? "").slice(0, 8000),
+    }))));
+  } catch (e) {
+    res.status(502).json({ error: (e as Error).message });
   }
-
-  if (accepted.length === 0) { res.status(400).json({ error: "No valid briefs", rejected }); return; }
-
-  const batchId = randomUUID();
-  await db.insert(agentBatches).values({
-    id: batchId, userId: user.id, name: String(req.body?.name ?? `Batch ${new Date().toISOString().slice(0, 16)}`).slice(0, 200),
-    totalRuns: accepted.length,
-  });
-
-  const runs = accepted.map((a) => ({
-    id: randomUUID(), batchId, userId: user.id, kind: "create", platform: a.platform, campaignType: a.campaignType,
-    playbookId: a.playbookId, adAccountId: a.brief.adAccountId ?? null, brief: a.brief,
-  }));
-  for (let i = 0; i < runs.length; i += 500) await db.insert(agentRuns).values(runs.slice(i, i + 500));
-  for (let i = 0; i < runs.length; i += 1000) {
-    await enqueueMany(runs.slice(i, i + 1000).map((r) => ({ runId: r.id, stage: "strategize" as const })));
-  }
-
-  res.status(201).json({ batchId, accepted: runs.length, rejected });
 });
 
 router.get("/batches", async (req, res) => {
@@ -157,6 +152,7 @@ router.get("/runs", async (req, res) => {
     id: agentRuns.id, batchId: agentRuns.batchId, kind: agentRuns.kind, platform: agentRuns.platform,
     campaignType: agentRuns.campaignType, status: agentRuns.status, stage: agentRuns.stage, error: agentRuns.error,
     brief: agentRuns.brief, llmCostMicros: agentRuns.llmCostMicros, sourceCampaignId: agentRuns.sourceCampaignId,
+    driftAt: agentRuns.driftAt, syncedAt: agentRuns.syncedAt,
     createdAt: agentRuns.createdAt, updatedAt: agentRuns.updatedAt,
   }).from(agentRuns).where(and(...conds)).orderBy(desc(agentRuns.updatedAt)).limit(limit);
   res.json({ runs });
@@ -250,7 +246,7 @@ router.post("/runs/:id/retry", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
   const run = await ownRun(user.id, req.params.id);
   if (!run) { res.status(404).json({ error: "Run not found" }); return; }
-  if (run.status !== "failed") { res.status(409).json({ error: "Only failed runs can be retried" }); return; }
+  if (!["failed", "needs_input"].includes(run.status)) { res.status(409).json({ error: "Only failed or needs-input runs can be retried" }); return; }
   if (run.stage === "go_live") { res.status(409).json({ error: "Go-live failures need a fresh approval: review the run again" }); return; }
   await db.update(agentRuns).set({ status: "queued", error: null, updatedAt: new Date() }).where(eq(agentRuns.id, run.id));
   await enqueue({ runId: run.id, stage: run.stage as Stage, groupKey: accountGroupKey(run) });
@@ -259,10 +255,24 @@ router.post("/runs/:id/retry", async (req, res) => {
 
 router.post("/runs/:id/optimize", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
-  const run = await ownRun(user.id, req.params.id);
-  if (!run || run.status !== "live") { res.status(409).json({ error: "Only live campaigns can be optimized" }); return; }
-  await enqueue({ runId: run.id, stage: "optimize", groupKey: accountGroupKey(run), priority: 80 });
-  res.json({ ok: true });
+  try { await triggerOptimize(user.id, req.params.id); res.json({ ok: true }); }
+  catch (e) { res.status(409).json({ error: (e as Error).message }); }
+});
+
+router.post("/runs/:id/edit", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const r = await submitOperations(user.id, [{ type: "edit", runId: req.params.id, instruction: String(req.body?.instruction ?? "") }], "Edit");
+  if (!r[0]?.ok) { res.status(409).json({ error: r[0]?.errors?.join("; ") ?? "Edit failed" }); return; }
+  res.status(201).json({ runId: r[0].runId });
+});
+
+router.post("/import", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const platform = req.body?.platform;
+  if (!["google_ads", "meta_ads"].includes(platform)) { res.status(400).json({ error: "platform must be google_ads or meta_ads" }); return; }
+  const r = await submitOperations(user.id, [{ type: "import", platform, adAccountId: req.body?.adAccountId || undefined }], "Import");
+  if (!r[0]?.ok) { res.status(502).json({ error: r[0]?.errors?.join("; ") }); return; }
+  res.json({ imported: r[0].imported });
 });
 
 /** Rebuild a campaign (e.g. a live one) with an updated brief. Result is a new PAUSED build awaiting review. */
@@ -333,6 +343,62 @@ router.delete("/llm-keys/:id", async (req, res) => {
   await db.delete(llmKeys).where(and(eq(llmKeys.id, Number(req.params.id)),
     admin ? or(isNull(llmKeys.ownerUserId), eq(llmKeys.ownerUserId, user.id)) : eq(llmKeys.ownerUserId, user.id)));
   res.json({ ok: true });
+});
+
+// ─────────────── Knowledge datasets (weekly approval) ───────────────
+
+router.get("/knowledge", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const status = typeof req.query.status === "string" ? req.query.status : undefined;
+  const conds = [or(isNull(knowledgeItems.ownerUserId), eq(knowledgeItems.ownerUserId, user.id))];
+  if (status) conds.push(eq(knowledgeItems.status, status));
+  const items = await db.select().from(knowledgeItems).where(and(...conds)).orderBy(desc(knowledgeItems.createdAt)).limit(500);
+  res.json({ datasets: DATASETS, items });
+});
+
+router.post("/knowledge", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const { dataset, scope, title, content, source } = req.body ?? {};
+  if (!DATASETS.some((d) => d.key === dataset) || !title || !content) { res.status(400).json({ error: "dataset, title and content are required" }); return; }
+  const [row] = await db.insert(knowledgeItems).values({
+    ownerUserId: user.id, dataset, scope: String(scope || "all").slice(0, 80), title: String(title).slice(0, 200),
+    content: String(content), source: String(source || "trainer").slice(0, 300), status: "approved", decidedBy: user.id, decidedAt: new Date(),
+  }).returning();
+  res.status(201).json({ item: row });
+});
+
+router.post("/knowledge/:id/decide", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const decision = req.body?.decision;
+  if (!["approved", "rejected", "retired"].includes(decision)) { res.status(400).json({ error: "decision must be approved | rejected | retired" }); return; }
+  const id = Number(req.params.id);
+  const [item] = await db.select().from(knowledgeItems).where(eq(knowledgeItems.id, id)).limit(1);
+  const admin = await isAdminUser(user.id);
+  if (!item || (item.ownerUserId !== user.id && !(item.ownerUserId === null && admin))) { res.status(404).json({ error: "Not found" }); return; }
+  await decideKnowledge(id, user.id, decision, { title: req.body?.title, content: req.body?.content });
+  res.json({ ok: true });
+});
+
+// ─────────────── Real-time stream (Server-Sent Events) ───────────────
+
+router.get("/stream", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive", "X-Accel-Buffering": "no" });
+  let last = "";
+  const tick = async () => {
+    try {
+      const { rows } = await pool.query(
+        `SELECT COALESCE(MAX(updated_at), 'epoch')::text AS at, COUNT(*) FILTER (WHERE status = 'awaiting_review')::int AS review,
+                COUNT(*) FILTER (WHERE status IN ('queued','running'))::int AS active, COUNT(*) FILTER (WHERE drift_at > NOW() - INTERVAL '1 day')::int AS drift
+         FROM agent_runs WHERE user_id = $1`, [user.id]);
+      const payload = JSON.stringify(rows[0]);
+      if (payload !== last) { last = payload; res.write(`event: runs\ndata: ${payload}\n\n`); }
+      else res.write(`: ping\n\n`);
+    } catch { /* keep the stream alive */ }
+  };
+  await tick();
+  const timer = setInterval(tick, 2500);
+  req.on("close", () => clearInterval(timer));
 });
 
 // ─────────────── Overview ───────────────

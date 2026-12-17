@@ -4,14 +4,14 @@ export const PLATFORMS = ["google_ads", "meta_ads"] as const;
 export type Platform = (typeof PLATFORMS)[number];
 
 export const RUN_STATUSES = [
-  "queued", "running", "awaiting_review", "approved", "live", "applied",
+  "queued", "running", "needs_input", "awaiting_review", "approved", "live", "applied",
   "rejected", "failed", "cancelled",
 ] as const;
 export type RunStatus = (typeof RUN_STATUSES)[number];
 
 /** Pipeline stages. Each is processed as one queue job. */
 export const STAGES = [
-  "strategize", "research", "compose", "validate", "build", "review", "go_live", "optimize", "done",
+  "strategize", "research", "compose", "validate", "build", "review", "go_live", "optimize", "edit", "sync", "done",
 ] as const;
 export type Stage = (typeof STAGES)[number];
 
@@ -57,6 +57,16 @@ export const BriefSchema = z.object({
   appId: z.string().optional(),
   appStore: z.enum(["GOOGLE_APP_STORE", "APPLE_APP_STORE"]).optional(),
   youtubeVideoUrl: z.string().url().optional(),
+  // Creative assets by shape (Demand Gen / Display / PMax need them separated)
+  squareImageUrls: z.array(z.string().url()).optional(),
+  logoUrl: z.string().url().optional(),
+  // Vertical + compliance
+  vertical: z.string().optional(),                 // e.g. "real_estate"
+  reraNumber: z.string().optional(),
+  reraWebsite: z.string().optional(),
+  reraExempt: z.string().optional(),               // reason, e.g. "project has OC"
+  competitors: z.array(z.string()).optional(),
+  conversionTracking: z.boolean().optional(),
   // Free-form notes the trainer/user wants honoured
   notes: z.string().optional(),
 });
@@ -72,6 +82,8 @@ export interface ValidationRules {
   bannedPhrases: string[];
   /** Spec paths whose values must be https URLs on the brief's domain or a subpath of it. */
   urlPaths: string[];
+  /** At least one element at `path` (an array) must be ≤ max characters, e.g. Demand Gen headlines. */
+  oneAtMost?: { path: string; max: number }[];
 }
 
 /**

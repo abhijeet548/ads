@@ -4,13 +4,14 @@ import type { Research } from "./researcher.js";
 import { trainerRulesBlock, type Strategy } from "./strategist.js";
 import { SPEC_GUIDE, SPEC_SCHEMAS, isSpecKind } from "./specs.js";
 import { validateSpec } from "./validator.js";
+import { applyCompliance } from "./compliance.js";
 
 /**
  * Composer (copywriter + media planner): turns brief + strategy + research into a spec.
  * Output is schema-checked and rule-checked; errors are sent back for self-repair.
  */
 export async function runComposer(opts: {
-  userId: string; brief: Brief; def: PlaybookDefinition; strategy: Strategy; research: Research;
+  userId: string; platform: string; knowledge?: string; brief: Brief; def: PlaybookDefinition; strategy: Strategy; research: Research;
   reviewerNotes?: string | null; previousSpec?: unknown;
   onAttempt?: (attempt: number, errors: string[]) => Promise<void>;
 }): Promise<{ spec: unknown; usage: LlmUsage[] }> {
@@ -32,7 +33,11 @@ ${limits || "- (none beyond the schema)"}
 ${counts}
 ${def.validation.bannedPhrases.length ? `- Never use: ${def.validation.bannedPhrases.join(", ")}` : ""}
 - Budgets are set by code from the brief. Do not add budget fields.
-- Money values ending in "Micros" are millionths of the account currency (₹50 = 50000000).`;
+- Money values ending in "Micros" are millionths of the account currency (₹50 = 50000000).
+${opts.platform === "google_ads" ? "- Google editorial: no emoji, no ALL-CAPS words, no repeated punctuation, no '!' in headlines/callouts/sitelinks, no phone numbers in text." : "- Meta: emojis and line breaks are fine in primary text; no bold/HTML."}
+- No claims (#1, cheapest, guaranteed, % returns, better/cheaper than) unless the brief states them; never name competitors.
+${brief.reraNumber ? `- Every ${opts.platform === "google_ads" ? "description" : "primary text / ad body"} MUST contain the RERA number exactly: ${brief.reraNumber}` : ""}
+${opts.knowledge ? `\nAPPROVED KNOWLEDGE (trainer-approved datasets — follow it):\n${opts.knowledge}` : ""}`;
 
   const researchForPrompt = {
     geoTargets: research.geoTargets.slice(0, 20),
@@ -51,7 +56,10 @@ ${def.validation.bannedPhrases.length ? `- Never use: ${def.validation.bannedPhr
     system,
     prompt: `BRIEF:\n${JSON.stringify(brief, null, 2)}\n\nSTRATEGY:\n${JSON.stringify(strategy, null, 2)}\n\nRESEARCH (real platform data — choose IDs only from here):\n${JSON.stringify(researchForPrompt, null, 2)}${revision}`,
     schema: schema as never,
-    validate: (spec: unknown) => validateSpec(spec, def.validation, brief, research),
+    validate: (spec: unknown) => [
+      ...validateSpec(spec, def.validation, brief, research),
+      ...applyCompliance(opts.platform, brief, spec).errors,
+    ],
     onAttempt: async ({ attempt, errors }) => { await opts.onAttempt?.(attempt, errors); },
   });
   return { spec: data, usage };

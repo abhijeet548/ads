@@ -5,17 +5,21 @@ import { isSpecKind } from "../agents/specs.js";
 import type { PlaybookDefinition } from "../types.js";
 import { logger } from "../../lib/logger.js";
 
-/** Insert system playbooks that don't exist yet. Never overwrites trainer edits. */
+/**
+ * Insert system playbooks that don't exist yet, and add a new system version when the code
+ * default changed. Never touches trainer (user-owned) versions.
+ */
 export async function seedDefaultPlaybooks(): Promise<void> {
   for (const p of DEFAULT_PLAYBOOKS) {
-    const [existing] = await db.select({ id: agentPlaybooks.id }).from(agentPlaybooks)
-      .where(and(eq(agentPlaybooks.key, p.key), isNull(agentPlaybooks.ownerUserId))).limit(1);
-    if (existing) continue;
+    const [latest] = await db.select().from(agentPlaybooks)
+      .where(and(eq(agentPlaybooks.key, p.key), isNull(agentPlaybooks.ownerUserId)))
+      .orderBy(desc(agentPlaybooks.version)).limit(1);
+    if (latest && JSON.stringify(latest.definition) === JSON.stringify(p.definition)) continue;
     await db.insert(agentPlaybooks).values({
-      key: p.key, version: 1, ownerUserId: null, platform: p.platform,
+      key: p.key, version: (latest?.version ?? 0) + 1, ownerUserId: null, platform: p.platform,
       campaignType: p.campaignType, name: p.name, definition: p.definition,
     });
-    logger.info({ key: p.key }, "Seeded default playbook");
+    logger.info({ key: p.key, version: (latest?.version ?? 0) + 1 }, latest ? "Updated default playbook" : "Seeded default playbook");
   }
 }
 

@@ -19,11 +19,11 @@ export function trainerRulesBlock(def: PlaybookDefinition): string {
   return def.rules.length ? `TRAINER PROCESS RULES (mandatory, override your defaults):\n${def.rules.map((r, i) => `${i + 1}. ${r}`).join("\n")}` : "";
 }
 
-export async function runStrategist(userId: string, brief: Brief, def: PlaybookDefinition, campaignType: string)
+export async function runStrategist(userId: string, brief: Brief, def: PlaybookDefinition, campaignType: string, knowledge?: string)
   : Promise<{ strategy: Strategy; usage: LlmUsage[] }> {
   const system = `You are a senior performance-marketing strategist planning a ${campaignType} campaign (${def.description}).
 ${trainerRulesBlock(def)}
-
+${knowledge ? `\nAPPROVED KNOWLEDGE (policies, patterns, libraries — follow it):\n${knowledge}\n` : ""}
 Produce a strategy JSON:
 { "positioning", "targetAudience", "keyMessages": string[], "structure": [{ "name", "theme" }] (ad groups / ad sets),
   "seedKeywords": string[] (for Google keyword research; empty for Meta), "interestQueries": string[] (short Meta interest search terms; empty for Google),

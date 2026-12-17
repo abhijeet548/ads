@@ -1,3 +1,4 @@
+import { GOOGLE_ADS_API_VERSION } from "../../mcp/tools/google.js";
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { connectedAccounts } from "@workspace/db";
@@ -104,7 +105,7 @@ async function getValidToken(account: any): Promise<string | null> {
 }
 
 async function gaqlSearch(customerId: string, accessToken: string, developerToken: string, query: string, loginId?: string): Promise<any[]> {
-  const res = await fetch(`https://googleads.googleapis.com/v20/customers/${customerId}/googleAds:searchStream`, {
+  const res = await fetch(`https://googleads.googleapis.com/${GOOGLE_ADS_API_VERSION}/customers/${customerId}/googleAds:searchStream`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -120,7 +121,7 @@ async function gaqlSearch(customerId: string, accessToken: string, developerToke
 }
 
 async function fetchAccessibleCustomers(accessToken: string, developerToken: string): Promise<any[]> {
-  const res = await fetch("https://googleads.googleapis.com/v20/customers:listAccessibleCustomers", {
+  const res = await fetch(`https://googleads.googleapis.com/${GOOGLE_ADS_API_VERSION}/customers:listAccessibleCustomers`, {
     headers: {
       Authorization: `Bearer ${accessToken}`,
       "developer-token": developerToken,

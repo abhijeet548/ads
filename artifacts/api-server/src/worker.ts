@@ -6,6 +6,7 @@ import "./lib/loadEnv.js";
 import { loadCredentials } from "./lib/loadCredentials.js";
 import { runMigrations } from "./lib/migrations.js";
 import { seedDefaultPlaybooks } from "./agentic/playbooks/store.js";
+import { seedKnowledge } from "./agentic/knowledge/store.js";
 import { startWorkers, stopWorkers } from "./agentic/worker.js";
 import { logger } from "./lib/logger.js";
 
@@ -13,6 +14,7 @@ async function main() {
   await loadCredentials();
   await runMigrations();
   await seedDefaultPlaybooks();
+  await seedKnowledge();
   startWorkers();
   const stop = () => { stopWorkers(); setTimeout(() => process.exit(0), 3000); };
   process.on("SIGTERM", stop);

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
-import { Bot, CheckCircle2, XCircle, RotateCcw, Upload, KeyRound, BookOpen, Rocket, ListChecks, Factory } from "lucide-react";
+import { Bot, CheckCircle2, XCircle, RotateCcw, Upload, KeyRound, BookOpen, Rocket, ListChecks, Factory, MessageSquare, FileText, Library, Megaphone, AlertTriangle, Send, Download } from "lucide-react";
 
 // ───────────── API ─────────────
 
@@ -40,7 +40,7 @@ interface Playbook {
 }
 
 const STATUS_COLOR: Record<string, string> = {
-  queued: "bg-slate-100 text-slate-700", running: "bg-blue-100 text-blue-700",
+  queued: "bg-slate-100 text-slate-700", running: "bg-blue-100 text-blue-700", needs_input: "bg-orange-100 text-orange-800",
   awaiting_review: "bg-amber-100 text-amber-800", approved: "bg-indigo-100 text-indigo-700",
   live: "bg-emerald-100 text-emerald-700", applied: "bg-emerald-100 text-emerald-700",
   rejected: "bg-zinc-200 text-zinc-700", failed: "bg-red-100 text-red-700", cancelled: "bg-zinc-100 text-zinc-500",
@@ -52,7 +52,7 @@ function StatusBadge({ status }: { status: string }) {
 
 // ───────────── CSV ─────────────
 
-const ARRAY_FIELDS = new Set(["locations", "usps", "imageUrls", "videoUrls"]);
+const ARRAY_FIELDS = new Set(["locations", "usps", "imageUrls", "squareImageUrls", "videoUrls", "competitors"]);
 const NUMBER_FIELDS = new Set(["dailyBudget"]);
 
 function parseCsv(text: string): Record<string, string>[] {
@@ -80,26 +80,59 @@ function parseCsv(text: string): Record<string, string>[] {
   return data.map((r) => Object.fromEntries(header.map((h, i) => [h.trim(), (r[i] ?? "").trim()])));
 }
 
+const OP_COLUMNS = new Set(["operation", "runId", "instruction", "platform"]);
+
+/** A CSV row becomes an operation: create (default), edit, optimize or import. */
+function csvRowToOperation(r: Record<string, string>) {
+  const op = (r.operation || "create").toLowerCase();
+  if (op === "edit") return { type: "edit", runId: r.runId, instruction: r.instruction };
+  if (op === "optimize") return { type: "optimize", runId: r.runId };
+  if (op === "import") return { type: "import", platform: r.platform || "google_ads", adAccountId: r.adAccountId || undefined };
+  return { type: "create", brief: csvRowToBrief(r) };
+}
+
 function csvRowToBrief(r: Record<string, string>) {
   const b: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(r)) {
+    if (OP_COLUMNS.has(k)) continue;
     if (!v) continue;
     if (ARRAY_FIELDS.has(k)) b[k] = v.split("|").map((s) => s.trim()).filter(Boolean);
     else if (NUMBER_FIELDS.has(k)) b[k] = Number(v);
+    else if (k === "conversionTracking") b[k] = /^(true|yes|1)$/i.test(v);
     else b[k] = v;
   }
   return b;
 }
 
-const CSV_TEMPLATE = `campaignType,adAccountId,businessName,product,landingPageUrl,dailyBudget,currency,locations,audience,usps,offers,phone,imageUrls,metaPageId,leadFormId,pixelId,notes
-google_search,1234567890,Acme Realty,3BHK apartments in Pune,https://acme.example/pune,2000,INR,Pune|Pimpri-Chinchwad,Families upgrading homes,RERA approved|Near metro,Zero brokerage,+919800000000,,,,,
-meta_leads,act_1234567890,Acme Realty,3BHK apartments in Pune,https://acme.example/pune,1500,INR,India,Families 28-50,RERA approved,Site visit offer,,https://acme.example/img1.jpg,123456789,987654321,,`;
+const CSV_TEMPLATE = `operation,runId,instruction,campaignType,adAccountId,businessName,product,landingPageUrl,dailyBudget,currency,locations,vertical,reraNumber,reraWebsite,audience,usps,offers,phone,imageUrls,squareImageUrls,logoUrl,metaPageId,leadFormId,pixelId,notes
+create,,,google_search,1234567890,Acme Realty,3BHK apartments in Baner Pune,https://acme.example/baner,2000,INR,Pune,real_estate,P52100012345,https://maharera.maharashtra.gov.in,Families upgrading homes,Near metro|Clubhouse,Zero brokerage,+919800000000,,,,,,,
+create,,,google_demandgen,1234567890,Acme Realty,3BHK apartments in Baner Pune,https://acme.example/baner,1500,INR,Pune,real_estate,P52100012345,https://maharera.maharashtra.gov.in,Young families,Near metro,,,https://acme.example/wide.jpg,https://acme.example/square.jpg,https://acme.example/logo.png,,,,
+create,,,meta_leads,act_1234567890,Acme Realty,3BHK apartments in Baner Pune,https://acme.example/baner,1500,INR,India,real_estate,P52100012345,https://maharera.maharashtra.gov.in,Families 28-50,Near metro,Site visit offer,,https://acme.example/square.jpg,,,123456789,987654321,,
+edit,PUT-RUN-ID-HERE,Raise daily budget by 20% and add 5 negative keywords for rentals,,,,,,,,,,,,,,,,,,,,,,
+optimize,PUT-RUN-ID-HERE,,,,,,,,,,,,,,,,,,,,,,,`;
 
 // ───────────── Page ─────────────
 
+/** Live updates over Server-Sent Events: refresh queries when runs change (no tight polling). */
+function useLiveUpdates() {
+  const qc = useQueryClient();
+  const [live, setLive] = useState(false);
+  useEffect(() => {
+    const es = new EventSource("/api/agentic/stream", { withCredentials: true });
+    es.onopen = () => setLive(true);
+    es.onerror = () => setLive(false);
+    es.addEventListener("runs", () => {
+      for (const k of ["agentic-stats", "agentic-runs", "agentic-run", "agentic-campaigns", "knowledge"]) qc.invalidateQueries({ queryKey: [k] });
+    });
+    return () => es.close();
+  }, [qc]);
+  return live;
+}
+
 export default function FactoryPage() {
   const [openRun, setOpenRun] = useState<string | null>(null);
-  const { data: stats } = useQuery({ queryKey: ["agentic-stats"], queryFn: () => api("/stats"), refetchInterval: 5000 });
+  const live = useLiveUpdates();
+  const { data: stats } = useQuery({ queryKey: ["agentic-stats"], queryFn: () => api("/stats"), refetchInterval: 60000 });
 
   return (
     <div className="space-y-6 p-6">
@@ -111,7 +144,8 @@ export default function FactoryPage() {
           </p>
         </div>
         <div className="flex gap-2 text-sm">
-          {["running", "queued", "awaiting_review", "live", "failed"].map((s) => (
+          <div className="rounded border px-3 py-1">{live ? "● live" : "○ offline"}</div>
+          {["running", "queued", "needs_input", "awaiting_review", "live", "failed"].map((s) => (
             <div key={s} className="rounded border px-3 py-1"><StatusBadge status={s} /> <b>{stats?.runs?.[s] ?? 0}</b></div>
           ))}
           <div className="rounded border px-3 py-1">AI cost <b>${(stats?.llmCostUsd ?? 0).toFixed(2)}</b></div>
@@ -120,13 +154,17 @@ export default function FactoryPage() {
 
       <Tabs defaultValue="new">
         <TabsList>
-          <TabsTrigger value="new"><Rocket className="mr-1 h-4 w-4" />New batch</TabsTrigger>
+          <TabsTrigger value="new"><Rocket className="mr-1 h-4 w-4" />Create & change</TabsTrigger>
           <TabsTrigger value="review"><ListChecks className="mr-1 h-4 w-4" />Review queue {stats?.runs?.awaiting_review ? `(${stats.runs.awaiting_review})` : ""}</TabsTrigger>
+          <TabsTrigger value="campaigns"><Megaphone className="mr-1 h-4 w-4" />Campaigns</TabsTrigger>
           <TabsTrigger value="runs"><Bot className="mr-1 h-4 w-4" />Runs</TabsTrigger>
+          <TabsTrigger value="knowledge"><Library className="mr-1 h-4 w-4" />Knowledge</TabsTrigger>
           <TabsTrigger value="playbooks"><BookOpen className="mr-1 h-4 w-4" />Playbooks</TabsTrigger>
           <TabsTrigger value="keys"><KeyRound className="mr-1 h-4 w-4" />AI keys</TabsTrigger>
         </TabsList>
-        <TabsContent value="new"><NewBatch /></TabsContent>
+        <TabsContent value="new"><CreateAndChange onOpen={setOpenRun} /></TabsContent>
+        <TabsContent value="campaigns"><Campaigns onOpen={setOpenRun} /></TabsContent>
+        <TabsContent value="knowledge"><Knowledge /></TabsContent>
         <TabsContent value="review"><RunsTable status="awaiting_review" selectable onOpen={setOpenRun} /></TabsContent>
         <TabsContent value="runs"><RunsTable onOpen={setOpenRun} /></TabsContent>
         <TabsContent value="playbooks"><Playbooks /></TabsContent>
@@ -148,24 +186,27 @@ function NewBatch() {
   const [result, setResult] = useState<any>(null);
   const { data: pb } = useQuery<{ playbooks: Playbook[] }>({ queryKey: ["playbooks"], queryFn: () => api("/playbooks") });
 
-  const briefs = useMemo(() => {
+  const operations = useMemo(() => {
     const t = raw.trim();
     if (!t) return [];
     try {
       if (t.startsWith("[") || t.startsWith("{")) {
         const j = JSON.parse(t);
-        return Array.isArray(j) ? j : [j];
+        const arr = Array.isArray(j) ? j : [j];
+        return arr.map((x: any) => (x && typeof x.type === "string" ? x : { type: "create", brief: x }));
       }
-      return parseCsv(t).map(csvRowToBrief);
+      return parseCsv(t).map(csvRowToOperation);
     } catch { return []; }
   }, [raw]);
+  const briefs = operations;
 
   const submit = useMutation({
-    mutationFn: () => api("/batches", { method: "POST", body: JSON.stringify({ name, briefs }) }),
+    mutationFn: () => api("/operations", { method: "POST", body: JSON.stringify({ name, operations }) }),
     onSuccess: (r) => {
-      setResult(r);
+      const failed = r.results.filter((x: any) => !x.ok);
+      setResult({ rejected: failed.map((x: any) => ({ index: x.index, errors: x.errors ?? [] })) });
       qc.invalidateQueries({ queryKey: ["agentic-runs"] });
-      toast({ title: `Batch started: ${r.accepted} campaign(s)`, description: r.rejected.length ? `${r.rejected.length} brief(s) rejected — see below` : undefined });
+      toast({ title: `${r.results.length - failed.length} operation(s) started`, description: failed.length ? `${failed.length} rejected — see below` : undefined });
     },
     onError: (e: Error) => toast({ title: "Batch rejected", description: e.message, variant: "destructive" }),
   });
@@ -177,7 +218,7 @@ function NewBatch() {
       <Card className="lg:col-span-2">
         <CardHeader>
           <CardTitle>Submit briefs</CardTitle>
-          <CardDescription>Paste CSV (one campaign per row) or JSON. Use <code>|</code> to separate list values in CSV (locations, usps, imageUrls). 1 to 5,000 campaigns per batch.</CardDescription>
+          <CardDescription>CSV or JSON, one row per operation. <code>operation</code> = create (default), edit (runId + instruction), optimize (runId) or import (platform). Use <code>|</code> between list values. Up to 5,000 rows.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           <Input placeholder="Batch name (e.g. Pune projects — Jan)" value={name} onChange={(e) => setName(e.target.value)} />
@@ -188,9 +229,13 @@ function NewBatch() {
               <input type="file" accept=".csv,.json,text/csv" className="hidden" onChange={(e) => onFile(e.target.files?.[0])} />
             </label>
             <Button variant="outline" size="sm" onClick={() => setRaw(CSV_TEMPLATE)}>Load example</Button>
-            <span className="text-sm text-muted-foreground">{briefs.length} brief(s) detected</span>
+            <Button variant="outline" size="sm" onClick={() => {
+              const blob = new Blob([CSV_TEMPLATE], { type: "text/csv" });
+              const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "campaign-factory-template.csv"; a.click();
+            }}><Download className="mr-1 h-4 w-4" />Template</Button>
+            <span className="text-sm text-muted-foreground">{briefs.length} operation(s) detected</span>
             <Button className="ml-auto" disabled={!briefs.length || submit.isPending} onClick={() => submit.mutate()}>
-              <Rocket className="mr-1 h-4 w-4" /> {submit.isPending ? "Submitting…" : `Start ${briefs.length || ""} campaign(s)`}
+              <Rocket className="mr-1 h-4 w-4" /> {submit.isPending ? "Submitting…" : `Run ${briefs.length || ""} operation(s)`}
             </Button>
           </div>
           {result?.rejected?.length > 0 && (
@@ -230,7 +275,7 @@ function RunsTable({ status, selectable, onOpen }: { status?: string; selectable
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const q = filter === "all" ? "" : `?status=${filter}`;
   const { data, isLoading } = useQuery<{ runs: Run[] }>({
-    queryKey: ["agentic-runs", filter], queryFn: () => api(`/runs${q}`), refetchInterval: 4000,
+    queryKey: ["agentic-runs", filter], queryFn: () => api(`/runs${q}`), refetchInterval: 60000,
   });
   const runs = data?.runs ?? [];
 
@@ -316,7 +361,7 @@ function RunSheet({ runId, onClose, onOpen }: { runId: string | null; onClose: (
   const qc = useQueryClient();
   const [notes, setNotes] = useState("");
   const { data } = useQuery<any>({
-    queryKey: ["agentic-run", runId], queryFn: () => api(`/runs/${runId}`), enabled: !!runId, refetchInterval: 4000,
+    queryKey: ["agentic-run", runId], queryFn: () => api(`/runs/${runId}`), enabled: !!runId, refetchInterval: 60000,
   });
   const run = data?.run;
 
@@ -343,7 +388,7 @@ function RunSheet({ runId, onClose, onOpen }: { runId: string | null; onClose: (
           <div className="mt-4 space-y-4">
             {run.status === "awaiting_review" && (
               <Card className="border-amber-300">
-                <CardHeader><CardTitle className="text-base">{run.kind === "optimize" ? "Approve these optimizations?" : "Review the PAUSED build"}</CardTitle>
+                <CardHeader><CardTitle className="text-base">{run.kind === "optimize" ? "Approve these optimizations?" : run.kind === "edit" ? "Approve this edit?" : "Review the PAUSED build"}</CardTitle>
                   <CardDescription>{run.kind === "optimize" ? "Changes are applied only after approval." : "Approve to enable it in the ad account. Request changes to have the agents rebuild with your notes."}</CardDescription></CardHeader>
                 <CardContent className="space-y-2">
                   {run.validation?.warnings?.length > 0 && (
@@ -352,7 +397,7 @@ function RunSheet({ runId, onClose, onOpen }: { runId: string | null; onClose: (
                   <Textarea placeholder="Notes (required for 'Request changes')" value={notes} onChange={(e) => setNotes(e.target.value)} />
                   <div className="flex gap-2">
                     <Button onClick={() => act.mutate({ path: "review", body: { decision: "approve", notes } })} disabled={act.isPending}><CheckCircle2 className="mr-1 h-4 w-4" />Approve & go live</Button>
-                    {run.kind !== "optimize" && <Button variant="outline" onClick={() => act.mutate({ path: "review", body: { decision: "revise", notes } })} disabled={act.isPending || !notes.trim()}><RotateCcw className="mr-1 h-4 w-4" />Request changes</Button>}
+                    {!["optimize", "edit"].includes(run.kind) && <Button variant="outline" onClick={() => act.mutate({ path: "review", body: { decision: "revise", notes } })} disabled={act.isPending || !notes.trim()}><RotateCcw className="mr-1 h-4 w-4" />Request changes</Button>}
                     <Button variant="ghost" onClick={() => act.mutate({ path: "review", body: { decision: "reject", notes } })} disabled={act.isPending}><XCircle className="mr-1 h-4 w-4" />Reject</Button>
                   </div>
                 </CardContent>
@@ -361,14 +406,25 @@ function RunSheet({ runId, onClose, onOpen }: { runId: string | null; onClose: (
             <div className="flex flex-wrap gap-2">
               {run.status === "failed" && <Button size="sm" variant="outline" onClick={() => act.mutate({ path: "retry" })}>Retry from {run.stage}</Button>}
               {run.status === "live" && <Button size="sm" variant="outline" onClick={() => act.mutate({ path: "optimize" })}>Run optimizer now</Button>}
-              {["live", "rejected", "failed"].includes(run.status) && run.kind !== "optimize" && <Button size="sm" variant="outline" onClick={() => act.mutate({ path: "recreate", body: { notes } })}>Recreate (new paused build)</Button>}
+              {run.status === "live" && notes.trim() && <Button size="sm" variant="outline" onClick={() => act.mutate({ path: "edit", body: { instruction: notes } })}>Propose edit from notes</Button>}
+              {run.status === "needs_input" && <Button size="sm" variant="outline" onClick={() => act.mutate({ path: "retry" })}>Retry after fixing</Button>}
+              {["live", "rejected", "failed"].includes(run.status) && !["optimize", "edit"].includes(run.kind) && <Button size="sm" variant="outline" onClick={() => act.mutate({ path: "recreate", body: { notes } })}>Recreate (new paused build)</Button>}
               {["queued", "running", "awaiting_review", "failed"].includes(run.status) && <Button size="sm" variant="ghost" onClick={() => act.mutate({ path: "cancel" })}>Cancel</Button>}
             </div>
             {run.error && <div className="rounded bg-red-50 p-2 text-sm text-red-700">{run.error}</div>}
+            {run.drift && (
+              <div className="rounded border border-amber-300 bg-amber-50 p-2 text-xs">
+                <b>Changed directly in the ad platform</b> ({new Date(run.driftAt).toLocaleString()}):
+                <ul className="list-disc pl-4">{(run.drift.changes ?? []).slice(0, 15).map((c: string, i: number) => <li key={i}>{c}</li>)}</ul>
+              </div>
+            )}
+            {run.validation?.verification?.checked && (
+              <div className="text-xs text-muted-foreground">Post-build check: campaign {run.validation.verification.campaignFound ? "found" : "NOT found"}, status {run.validation.verification.status || "unknown"}</div>
+            )}
 
             <Tabs defaultValue="spec">
               <TabsList>
-                <TabsTrigger value="spec">{run.kind === "optimize" ? "Proposal" : "Campaign spec"}</TabsTrigger>
+                <TabsTrigger value="spec">{["optimize", "edit"].includes(run.kind) ? "Proposal" : "Campaign spec"}</TabsTrigger>
                 <TabsTrigger value="entities">Created IDs</TabsTrigger>
                 <TabsTrigger value="strategy">Strategy</TabsTrigger>
                 <TabsTrigger value="research">Research</TabsTrigger>
@@ -535,6 +591,307 @@ function AiKeys() {
               })}
             </TableBody>
           </Table>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+// ───────────── Create & change: Chat · Form · Upload ─────────────
+
+function CreateAndChange({ onOpen }: { onOpen: (id: string) => void }) {
+  return (
+    <Tabs defaultValue="chat">
+      <TabsList>
+        <TabsTrigger value="chat"><MessageSquare className="mr-1 h-4 w-4" />Chat</TabsTrigger>
+        <TabsTrigger value="form"><FileText className="mr-1 h-4 w-4" />Form</TabsTrigger>
+        <TabsTrigger value="upload"><Upload className="mr-1 h-4 w-4" />CSV / JSON upload</TabsTrigger>
+      </TabsList>
+      <TabsContent value="chat"><ChatIntake onOpen={onOpen} /></TabsContent>
+      <TabsContent value="form"><BriefForm /></TabsContent>
+      <TabsContent value="upload"><NewBatch /></TabsContent>
+    </Tabs>
+  );
+}
+
+function ChatIntake({ onOpen }: { onOpen: (id: string) => void }) {
+  const { toast } = useToast();
+  const qc = useQueryClient();
+  const [messages, setMessages] = useState<{ role: "user" | "assistant"; content: string }[]>([]);
+  const [input, setInput] = useState("");
+  const [draft, setDraft] = useState<any>(null);
+  const endRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages, draft]);
+
+  const send = useMutation({
+    mutationFn: (msgs: typeof messages) => api("/chat", { method: "POST", body: JSON.stringify({ messages: msgs }) }),
+    onSuccess: (r: any) => {
+      setMessages((m) => [...m, { role: "assistant", content: [r.reply, ...(r.questions ?? []).map((q: string) => `• ${q}`)].join("\n") }]);
+      setDraft(r);
+    },
+    onError: (e: Error) => toast({ title: "Chat failed", description: e.message, variant: "destructive" }),
+  });
+  const submit = useMutation({
+    mutationFn: () => api("/operations", { method: "POST", body: JSON.stringify({ name: `Chat ${new Date().toLocaleString()}`, operations: draft.operations }) }),
+    onSuccess: (r: any) => {
+      const ok = r.results.filter((x: any) => x.ok);
+      toast({ title: `${ok.length} operation(s) started`, description: ok.length < r.results.length ? `${r.results.length - ok.length} need fixing` : "Track them in Runs" });
+      setMessages((m) => [...m, { role: "assistant", content: `Started ${ok.length} operation(s).${ok.length < r.results.length ? " Some failed: " + r.results.filter((x: any) => !x.ok).map((x: any) => x.errors?.join("; ")).join(" | ") : ""}` }]);
+      setDraft(null);
+      qc.invalidateQueries({ queryKey: ["agentic-runs"] });
+      const first = ok.find((x: any) => x.runId);
+      if (first && ok.length === 1) onOpen(first.runId);
+    },
+    onError: (e: Error) => toast({ title: "Not started", description: e.message, variant: "destructive" }),
+  });
+
+  const go = () => {
+    if (!input.trim()) return;
+    const msgs = [...messages, { role: "user" as const, content: input.trim() }];
+    setMessages(msgs); setInput(""); setDraft(null); send.mutate(msgs);
+  };
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Tell the agents what you need</CardTitle>
+        <CardDescription>e.g. "Google Search + Demand Gen for Acme Baner 3BHK, ₹2000/day each, Pune, RERA P52100012345" · "Raise budget of the Baner campaign by 20%" · "Import my Meta campaigns from act_123". Nothing runs until you press Start.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="max-h-[420px] space-y-2 overflow-y-auto rounded border p-3">
+          {messages.length === 0 && <p className="text-sm text-muted-foreground">No messages yet.</p>}
+          {messages.map((m, i) => (
+            <div key={i} className={`whitespace-pre-wrap rounded p-2 text-sm ${m.role === "user" ? "ml-12 bg-primary/10" : "mr-12 bg-muted"}`}>{m.content}</div>
+          ))}
+          {send.isPending && <div className="mr-12 rounded bg-muted p-2 text-sm text-muted-foreground">Thinking…</div>}
+          {draft?.operations?.length > 0 && (
+            <div className="rounded border border-primary/40 p-2 text-sm">
+              <b>Draft ({draft.operations.length} operation{draft.operations.length > 1 ? "s" : ""})</b>
+              <ul className="mt-1 space-y-1">
+                {draft.operations.map((o: any, i: number) => {
+                  const issues = draft.briefIssues?.find((b: any) => b.index === i)?.errors;
+                  return (
+                    <li key={i} className="rounded bg-muted/50 p-1">
+                      <code>{o.type}</code>{" "}
+                      {o.type === "create" && <>{o.brief.campaignType} — {o.brief.businessName} · {o.brief.product} · {o.brief.dailyBudget} {o.brief.currency ?? ""}/day · {(o.brief.locations ?? []).join(", ")}</>}
+                      {o.type === "edit" && <>{o.instruction}</>}
+                      {o.type === "import" && <>{o.platform} {o.adAccountId ?? ""}</>}
+                      {issues && <div className="text-xs text-red-600">Missing/invalid: {issues.join("; ")}</div>}
+                      <details className="text-xs"><summary className="cursor-pointer">details</summary><Json value={o} /></details>
+                    </li>
+                  );
+                })}
+              </ul>
+              <Button size="sm" className="mt-2" onClick={() => submit.mutate()} disabled={submit.isPending}>
+                <Rocket className="mr-1 h-4 w-4" />Start {draft.operations.length}
+              </Button>
+            </div>
+          )}
+          <div ref={endRef} />
+        </div>
+        <div className="flex gap-2">
+          <Textarea className="min-h-[60px]" placeholder="Type your request…" value={input} onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); go(); } }} />
+          <Button onClick={go} disabled={send.isPending || !input.trim()}><Send className="h-4 w-4" /></Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+const FIELD_LABELS: Record<string, string> = {
+  adAccountId: "Ad account ID (Google customer ID or Meta act_…)", businessName: "Business / brand name", product: "Product or project",
+  landingPageUrl: "Landing page URL", dailyBudget: "Daily budget (account currency)", locations: "Locations (comma separated)",
+  imageUrls: "Landscape / main image URLs (comma separated)", squareImageUrls: "Square image URLs (comma separated)", logoUrl: "Square logo URL",
+  metaPageId: "Facebook Page ID", leadFormId: "Lead form ID", pixelId: "Pixel ID", merchantCenterId: "Merchant Center ID",
+  appId: "App ID", appStore: "App store (GOOGLE_APP_STORE / APPLE_APP_STORE)", youtubeVideoUrl: "YouTube video URL",
+};
+const OPTIONAL_FIELDS = ["currency", "vertical", "reraNumber", "reraWebsite", "audience", "usps", "offers", "phone", "competitors", "startDate", "endDate", "notes"];
+const LIST_FIELDS = new Set(["locations", "imageUrls", "squareImageUrls", "usps", "competitors", "videoUrls"]);
+
+function BriefForm() {
+  const { toast } = useToast();
+  const qc = useQueryClient();
+  const { data: pb } = useQuery<{ playbooks: Playbook[] }>({ queryKey: ["playbooks"], queryFn: () => api("/playbooks") });
+  const [type, setType] = useState("google_search");
+  const [values, setValues] = useState<Record<string, string>>({ currency: "INR" });
+  const playbook = pb?.playbooks.find((p) => p.key === type);
+  const required = playbook?.requiredBriefFields ?? [];
+  const fields = [...required, ...OPTIONAL_FIELDS.filter((f) => !required.includes(f))];
+
+  const submit = useMutation({
+    mutationFn: () => {
+      const brief: Record<string, unknown> = { campaignType: type };
+      for (const [k, v] of Object.entries(values)) {
+        if (!v.trim()) continue;
+        brief[k] = LIST_FIELDS.has(k) ? v.split(",").map((x) => x.trim()).filter(Boolean) : k === "dailyBudget" ? Number(v) : v.trim();
+      }
+      return api("/operations", { method: "POST", body: JSON.stringify({ name: `Form ${new Date().toLocaleString()}`, operations: [{ type: "create", brief }] }) });
+    },
+    onSuccess: (r: any) => {
+      if (r.results[0]?.ok) { toast({ title: "Campaign started", description: "It will appear in the review queue once built (paused)." }); qc.invalidateQueries({ queryKey: ["agentic-runs"] }); }
+      else toast({ title: "Fix the form", description: r.results[0]?.errors?.join("; "), variant: "destructive" });
+    },
+    onError: (e: Error) => toast({ title: "Not started", description: e.message, variant: "destructive" }),
+  });
+
+  return (
+    <Card>
+      <CardHeader><CardTitle className="text-base">New campaign</CardTitle><CardDescription>Fields marked * are required by the {playbook?.name ?? ""} playbook.</CardDescription></CardHeader>
+      <CardContent className="space-y-3">
+        <Select value={type} onValueChange={setType}>
+          <SelectTrigger className="w-80"><SelectValue /></SelectTrigger>
+          <SelectContent>{(pb?.playbooks ?? []).map((p) => <SelectItem key={p.key} value={p.key}>{p.name}{p.status === "beta" ? " (beta)" : ""}</SelectItem>)}</SelectContent>
+        </Select>
+        <div className="grid gap-2 md:grid-cols-2">
+          {fields.map((f) => (
+            <label key={f} className="text-sm">
+              <span className="text-muted-foreground">{FIELD_LABELS[f] ?? f}{required.includes(f) ? " *" : ""}</span>
+              {f === "notes" ? (
+                <Textarea value={values[f] ?? ""} onChange={(e) => setValues({ ...values, [f]: e.target.value })} />
+              ) : (
+                <Input value={values[f] ?? ""} onChange={(e) => setValues({ ...values, [f]: e.target.value })} />
+              )}
+            </label>
+          ))}
+        </div>
+        <Button onClick={() => submit.mutate()} disabled={submit.isPending}><Rocket className="mr-1 h-4 w-4" />Start campaign</Button>
+      </CardContent>
+    </Card>
+  );
+}
+
+// ───────────── Campaigns (live + imported) ─────────────
+
+function Campaigns({ onOpen }: { onOpen: (id: string) => void }) {
+  const { toast } = useToast();
+  const qc = useQueryClient();
+  const [importAcct, setImportAcct] = useState({ platform: "google_ads", adAccountId: "" });
+  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
+  const { data } = useQuery<{ runs: any[] }>({ queryKey: ["agentic-campaigns"], queryFn: () => api("/runs?status=live&limit=1000"), refetchInterval: 60000 });
+  const runs = (data?.runs ?? []).filter((r) => r.kind !== "optimize" && r.kind !== "edit");
+
+  const doImport = useMutation({
+    mutationFn: () => api("/import", { method: "POST", body: JSON.stringify(importAcct) }),
+    onSuccess: (r: any) => { toast({ title: `Imported ${r.imported} campaign(s)` }); qc.invalidateQueries({ queryKey: ["agentic-campaigns"] }); },
+    onError: (e: Error) => toast({ title: "Import failed", description: e.message, variant: "destructive" }),
+  });
+  const act = useMutation({
+    mutationFn: ({ id, path, body }: { id: string; path: string; body?: object }) => api(`/runs/${id}/${path}`, { method: "POST", body: JSON.stringify(body ?? {}) }),
+    onSuccess: (r: any) => { toast({ title: "Started — result goes to the review queue" }); setEditing(null); if (r?.runId) onOpen(r.runId); },
+    onError: (e: Error) => toast({ title: "Not started", description: e.message, variant: "destructive" }),
+  });
+
+  return (
+    <Card>
+      <CardHeader className="flex flex-row items-center justify-between space-y-0">
+        <div><CardTitle className="text-base">Live and imported campaigns</CardTitle>
+          <CardDescription>Synced daily. Changes made directly in Google Ads or Meta are flagged here and never overwritten without approval.</CardDescription></div>
+        <div className="flex items-center gap-2">
+          <Select value={importAcct.platform} onValueChange={(v) => setImportAcct({ ...importAcct, platform: v })}>
+            <SelectTrigger className="w-36"><SelectValue /></SelectTrigger>
+            <SelectContent><SelectItem value="google_ads">Google Ads</SelectItem><SelectItem value="meta_ads">Meta Ads</SelectItem></SelectContent>
+          </Select>
+          <Input className="w-48" placeholder="Account ID (optional for Google)" value={importAcct.adAccountId} onChange={(e) => setImportAcct({ ...importAcct, adAccountId: e.target.value })} />
+          <Button size="sm" variant="outline" onClick={() => doImport.mutate()} disabled={doImport.isPending}>Import existing</Button>
+        </div>
+      </CardHeader>
+      <CardContent>
+        {runs.length === 0 ? <p className="text-sm text-muted-foreground">No live campaigns yet.</p> : (
+          <Table>
+            <TableHeader><TableRow><TableHead>Campaign</TableHead><TableHead>Type</TableHead><TableHead>Source</TableHead><TableHead>Sync</TableHead><TableHead /></TableRow></TableHeader>
+            <TableBody>
+              {runs.map((r) => (
+                <TableRow key={r.id}>
+                  <TableCell className="cursor-pointer" onClick={() => onOpen(r.id)}>
+                    <div className="font-medium">{r.brief?.businessName} — {r.brief?.product}</div>
+                    {editing?.id === r.id && (
+                      <div className="mt-2 flex gap-2" onClick={(e) => e.stopPropagation()}>
+                        <Input autoFocus placeholder="e.g. raise budget 20%, add negatives for rentals" value={editing.text} onChange={(e) => setEditing({ id: r.id, text: e.target.value })} />
+                        <Button size="sm" onClick={() => act.mutate({ id: r.id, path: "edit", body: { instruction: editing.text } })} disabled={!editing.text.trim()}>Propose</Button>
+                      </div>
+                    )}
+                  </TableCell>
+                  <TableCell><code className="text-xs">{r.campaignType}</code></TableCell>
+                  <TableCell className="text-xs">{r.kind === "import" ? "imported" : "built by engine"}</TableCell>
+                  <TableCell className="text-xs">{r.driftAt ? <span className="inline-flex items-center gap-1 text-amber-700"><AlertTriangle className="h-3 w-3" />changed in ad panel</span> : "in sync"}</TableCell>
+                  <TableCell className="space-x-1 text-right">
+                    <Button size="sm" variant="ghost" onClick={() => setEditing({ id: r.id, text: "" })}>Edit</Button>
+                    <Button size="sm" variant="ghost" onClick={() => act.mutate({ id: r.id, path: "optimize" })}>Optimize</Button>
+                    <Button size="sm" variant="ghost" onClick={() => act.mutate({ id: r.id, path: "recreate" })}>Rebuild</Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+// ───────────── Knowledge datasets (weekly approval) ─────────────
+
+function Knowledge() {
+  const { toast } = useToast();
+  const qc = useQueryClient();
+  const [tab, setTab] = useState("proposed");
+  const [form, setForm] = useState({ dataset: "copy_patterns", scope: "all", title: "", content: "" });
+  const { data } = useQuery<any>({ queryKey: ["knowledge", tab], queryFn: () => api(`/knowledge?status=${tab}`) });
+  const decide = useMutation({
+    mutationFn: ({ id, decision }: { id: number; decision: string }) => api(`/knowledge/${id}/decide`, { method: "POST", body: JSON.stringify({ decision }) }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["knowledge"] }),
+    onError: (e: Error) => toast({ title: "Not saved", description: e.message, variant: "destructive" }),
+  });
+  const add = useMutation({
+    mutationFn: () => api("/knowledge", { method: "POST", body: JSON.stringify(form) }),
+    onSuccess: () => { toast({ title: "Added and approved" }); setForm({ ...form, title: "", content: "" }); qc.invalidateQueries({ queryKey: ["knowledge"] }); },
+    onError: (e: Error) => toast({ title: "Not added", description: e.message, variant: "destructive" }),
+  });
+  const datasets: any[] = data?.datasets ?? [];
+  const items: any[] = data?.items ?? [];
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-3">
+      <Card className="lg:col-span-2">
+        <CardHeader className="flex flex-row items-center justify-between space-y-0">
+          <div><CardTitle className="text-base">Datasets the agents use</CardTitle>
+            <CardDescription>The learner proposes new items every week from your results and review notes. Only approved items reach the agents.</CardDescription></div>
+          <Select value={tab} onValueChange={setTab}>
+            <SelectTrigger className="w-40"><SelectValue /></SelectTrigger>
+            <SelectContent>{["proposed", "approved", "rejected", "retired"].map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+          </Select>
+        </CardHeader>
+        <CardContent className="space-y-2">
+          {items.length === 0 && <p className="text-sm text-muted-foreground">Nothing {tab}.</p>}
+          {items.map((k) => (
+            <div key={k.id} className="rounded border p-2 text-sm">
+              <div className="flex items-center justify-between gap-2">
+                <div><Badge variant="secondary">{k.dataset}</Badge> <Badge variant="outline">{k.scope}</Badge> <b>{k.title}</b></div>
+                <div className="space-x-1">
+                  {k.status !== "approved" && <Button size="sm" onClick={() => decide.mutate({ id: k.id, decision: "approved" })}>Approve</Button>}
+                  {k.status === "proposed" && <Button size="sm" variant="outline" onClick={() => decide.mutate({ id: k.id, decision: "rejected" })}>Reject</Button>}
+                  {k.status === "approved" && <Button size="sm" variant="ghost" onClick={() => decide.mutate({ id: k.id, decision: "retired" })}>Retire</Button>}
+                </div>
+              </div>
+              <p className="mt-1 whitespace-pre-wrap">{k.content}</p>
+              <p className="mt-1 text-xs text-muted-foreground">Source: {k.source}{k.proposedFor ? ` · week ${k.proposedFor}` : ""}{k.evidence ? ` · evidence: ${typeof k.evidence === "string" ? k.evidence : JSON.stringify(k.evidence)}` : ""}</p>
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader><CardTitle className="text-base">Add knowledge (trainer)</CardTitle><CardDescription>Added by you = approved immediately.</CardDescription></CardHeader>
+        <CardContent className="space-y-2">
+          <Select value={form.dataset} onValueChange={(v) => setForm({ ...form, dataset: v })}>
+            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectContent>{datasets.map((d) => <SelectItem key={d.key} value={d.key}>{d.name}</SelectItem>)}</SelectContent>
+          </Select>
+          <Input placeholder="Scope: all · google_ads · meta_ads · vertical:real_estate" value={form.scope} onChange={(e) => setForm({ ...form, scope: e.target.value })} />
+          <Input placeholder="Title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
+          <Textarea className="min-h-[120px]" placeholder="The rule, pattern or fact" value={form.content} onChange={(e) => setForm({ ...form, content: e.target.value })} />
+          <Button className="w-full" onClick={() => add.mutate()} disabled={!form.title || !form.content || add.isPending}>Add</Button>
+          <div className="pt-2 text-xs text-muted-foreground">{datasets.map((d) => <div key={d.key}><b>{d.name}</b>: {d.purpose}</div>)}</div>
         </CardContent>
       </Card>
     </div>

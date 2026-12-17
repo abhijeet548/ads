@@ -56,6 +56,9 @@ export const agentRuns = pgTable("agent_runs", {
   error: text("error"),
   reviewNotes: text("review_notes"),
   llmCostMicros: integer("llm_cost_micros").notNull().default(0),
+  driftAt: timestamp("drift_at"),                 // last time an external change was detected in the ad platform
+  drift: json("drift"),                           // what changed outside the engine
+  syncedAt: timestamp("synced_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (t) => [
@@ -120,6 +123,28 @@ export const llmKeys = pgTable("llm_keys", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
+/**
+ * Knowledge datasets used by the agents (policies, specs, copy patterns, keyword/audience libraries,
+ * benchmarks, learnings). Learner + trainer propose; only `approved` rows reach agents.
+ */
+export const knowledgeItems = pgTable("knowledge_items", {
+  id: serial("id").primaryKey(),
+  ownerUserId: varchar("owner_user_id", { length: 36 }),       // null = global
+  dataset: varchar("dataset", { length: 50 }).notNull(),
+  scope: varchar("scope", { length: 80 }).notNull().default("all"), // all | google_ads | meta_ads | vertical:real_estate | ...
+  title: varchar("title", { length: 200 }).notNull(),
+  content: text("content").notNull(),
+  data: json("data"),
+  status: varchar("status", { length: 20 }).notNull().default("proposed"), // proposed | approved | rejected | retired
+  source: varchar("source", { length: 300 }).notNull(),         // url | "learner" | "trainer" | "system"
+  evidence: json("evidence"),
+  proposedFor: varchar("proposed_for", { length: 10 }),         // ISO week, e.g. 2026-W51
+  decidedBy: varchar("decided_by", { length: 36 }),
+  decidedAt: timestamp("decided_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [index("knowledge_items_status_idx").on(t.status, t.dataset)]);
+
+export type KnowledgeItem = typeof knowledgeItems.$inferSelect;
 export type AgentPlaybook = typeof agentPlaybooks.$inferSelect;
 export type AgentBatch = typeof agentBatches.$inferSelect;
 export type AgentRun = typeof agentRuns.$inferSelect;

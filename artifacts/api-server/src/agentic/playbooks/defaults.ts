@@ -33,6 +33,25 @@ const googleCampaignLocations: BuildStep = {
   args: { customerId: G, campaignId: "{{entities.campaignId}}", locations: "{{spec.locationIds}}" },
 };
 
+/** Upload brief images to Google as image assets: landscape (imageUrls), square (squareImageUrls), logo (logoUrl). */
+const googleImageUploads: BuildStep[] = [
+  {
+    id: "upload_landscape", title: "Upload landscape images", tool: "google_upload_asset", forEach: "brief.imageUrls", when: "brief.imageUrls",
+    args: { customerId: G, imageUrl: "{{item}}", assetName: "{{spec.campaignName}} landscape {{$index}}", type: "IMAGE" },
+    save: { key: "landscapeAssets", from: "asset_resource_name" },
+  },
+  {
+    id: "upload_square", title: "Upload square images", tool: "google_upload_asset", forEach: "brief.squareImageUrls", when: "brief.squareImageUrls",
+    args: { customerId: G, imageUrl: "{{item}}", assetName: "{{spec.campaignName}} square {{$index}}", type: "IMAGE" },
+    save: { key: "squareAssets", from: "asset_resource_name" },
+  },
+  {
+    id: "upload_logo", title: "Upload logo", tool: "google_upload_asset",
+    args: { customerId: G, imageUrl: "{{brief.logoUrl}}", assetName: "{{spec.campaignName}} logo", type: "IMAGE" },
+    save: { key: "logoAsset", from: "asset_resource_name" },
+  },
+];
+
 const googleEnable: BuildStep[] = [{
   id: "enable_campaign", title: "Enable campaign", tool: "google_enable_campaign",
   args: { customerId: G, campaignId: "{{entities.campaignId}}" },
@@ -169,14 +188,19 @@ const googlePmax: PlaybookDefinition = {
 };
 
 const googleDisplay: PlaybookDefinition = {
-  description: "Display: campaign + geo + display ad group. Responsive display ads need uploaded image assets (added in review or a later playbook version).",
-  status: "beta",
+  description: "Display: campaign + geo + display ad group + responsive display ad from landscape, square and logo images.",
+  status: "stable",
   specKind: "google_display",
-  requiredBriefFields: ["businessName", "product", "landingPageUrl", "dailyBudget", "locations"],
+  requiredBriefFields: ["businessName", "product", "landingPageUrl", "dailyBudget", "locations", "imageUrls", "squareImageUrls", "logoUrl"],
   defaults: {},
-  rules: GOOGLE_RULES,
+  rules: [...GOOGLE_RULES, "Display: 5 short headlines (≤30), 1 long headline (≤90), up to 5 descriptions (≤90); images must be landscape 1.91:1 and square 1:1 plus a square logo."],
   research: { googleGeo: true },
-  validation: noText,
+  validation: {
+    textLimits: [{ path: "headlines[]", max: 30 }, { path: "longHeadline", max: 90 }, { path: "descriptions[]", max: 90 }],
+    counts: [{ path: "headlines", min: 3 }, { path: "descriptions", min: 2 }],
+    bannedPhrases: ["click here", "guaranteed results"],
+    urlPaths: [],
+  },
   buildSteps: [
     {
       id: "campaign", title: "Create display campaign", tool: "google_create_display_campaign",
@@ -189,29 +213,71 @@ const googleDisplay: PlaybookDefinition = {
       args: { customerId: G, campaignId: "{{entities.campaignId}}", adGroupName: "{{spec.adGroupName}}", cpcBidMicros: "{{spec.cpcBidMicros}}", adGroupType: "DISPLAY_STANDARD" },
       save: { key: "adGroupId", from: "ad_group_id" },
     },
+    ...googleImageUploads,
+    {
+      id: "rda", title: "Create responsive display ad", tool: "google_create_responsive_display_ad",
+      args: {
+        customerId: G, adGroupId: "{{entities.adGroupId}}", headlines: "{{spec.headlines}}", longHeadline: "{{spec.longHeadline}}",
+        descriptions: "{{spec.descriptions}}", businessName: "{{derived.businessName25}}", finalUrl: "{{brief.landingPageUrl}}",
+        imageAssetIds: "{{entities.landscapeAssets}}", squareImageAssetIds: "{{entities.squareAssets}}", logoAssetIds: ["{{entities.logoAsset}}"],
+      },
+      save: { key: "adResource", from: "resource_name" },
+    },
   ],
   goLiveSteps: googleEnable,
 };
 
 const googleDemandGen: PlaybookDefinition = {
-  description: "Demand Gen: campaign shell (paused). Asset groups/creatives are added before go-live.",
-  status: "beta",
+  description: "Demand Gen (YouTube, Discover, Gmail): campaign → image uploads → ad group with locations → multi-asset image ad.",
+  status: "stable",
   specKind: "google_demandgen",
-  requiredBriefFields: ["businessName", "product", "landingPageUrl", "dailyBudget", "locations"],
+  requiredBriefFields: ["businessName", "product", "landingPageUrl", "dailyBudget", "locations", "logoUrl"],
   defaults: {},
-  rules: GOOGLE_RULES,
-  research: {},
-  validation: noText,
-  buildSteps: [{
-    id: "campaign", title: "Create Demand Gen campaign", tool: "google_create_demandgen_campaign",
-    args: { customerId: G, campaignName: "{{spec.campaignName}}", dailyBudgetMicros: "{{derived.dailyBudgetMicros}}" },
-    save: { key: "campaignId", from: "campaign_id" },
-  }],
+  rules: [
+    ...GOOGLE_RULES,
+    "Demand Gen: visual, scroll-stopping copy. Up to 5 headlines of 40 characters with at least one of 30 or fewer; up to 5 descriptions of 90.",
+    "Needs a square logo and at least one landscape (1.91:1) or square (1:1) image; provide 3 of each ratio when available.",
+    "Default bidding Maximize Clicks; Target CPA / Maximize Conversions only with conversion tracking (brief.conversionTracking).",
+  ],
+  research: { googleGeo: true },
+  validation: {
+    textLimits: [{ path: "headlines[]", max: 40 }, { path: "descriptions[]", max: 90 }, { path: "callToActionText", max: 10 }],
+    counts: [{ path: "headlines", min: 3 }, { path: "descriptions", min: 2 }],
+    oneAtMost: [{ path: "headlines", max: 30 }],
+    bannedPhrases: ["click here", "guaranteed results"],
+    urlPaths: [],
+  },
+  buildSteps: [
+    {
+      id: "campaign", title: "Create Demand Gen campaign", tool: "google_create_demandgen_campaign",
+      args: {
+        customerId: G, campaignName: "{{spec.campaignName}}", dailyBudgetMicros: "{{derived.dailyBudgetMicros}}",
+        biddingStrategy: "{{spec.biddingStrategy}}", targetCpaMicros: "{{spec.targetCpaMicros}}",
+      },
+      save: { key: "campaignId", from: "campaign_id" },
+    },
+    ...googleImageUploads,
+    {
+      id: "ad_group", title: "Create Demand Gen ad group with locations", tool: "google_create_demandgen_ad_group",
+      args: { customerId: G, campaignId: "{{entities.campaignId}}", adGroupName: "{{spec.adGroupName}}", locationIds: "{{spec.locationIds}}" },
+      save: { key: "adGroupId", from: "ad_group_id" },
+    },
+    {
+      id: "image_ad", title: "Create Demand Gen image ad", tool: "google_create_demandgen_image_ad",
+      args: {
+        customerId: G, adGroupId: "{{entities.adGroupId}}", adName: "{{spec.adName}}", finalUrl: "{{brief.landingPageUrl}}",
+        businessName: "{{derived.businessName25}}", headlines: "{{spec.headlines}}", descriptions: "{{spec.descriptions}}",
+        marketingImageAssets: "{{entities.landscapeAssets}}", squareMarketingImageAssets: "{{entities.squareAssets}}",
+        logoImageAssets: ["{{entities.logoAsset}}"], callToActionText: "{{spec.callToActionText}}",
+      },
+      save: { key: "adResource", from: "ad_resource_name" },
+    },
+  ],
   goLiveSteps: googleEnable,
 };
 
 const googleVideo: PlaybookDefinition = {
-  description: "YouTube video campaign from a YouTube video URL.",
+  description: "YouTube video campaign. The underlying tool creates a legacy Video Action campaign, which Google has merged into Demand Gen; prefer google_demandgen until Demand Gen video ads are added.",
   status: "beta",
   specKind: "google_video",
   requiredBriefFields: ["businessName", "product", "landingPageUrl", "dailyBudget", "locations", "youtubeVideoUrl"],
@@ -300,7 +366,10 @@ function metaStandard(opts: {
     buildSteps: [
       {
         id: "campaign", title: "Create campaign", tool: "meta_create_campaign",
-        args: { accountId: A, name: "{{spec.campaignName}}", objective: "{{defaults.metaObjective}}" },
+        args: {
+          accountId: A, name: "{{spec.campaignName}}", objective: "{{defaults.metaObjective}}",
+          specialAdCategories: "{{derived.specialAdCategories}}", specialAdCategoryCountry: "{{derived.specialAdCategoryCountry}}",
+        },
         save: { key: "campaignId", from: "campaign_id" },
       },
       {
@@ -365,6 +434,7 @@ const metaLeads: PlaybookDefinition = {
         dailyBudgetCents: "{{derived.metaBudgetMinor}}", leadFormId: "{{brief.leadFormId}}", pageId: "{{brief.metaPageId}}",
         imageHash: "{{entities.imageHash}}", adTitle: "{{spec.adTitle}}", adBody: "{{spec.adBody}}",
         geoLocations: { countries: "{{spec.countries}}" }, ageMin: "{{spec.ageMin}}", ageMax: "{{spec.ageMax}}",
+        specialAdCategories: "{{derived.specialAdCategories}}", specialAdCategoryCountry: "{{derived.specialAdCategoryCountry}}",
       },
       save: { key: "leadResult", from: "" },
     },

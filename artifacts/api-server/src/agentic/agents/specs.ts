@@ -40,7 +40,7 @@ export const SPEC_SCHEMAS = {
     locationIds: z.array(z.number().int()).min(1),
     headlines: z.array(z.string()).min(3).max(15),
     descriptions: z.array(z.string()).min(2).max(5),
-    searchThemes: z.array(z.string().max(80)).max(25).default([]),
+    searchThemes: z.array(z.string().max(80)).max(50).default([]),
   }),
 
   google_display: z.object({
@@ -49,10 +49,21 @@ export const SPEC_SCHEMAS = {
     locationIds: z.array(z.number().int()).min(1),
     adGroupName: z.string().min(2).max(100),
     cpcBidMicros: z.number().int().positive(),
+    headlines: z.array(z.string()).min(1).max(5),
+    longHeadline: z.string(),
+    descriptions: z.array(z.string()).min(1).max(5),
   }),
 
   google_demandgen: z.object({
     campaignName: z.string().min(3).max(120),
+    biddingStrategy: z.enum(["MAXIMIZE_CLICKS", "MAXIMIZE_CONVERSIONS", "TARGET_CPA"]),
+    targetCpaMicros: z.number().int().positive().optional(),
+    locationIds: z.array(z.number().int()).min(1),
+    adGroupName: z.string().min(2).max(100),
+    adName: z.string().min(2).max(100),
+    headlines: z.array(z.string()).min(1).max(5),
+    descriptions: z.array(z.string()).min(1).max(5),
+    callToActionText: z.string().max(10).optional(),
   }),
 
   google_video: z.object({
@@ -127,8 +138,8 @@ export const SPEC_GUIDE: Record<SpecKind, string> = {
   "negativeKeywords": string[]
 }`,
   google_pmax: `{ "campaignName", "locationIds": integer[] (from research.geoTargets only), "headlines": string[], "descriptions": string[], "searchThemes": string[] }`,
-  google_display: `{ "campaignName", "biddingStrategy": "MAXIMIZE_CLICKS"|"MAXIMIZE_CONVERSIONS"|"MANUAL_CPM", "locationIds": integer[] (from research.geoTargets only), "adGroupName", "cpcBidMicros": integer }`,
-  google_demandgen: `{ "campaignName" }`,
+  google_display: `{ "campaignName", "biddingStrategy": "MAXIMIZE_CLICKS"|"MAXIMIZE_CONVERSIONS"|"MANUAL_CPM", "locationIds": integer[] (from research.geoTargets only), "adGroupName", "cpcBidMicros": integer, "headlines": string[] (1-5, ≤30), "longHeadline": string (≤90), "descriptions": string[] (1-5, ≤90) }`,
+  google_demandgen: `{ "campaignName", "biddingStrategy": "MAXIMIZE_CLICKS"|"MAXIMIZE_CONVERSIONS"|"TARGET_CPA", "targetCpaMicros"?, "locationIds": integer[] (from research.geoTargets only), "adGroupName", "adName", "headlines": string[] (1-5, ≤40, at least one ≤30), "descriptions": string[] (1-5, ≤90), "callToActionText"?: short CTA like "Book now" (≤10) }`,
   google_video: `{ "campaignName", "targetLocations": string[] (location names from the brief) }`,
   google_shopping: `{ "campaignName", "countryOfSale": "IN"|"US"|..., "bidStrategy": "TARGET_ROAS"|"MAXIMIZE_CONVERSION_VALUE"|"MANUAL_CPC" }`,
   google_app: `{ "campaignName", "adTexts": string[] (1-4) }`,

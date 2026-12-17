@@ -101,6 +101,28 @@ export async function runAgenticMigrations(): Promise<void> {
     );
     CREATE INDEX IF NOT EXISTS agent_approvals_run_idx ON agent_approvals (run_id);
 
+    ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS drift_at TIMESTAMP;
+    ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS drift JSON;
+    ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS synced_at TIMESTAMP;
+
+    CREATE TABLE IF NOT EXISTS knowledge_items (
+      id SERIAL PRIMARY KEY,
+      owner_user_id VARCHAR(36),
+      dataset VARCHAR(50) NOT NULL,
+      scope VARCHAR(80) NOT NULL DEFAULT 'all',
+      title VARCHAR(200) NOT NULL,
+      content TEXT NOT NULL,
+      data JSON,
+      status VARCHAR(20) NOT NULL DEFAULT 'proposed',
+      source VARCHAR(300) NOT NULL,
+      evidence JSON,
+      proposed_for VARCHAR(10),
+      decided_by VARCHAR(36),
+      decided_at TIMESTAMP,
+      created_at TIMESTAMP NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS knowledge_items_status_idx ON knowledge_items (status, dataset);
+
     CREATE TABLE IF NOT EXISTS llm_keys (
       id SERIAL PRIMARY KEY,
       owner_user_id VARCHAR(36),

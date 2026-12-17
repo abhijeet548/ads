@@ -117,6 +117,17 @@ Connector attempt 2: **connected** (client "Claude" registered 14:20 UTC). In cl
 Meta, LinkedIn, TikTok, Amazon, Microsoft, ChatGPT ads, cross-platform, factory_*). No ad platform connected yet.
 A few POST /mcp/sse 400s right before the first successful calls are claude.ai's transport negotiation; harmless.
 
+Cloudflare check (after owner said done): Cloudflare's own nameservers still return the origin IP and responses have no
+`cf-ray` → both records are still DNS only (grey). Site works fine; proxy + Full (strict) still to do.
+
+Google/Meta setup facts (for the owner guide): keys go in Admin → Integrations (stored encrypted in `platform_settings`,
+loaded into env at startup, applied immediately). Redirect URIs: Ads connect `https://digitalrubix.co/api/oauth/google/callback`,
+`https://digitalrubix.co/api/oauth/meta/callback`; optional social sign-in `/api/auth/social/google/callback`,
+`/api/auth/social/facebook/callback`. Google scopes: adwords, analytics.readonly, openid, email, profile.
+Meta scopes: ads_management, ads_read, business_management, pages_show_list, pages_read_engagement, leads_retrieval.
+Privacy `https://digitalrubix.co/privacy` (has the deletion text), terms `/terms`.
+Unverified: Meta "Facebook Login for Business" may need a `config_id` instead of the `scope` param the code sends; test on first connect.
+
 ## Owner preferences for working style
 - Writes in Hinglish; wants autonomous "do needful" work with decisions taken and explained briefly.
 - Hard rule: nothing that spends money goes live without his review (everything built PAUSED).

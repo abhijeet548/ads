@@ -135,6 +135,14 @@ account (Google `123-456-7890`, mock token, `metadata.simulated=true`) and showe
 Fix: `routes/index.ts` blocks every simulate-connect with 403 when NODE_ENV=production; the UI now shows the real
 "credentials are not configured" message. The fake Google row (created 14:35) was deleted.
 
+Google + Meta keys (17 Dec, ~14:49-14:56 UTC): all saved in Admin → Integrations and verified from the server (values never
+printed): Google client id format OK, authorize URL with our redirect → 302 to Google sign-in (no redirect_uri_mismatch),
+token endpoint with bogus code → `invalid_grant` (id + secret valid); developer token saved; Meta app token OK, app
+"Digital Rubix - Ads Campaigns", domain digitalrubix.co, privacy URL set, category Business.
+No account connected yet: earlier "state mismatch" logs were callback URLs opened directly (no Connect first); the two real
+Google Connect clicks (14:54) never returned from Google (error on Google's consent page, owner to report the text);
+Meta Connect was clicked before its keys were saved and not retried.
+
 ## Owner preferences for working style
 - Writes in Hinglish; wants autonomous "do needful" work with decisions taken and explained briefly.
 - Hard rule: nothing that spends money goes live without his review (everything built PAUSED).

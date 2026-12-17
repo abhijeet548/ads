@@ -117,11 +117,7 @@ pnpm 12 note: build scripts are approved through `allowBuilds` in `pnpm-workspac
 Install the Claude Code CLI on the server and sign in with your Claude subscription to update, debug and redeploy
 directly on the server. Day-to-day AI work (brain tasks) runs through the claude.ai connector as described above.
 
-## Owner's Claude Code workspace (Remote Control, Claude Pro)
-- `/opt/ads-assistant`: CLAUDE.md (ads rules) + `.claude/settings.json` (Digitalrubix connector read + factory tools
-  auto-allowed; all enable tools, Bash, Edit, Write and reading /opt/ads, /root, /etc denied). Uses the root Claude Code
-  login (owner's Pro). Owner-only personal use.
-- Service `ads-remote` (`/etc/systemd/system/ads-remote.service`): `claude remote-control` in that folder.
-  One-time: owner runs `cd /opt/ads-assistant && claude`, accepts the trust prompt, `/exit`; then
-  `systemctl enable --now ads-remote`. Use from claude.ai/code or the Claude app → session "Digital Rubix Ads".
-- If the Claude login expires (`claude auth status`), run `claude` and `/login` again, then `systemctl restart ads-remote`.
+## Panel chat on the owner's Claude Pro (Claude Code headless)
+- Workspace `/opt/ads-assistant` (CLAUDE.md ads rules, `.claude/settings.json` tool allow/deny, `.mcp-panel.json`).
+- `.env`: `CHAT_CLAUDE_CODE=on`, `CHAT_CLAUDE_CODE_USERS=gaurav@digitalrubix.com`, `DRX_MCP_KEY` (never commit).
+- Uses the root Claude Code login. If it expires (`claude auth status`), run `claude` then `/login` on the server.

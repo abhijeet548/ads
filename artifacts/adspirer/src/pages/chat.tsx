@@ -273,7 +273,7 @@ function MessageView({ m, sessionId, latestDraftId }: { m: Message; sessionId: s
             </ul>
           </details>
         )}
-        {meta.provider && <div className="text-[11px] text-muted-foreground">Answered by {meta.provider === "gemini" ? "Gemini" : "Claude"}</div>}
+        {meta.provider && <div className="text-[11px] text-muted-foreground">Answered by {meta.provider === "gemini" ? "Gemini" : meta.provider === "claude-code" ? "Claude (your Pro plan)" : "Claude"}</div>}
         <div className={`prose prose-sm max-w-none ${meta.error ? "text-red-700" : ""}`}>
           <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: (p) => <a {...p} target="_blank" rel="noreferrer" /> }}>{m.text}</ReactMarkdown>
         </div>

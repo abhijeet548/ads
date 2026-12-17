@@ -8,6 +8,7 @@ import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { chatKeys } from "../llm/gateway.js";
 import { fetchPublicPage } from "../../lib/safeFetch.js";
 import { runGeminiTurn } from "./gemini.js";
+import { runClaudeCodeTurn, claudeCodeEnabled } from "./claudeCode.js";
 import { callTool, describeTool, isReadOnlyTool, readToolCatalogue } from "../toolBridge.js";
 import { OpSchema } from "../agents/intake.js";
 import { BriefSchema } from "../types.js";
@@ -39,7 +40,7 @@ export interface Progress { at: number; step: string }
 export interface TurnResult {
   text: string;
   apiMessages: Anthropic.Beta.BetaMessageParam[];
-  meta: { tools: { name: string; detail?: string; ok: boolean }[]; drafts?: Draft; usage: { input: number; output: number; cacheRead: number }; stop?: string; provider?: "claude" | "gemini"; model?: string };
+  meta: { tools: { name: string; detail?: string; ok: boolean }[]; drafts?: Draft; usage: { input: number; output: number; cacheRead: number }; stop?: string; provider?: "claude" | "gemini" | "claude-code"; model?: string; ccSession?: string };
 }
 export interface Draft { summary: string; operations: unknown[]; issues: { index: number; errors: string[] }[] }
 
@@ -264,16 +265,18 @@ async function callClaude(userId: string, params: Anthropic.Beta.MessageCreatePa
  * claude = Claude first, then Gemini; gemini = Gemini only. If every key of one engine is busy or out of quota, the next
  * engine answers.
  */
-export async function runTurn(opts: { userId: string; sessionId: string; onProgress: (step: string) => void }): Promise<TurnResult> {
+export async function runTurn(opts: { userId: string; sessionId: string; onProgress: (step: string) => void; isOwner?: boolean }): Promise<TurnResult> {
   const pref = (process.env.CHAT_PROVIDER ?? "auto").toLowerCase();
-  const order: ("gemini" | "claude")[] = pref === "claude" ? ["claude", "gemini"] : pref === "gemini" ? ["gemini"] : ["gemini", "claude"];
-  const available = await chatEngines(opts.userId);
+  const order: ("gemini" | "claude" | "claudeCode")[] = pref === "claude" ? ["claude", "gemini"] : pref === "gemini" ? ["gemini"] : ["gemini", "claude"];
+  // The owner's own Claude subscription (Claude Code on the server) answers first, and only for the owner.
+  if (opts.isOwner) order.unshift("claudeCode");
+  const available = await chatEngines(opts.userId, opts.isOwner);
   const engines = order.filter((e) => available[e] > 0);
   if (!engines.length) throw new NoChatKeyError("No chat key yet. Owner: add a free Gemini key (or a Claude key) in Campaign Factory → AI keys.");
   let lastErr: unknown;
   for (const e of engines) {
     try {
-      return e === "gemini" ? await runGeminiTurn(opts) : await runClaudeTurn(opts);
+      return e === "claudeCode" ? await runClaudeCodeTurn(opts) : e === "gemini" ? await runGeminiTurn(opts) : await runClaudeTurn(opts);
     } catch (err) {
       lastErr = err;
       if (err instanceof AllKeysBusyError || err instanceof NoChatKeyError) { logger.warn({ engine: e, err: (err as Error).message }, "chat engine unavailable, trying next"); continue; }
@@ -284,9 +287,9 @@ export async function runTurn(opts: { userId: string; sessionId: string; onProgr
 }
 
 /** How many usable panel-chat keys each engine has right now. */
-export async function chatEngines(userId: string): Promise<{ gemini: number; claude: number }> {
+export async function chatEngines(userId: string, isOwner = false): Promise<{ gemini: number; claude: number; claudeCode: number }> {
   const [g, c] = await Promise.all([chatKeys(userId, "gemini"), chatKeys(userId, "anthropic")]);
-  return { gemini: g.length, claude: c.length };
+  return { gemini: g.length, claude: c.length, claudeCode: isOwner && claudeCodeEnabled() ? 1 : 0 };
 }
 
 /** Claude engine: history + new user content → tool loop → final reply. */

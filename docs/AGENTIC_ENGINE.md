@@ -215,3 +215,19 @@ at `/chat` (anyone with a panel login, e.g. agency employees without Claude).
 - Owner's Claude key (no credit) set inactive; re-enable in AI keys after buying credit. `PANEL_CHAT=off` removed.
 - Free tier: Google may use prompts to improve products; using several accounts only to multiply free quota may break
   Google's terms (owner informed).
+
+### Panel chat on the owner's Claude Pro (17 Dec 2026, owner: "chat in the panel only; only I use it")
+- Engine `agentic/chat/claudeCode.ts`: runs the official Claude Code CLI headless (`claude -p --output-format
+  stream-json`) in `/opt/ads-assistant` with the server's Claude login (owner's Pro). Order for allowed users:
+  Claude Code (Pro) → Gemini keys → Claude API key.
+- **Owner-only**: `CHAT_CLAUDE_CODE=on` + `CHAT_CLAUDE_CODE_USERS=<panel emails>` (owner accounts only; public sign-ups
+  and team members never get it — a personal subscription must not serve other people).
+- Tools: connects straight to this server's MCP (`/opt/ads-assistant/.mcp-panel.json`, server `drx`,
+  `--strict-mcp-config`, key `DRX_MCP_KEY` in `.env` = api_keys row "Panel chat (Claude Code)"). Allowed/denied tools
+  come from `/opt/ads-assistant/.claude/settings.json` (read + factory tools allowed; enable tools, Bash, Edit, Write,
+  reading /opt/ads and secrets denied) and are passed per call, so no trust prompt is needed.
+- Child process gets a minimal env (PATH, HOME, LANG, DRX_MCP_KEY, MAX_MCP_OUTPUT_TOKENS) — no app secrets.
+- Chat memory: `meta.ccSession` → `--resume`; if a session can't be resumed, a recap of the last messages is sent.
+- Attachments are copied to `/opt/ads-assistant/files` (Excel → CSV). Pro usage limit → clear message, then Gemini.
+- Verified 17 Dec: account list + follow-up question answered from the panel on Pro. Remote Control service removed.
+- If the Claude login expires (`claude auth status`): run `claude` on the server, `/login`, no restart needed.

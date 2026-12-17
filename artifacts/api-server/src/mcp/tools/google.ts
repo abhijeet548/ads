@@ -1,3 +1,4 @@
+import { getFreshGoogleAccessToken } from "../../lib/googleToken.js";
 import { withRetry, formatApiError, isRejectedBeforeWrite, isGoogleAdsRead } from "../../utils/retry.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
@@ -15,7 +16,11 @@ async function getGoogleAccount(userId: string) {
   const [account] = await db.select().from(connectedAccounts)
     .where(and(eq(connectedAccounts.userId, userId), eq(connectedAccounts.platform, "google_ads")))
     .limit(1);
-  return account ? decryptAccountTokens(account) : null;
+  if (!account) return null;
+  // Refresh the ~1h access token when needed (otherwise every call fails with 401 an hour after connecting).
+  const fresh = await getFreshGoogleAccessToken(account);
+  const dec = decryptAccountTokens(account);
+  return { ...dec, accessToken: fresh ?? dec.accessToken };
 }
 
 /**
@@ -2327,6 +2332,67 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         }, loginCustomerId) as any;
         const agRN = agData.results?.[0]?.resourceName;
         return { content: [{ type: "text" as const, text: JSON.stringify({ asset_group_resource_name: agRN, asset_group_name: assetGroupName, assets_created: assetRNs.length, message: `Asset group "${assetGroupName}" created with ${headlines.length} headlines, ${descriptions.length} descriptions. Add images/videos with google_upload_asset to improve Ad Strength.` }) }] };
+      } catch (e: any) {
+        return { content: [{ type: "text" as const, text: formatApiError("Google Ads", e) }], isError: true };
+      }
+    }
+  );
+
+  server.tool(
+    "google_get_tracking_health",
+    "Read-only conversion tracking health for an account: enabled conversion actions and conversions/cost in the last 30 days. Used before choosing conversion-based bidding or Performance Max.",
+    { customerId: z.string().optional() },
+    async ({ customerId }) => {
+      const account = await getGoogleAccount(auth.userId);
+      if (!account) return noAccount();
+      try {
+        const cleanId = (customerId ?? account.googleCustomerId ?? "").replace(/-/g, "");
+        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
+        const [actions, perf] = await Promise.all([
+          callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:search`, "POST", {
+            query: `SELECT conversion_action.id, conversion_action.name, conversion_action.status, conversion_action.category, conversion_action.include_in_conversions_metric FROM conversion_action WHERE conversion_action.status = 'ENABLED' LIMIT 200`,
+          }, loginCustomerId) as Promise<any>,
+          callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:search`, "POST", {
+            query: `SELECT metrics.conversions, metrics.cost_micros FROM customer WHERE segments.date DURING LAST_30_DAYS`,
+          }, loginCustomerId) as Promise<any>,
+        ]);
+        const list = (actions.results ?? []).map((r: any) => ({
+          id: r.conversionAction?.id, name: r.conversionAction?.name, category: r.conversionAction?.category,
+          primary: r.conversionAction?.includeInConversionsMetric === true,
+        }));
+        const rows = perf.results ?? [];
+        const conversions30d = rows.reduce((s: number, r: any) => s + Number(r.metrics?.conversions ?? 0), 0);
+        const costMicros30d = rows.reduce((s: number, r: any) => s + Number(r.metrics?.costMicros ?? 0), 0);
+        return { content: [{ type: "text" as const, text: JSON.stringify({
+          customerId: cleanId, enabledActions: list.length, primaryActions: list.filter((a: any) => a.primary).length,
+          conversions30d: Math.round(conversions30d * 100) / 100, cost30d: Math.round(costMicros30d / 1e4) / 100, actions: list.slice(0, 50),
+        }) }] };
+      } catch (e: any) {
+        return { content: [{ type: "text" as const, text: formatApiError("Google Ads", e) }], isError: true };
+      }
+    }
+  );
+
+  server.tool(
+    "google_list_image_assets",
+    "Read-only list of image assets already in a Google Ads account (name, size, URL) so existing approved images and logos can be reused instead of re-uploading new ones.",
+    { customerId: z.string().optional(), limit: z.number().int().min(1).max(500).optional() },
+    async ({ customerId, limit }) => {
+      const account = await getGoogleAccount(auth.userId);
+      if (!account) return noAccount();
+      try {
+        const cleanId = (customerId ?? account.googleCustomerId ?? "").replace(/-/g, "");
+        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
+        const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:search`, "POST", {
+          query: `SELECT asset.id, asset.name, asset.image_asset.full_size.url, asset.image_asset.full_size.width_pixels, asset.image_asset.full_size.height_pixels FROM asset WHERE asset.type = 'IMAGE' ORDER BY asset.id DESC LIMIT ${limit ?? 200}`,
+        }, loginCustomerId) as any;
+        const images = (data.results ?? []).map((r: any) => ({
+          id: r.asset?.id, name: r.asset?.name ?? "",
+          url: r.asset?.imageAsset?.fullSize?.url, width: Number(r.asset?.imageAsset?.fullSize?.widthPixels ?? 0), height: Number(r.asset?.imageAsset?.fullSize?.heightPixels ?? 0),
+        })).filter((i: any) => i.url);
+        return { content: [{ type: "text" as const, text: JSON.stringify({ total: images.length, images }) }] };
       } catch (e: any) {
         return { content: [{ type: "text" as const, text: formatApiError("Google Ads", e) }], isError: true };
       }

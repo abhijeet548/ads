@@ -44,6 +44,8 @@ ${opts.knowledge ? `\nAPPROVED KNOWLEDGE (trainer-approved datasets — follow i
     keywordIdeas: research.keywordIdeas.slice(0, 40),
     metaInterests: research.metaInterests.slice(0, 40),
     warnings: research.warnings,
+    // Real account conversion data: choose bidding from the approved table (B1/B2), never from instinct.
+    accountTracking: research.tracking ?? null,
   };
 
   const revision = opts.reviewerNotes

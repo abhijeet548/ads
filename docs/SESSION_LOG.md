@@ -162,6 +162,17 @@ limit; (2) Google playbooks now require `adAccountId` (v2), so a brief can't sil
 Backlog of 7 improvements recorded there (monthly spend on review, go-live preflight, tracking check, asset reuse, deeper
 post-build verification, optimizer learning-period guard, currency from the account).
 
+**All 7 Adspirer-inspired improvements built + deployed** (owner: "do all"): monthly spend on review, go-live preflight
+(blocks approval on ❌), tracking check feeding bidding, safe asset reuse, full post-build verification, optimizer 7-day
+budget guard, currency + account checks from the live account. Details: AGENTIC_ENGINE.md "Built on 17 Dec 2026".
+Live read-only test results: MCC 807-859-2946 and the default 713-463-4570 ("Manager") are BOTH manager accounts → blocked
+(campaigns need a client account; the MCC reaches ~1,400 client accounts). Client 224-838-7294 + 119-740-8447 INR/ENABLED
+usable (119-740-8447: 8 primary conversion actions but 0 conversions in 30 days). 129-528-2664 SUSPENDED → blocked.
+108-654-2999 → 403 (not reachable via this login; maybe needs another login-customer-id). Meta act_90256790 "Milestone"
+INR active; its pixel last fired Dec 2020 → a Sales build there would be blocked. Account image names are "WhatsApp Image…",
+so reuse correctly does nothing until assets are named by project.
+**Critical bug fixed: Google tokens never refreshed in the tools** (every Google call failed 1 h after connecting).
+
 ## Owner preferences for working style
 - Writes in Hinglish; wants autonomous "do needful" work with decisions taken and explained briefly.
 - Hard rule: nothing that spends money goes live without his review (everything built PAUSED).
@@ -173,4 +184,4 @@ post-build verification, optimizer learning-period guard, currency from the acco
 2. First paused test builds (one Google Search, one Meta Leads) from a real brief; fix what live APIs reject.
 3. Meta token expires 15 Feb 2027 → reconnect Meta before then (consider an expiry reminder in the app).
 4. Answer: which states are the projects RERA-registered in.
-5. Later: PMax image linking, Demand Gen video ads, replace legacy YouTube tool.
+5. Later: PMax image linking, Demand Gen video ads, replace legacy YouTube tool; token refresh for LinkedIn/TikTok/Amazon/Microsoft.

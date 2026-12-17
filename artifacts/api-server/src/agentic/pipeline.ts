@@ -15,6 +15,7 @@ import { diagnose } from "./agents/healer.js";
 import { diffSnapshots, takeSnapshot, type Snapshot } from "./sync.js";
 import { knowledgeFor } from "./knowledge/store.js";
 import { addLlmCost, logEvent } from "./events.js";
+import { getAccountFacts, isAssetField, reuseExistingAssets, runPreflight, trackingHealth, verifyBuild } from "./accountChecks.js";
 
 /** Thrown for problems retrying can't fix (bad brief, guard violations, approval missing). */
 export class FatalRunError extends Error {}
@@ -84,9 +85,38 @@ export async function processJob(job: Job): Promise<void> {
 
   switch (job.stage) {
     case "strategize": {
-      const missing = missingBriefFields(brief, def.requiredBriefFields);
+      // P1/P8: the named account must be reachable and usable; budgets are in the ACCOUNT's currency.
+      let b = brief;
+      const carry: Record<string, unknown> = {};
+      if (run.adAccountId) {
+        const facts = await getAccountFacts(run.userId, run.platform, run.adAccountId);
+        if (!facts.usable) throw new FatalRunError(facts.notes.join("; ") || `Ad account ${run.adAccountId} cannot be used`);
+        if (facts.currency) {
+          if (b.currency && b.currency.toUpperCase() !== facts.currency.toUpperCase()) {
+            throw new FatalRunError(`Brief currency ${b.currency} but ad account ${run.adAccountId} uses ${facts.currency}. Budgets are in the account currency: fix the brief.`);
+          }
+          b = { ...b, currency: facts.currency.toUpperCase() };
+        }
+        carry.account = facts;
+        await log("info", `Account ${facts.name ?? ""} ${run.adAccountId}: ${facts.currency ?? "?"}${facts.notes.length ? ` · ${facts.notes.join("; ")}` : " · ok"}`);
+        // P10: reuse this project's images already in the account before asking for uploads.
+        const reuse = await reuseExistingAssets(run.userId, run.platform, b, def.requiredBriefFields);
+        if (reuse.reused.length) {
+          b = reuse.brief;
+          carry.reusedAssets = reuse.reused;
+          await log("info", `Reused existing account images (check them at review): ${reuse.reused.join(" | ")}`);
+        }
+        await updateRun(run.id, { brief: b, validation: { ...((run.validation as object) ?? {}), ...carry } });
+      }
+      const missing = missingBriefFields(b, def.requiredBriefFields);
+      if (missing.length && missing.every(isAssetField)) {
+        const msg = `Missing ${missing.join(", ")} for ${playbook.name}, and no images named for "${b.product}" were found in the ad account. Add them to the brief and submit again.`;
+        await updateRun(run.id, { status: "needs_input", error: msg });
+        await log("info", msg);
+        return;
+      }
       if (missing.length) throw new FatalRunError(`Brief is missing required fields for ${playbook.name}: ${missing.join(", ")}`);
-      const { strategy, usage } = await runStrategist(run.userId, brief, def, playbook.name, await knowledge(), run.id);
+      const { strategy, usage } = await runStrategist(run.userId, b, def, playbook.name, await knowledge(), run.id);
       await addLlmCost(run.id, usage);
       await updateRun(run.id, { strategy });
       await log("agent_output", "Strategist produced a plan", strategy);
@@ -95,6 +125,14 @@ export async function processJob(job: Job): Promise<void> {
 
     case "research": {
       const research = await runResearch(run.userId, brief, run.strategy as Strategy, def, (msg, data) => log("tool_call", msg, data));
+      // B1/B2/B5: real conversion data for the bidding choice.
+      research.tracking = await trackingHealth(run.userId, run.platform, brief)
+        .catch((e) => ({ platform: run.platform, checked: false, note: (e as Error).message }));
+      if (research.tracking.checked) {
+        await log("tool_call", run.platform === "google_ads"
+          ? `Tracking: ${research.tracking.primaryActions ?? 0} primary conversion action(s), ${research.tracking.conversions30d ?? 0} conversions in 30 days`
+          : `Tracking: pixel ${research.tracking.pixelId ?? "none"}, last fired ${research.tracking.pixelLastFired ?? "never"}`, research.tracking);
+      }
       await updateRun(run.id, { research });
       if (research.warnings.length) await log("info", `Research warnings: ${research.warnings.join(" | ")}`);
       return next(run, "compose");
@@ -121,9 +159,11 @@ export async function processJob(job: Job): Promise<void> {
       const comp = applyCompliance(run.platform, brief, run.spec);
       const errors = [...validateSpec(comp.spec, def.validation, brief, research), ...comp.errors];
       const retries = Number((run.validation as { retries?: number } | null)?.retries ?? 0);
+      const prevV = (run.validation ?? {}) as Record<string, unknown>;
+      const prevCarry: Record<string, unknown> = { account: prevV.account, reusedAssets: prevV.reusedAssets };
       if (errors.length) {
         if (retries >= 2) throw new FatalRunError(`Spec still invalid after ${retries} recompositions: ${errors.slice(0, 5).join("; ")}`);
-        await updateRun(run.id, { validation: { ok: false, retries: retries + 1, errors }, reviewNotes: `Fix these validation errors:\n- ${errors.join("\n- ")}` });
+        await updateRun(run.id, { validation: { ...prevCarry, ok: false, retries: retries + 1, errors }, reviewNotes: `Fix these validation errors:\n- ${errors.join("\n- ")}` });
         await log("validation", `Validation failed (${errors.length}); sending back to composer`, errors);
         return next(run, "compose");
       }
@@ -131,8 +171,11 @@ export async function processJob(job: Job): Promise<void> {
       await updateRun(run.id, {
         spec: comp.spec,
         validation: {
-          ok: true, retries, checkedAt: new Date().toISOString(), compliance: comp.derived,
-          warnings: [...(research?.warnings ?? []), ...(strategy?.risks ?? []), ...comp.warnings],
+          ...prevCarry, ok: true, retries, checkedAt: new Date().toISOString(), compliance: comp.derived,
+          warnings: [
+            ...(research?.warnings ?? []), ...(strategy?.risks ?? []), ...comp.warnings,
+            ...(prevCarry.reusedAssets ? [`Images reused from the ad account: check they belong to this project (${(prevCarry.reusedAssets as string[]).join(" | ")})`] : []),
+          ],
         },
       });
       await log("validation", comp.warnings.length ? `All checks passed; ${comp.warnings.length} policy note(s) for the reviewer` : "All checks passed", comp.warnings);
@@ -174,22 +217,24 @@ export async function processJob(job: Job): Promise<void> {
         throw e;
       }
 
-      // Definition of Done: read back what was built and confirm it is there and paused.
-      let verification: Record<string, unknown> = { checked: false };
+      // Definition of Done (G14): read back what was built, compare with the spec, then run the go-live preflight
+      // so the reviewer sees the checklist before deciding. Approval re-runs the preflight on fresh data.
       try {
         const fresh = await loadRun(run.id);
         const snap = await takeSnapshot(run.userId, run.platform, run.adAccountId, entities);
-        if (snap) {
-          const camp = snap.state.campaign as Record<string, unknown> | undefined;
-          const status = String(camp?.status ?? "");
-          verification = {
-            checked: true, campaignFound: !!camp && !camp.missing, paused: /PAUSED/i.test(status),
-            status, takenAt: snap.takenAt,
-          };
-          entities = { ...entities, __snapshot: snap };
+        const verification = await verifyBuild(run.userId, run.platform, run.campaignType, run.adAccountId, fresh.spec, entities, snap);
+        if (snap) entities = { ...entities, __snapshot: snap };
+        if (verification.checked) {
           if (!verification.campaignFound || !verification.paused) await log("error", "Post-build check: campaign missing or not paused", verification);
+          if (verification.complete) await log("info", "Post-build check: everything built as planned", verification.found);
+          else await log("error", `Post-build check: PARTIAL build — ${(verification.gaps ?? []).join("; ")}`, verification);
         }
-        await updateRun(run.id, { validation: { ...(fresh.validation as object), verification } });
+        const preflight = await runPreflight({ ...fresh, createdEntities: entities });
+        await updateRun(run.id, { validation: { ...(fresh.validation as object), verification, preflight } });
+        const blocking = preflight.items.filter((i) => i.result === "fail" || i.result === "unknown");
+        await log(preflight.ok ? "info" : "error",
+          preflight.ok ? `Go-live preflight: clear (${preflight.items.filter((i) => i.result === "warn").length} warning(s))`
+            : `Go-live preflight: ${blocking.length} item(s) must be fixed before approval: ${blocking.map((i) => i.label).join(", ")}`, preflight.items);
       } catch (err) {
         await log("info", `Post-build check could not run: ${(err as Error).message}`);
       }
@@ -245,7 +290,7 @@ export async function processJob(job: Job): Promise<void> {
         userId: run.userId, runId: run.id, platform: run.platform, adAccountId: run.adAccountId,
         entities: (parentFresh.createdEntities as Entities) ?? {}, snapshot, def, brief, instruction,
         adSetBudgetMinor: run.platform === "meta_ads" && brief.dailyBudget ? Number(derived.metaAdSetBudgetMinor) : null,
-        knowledge: await knowledge(),
+        knowledge: await knowledge(), parentRunId: parent.id,
       });
       await addLlmCost(run.id, usage);
 

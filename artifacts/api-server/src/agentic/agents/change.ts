@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { db, agentRuns } from "@workspace/db";
+import { and, eq, gte } from "drizzle-orm";
 import { callTool } from "../toolBridge.js";
 import { generateJson, type LlmUsage } from "../llm/gateway.js";
 import type { Brief, BuildStep, Entities, PlaybookDefinition } from "../types.js";
@@ -58,7 +60,31 @@ function knownIds(entities: Entities, snapshot: Snapshot | null): Set<string> {
   return ids;
 }
 
-function checkProposal(mode: Mode, p: Proposal, entities: Entities, snapshot: Snapshot | null, brief: Brief, platform: string, currentAdSetBudget: number | null): string[] {
+const BUDGET_KEYS = ["dailyBudget", "dailyBudgetMicros"];
+const LEARNING_DAYS = 7;
+
+/**
+ * Objects (ad set / campaign IDs) whose budget was changed by an applied proposal in the last 7 days.
+ * Every budget move restarts the platform's learning phase, so the optimizer waits before touching them again.
+ */
+export async function recentBudgetChanges(parentRunId: string): Promise<Map<string, string>> {
+  const since = new Date(Date.now() - LEARNING_DAYS * 86_400_000);
+  const rows = await db.select({ spec: agentRuns.spec, updatedAt: agentRuns.updatedAt }).from(agentRuns)
+    .where(and(eq(agentRuns.sourceCampaignId, parentRunId), eq(agentRuns.status, "applied"), gte(agentRuns.updatedAt, since)));
+  const out = new Map<string, string>();
+  for (const r of rows) {
+    for (const a of ((r.spec as Proposal | null)?.actions ?? [])) {
+      const args = (a.args ?? {}) as Record<string, unknown>;
+      if (!BUDGET_KEYS.some((k) => args[k] !== undefined)) continue;
+      const id = String(args.adSetId ?? args.campaignId ?? "");
+      if (id) out.set(id, r.updatedAt.toISOString().slice(0, 10));
+    }
+  }
+  return out;
+}
+
+function checkProposal(mode: Mode, p: Proposal, entities: Entities, snapshot: Snapshot | null, brief: Brief, platform: string, currentAdSetBudget: number | null,
+  recentBudget: Map<string, string> = new Map()): string[] {
   const allowed = actionsFor(mode);
   const ids = knownIds(entities, snapshot);
   const errs: string[] = [];
@@ -75,6 +101,11 @@ function checkProposal(mode: Mode, p: Proposal, entities: Entities, snapshot: Sn
       && Math.abs(d.dailyBudget - currentAdSetBudget) / currentAdSetBudget > 0.3) {
       errs.push(`actions[${i}] budget change exceeds ±30%`);
     }
+    // Learning-period guard (optimizer only; a human-requested edit may change it).
+    if (mode === "optimize" && BUDGET_KEYS.some((k) => d[k] !== undefined)) {
+      const id = String(d.adSetId ?? d.campaignId ?? "");
+      if (recentBudget.has(id)) errs.push(`actions[${i}] budget of ${id} was already changed on ${recentBudget.get(id)}; wait ${LEARNING_DAYS} days (learning period) before changing it again`);
+    }
     // Text changes go through the same policy checks as new builds.
     if (d.headlines || d.descriptions || d.callouts) {
       const pseudo = { headlines: d.headlines, descriptions: d.descriptions, callouts: d.callouts };
@@ -87,6 +118,8 @@ function checkProposal(mode: Mode, p: Proposal, entities: Entities, snapshot: Sn
 export async function runChangeAgent(opts: {
   mode: Mode; userId: string; runId?: string; platform: string; adAccountId: string | null; entities: Entities; snapshot: Snapshot | null;
   def: PlaybookDefinition; brief: Brief; instruction?: string; adSetBudgetMinor: number | null; knowledge?: string;
+  /** The live campaign's run id, to find recently applied budget changes. */
+  parentRunId?: string;
 }): Promise<{ proposal: Proposal; performance: unknown; usage: LlmUsage[] }> {
   const ctx = { userId: opts.userId, allowGoLive: false };
   const e = opts.entities as Record<string, any>;
@@ -106,6 +139,8 @@ export async function runChangeAgent(opts: {
     }
   }
 
+  const recentBudget = opts.parentRunId ? await recentBudgetChanges(opts.parentRunId) : new Map<string, string>();
+
   const allowed = Object.entries(actionsFor(opts.mode))
     .filter(([name]) => name.startsWith(opts.platform === "google_ads" ? "google_" : "meta_"))
     .map(([name]) => `- ${name}`).join("\n");
@@ -117,7 +152,7 @@ Allowed actions (tool names; args must match the platform tool):
 ${allowed}
 Rules:
 - Use ONLY IDs present in CAMPAIGN STATE. Never invent IDs.
-- ${opts.mode === "optimize" ? "Be conservative. If there is too little data (e.g. under 1,000 impressions), return no actions and say why. Budget moves ≤ ±30%." : "Do exactly what the instruction asks, nothing more. If it cannot be done with the allowed actions, return no actions and explain."}
+- ${opts.mode === "optimize" ? `Be conservative. If there is too little data (e.g. under 1,000 impressions), return no actions and say why. Budget moves ≤ ±30%. Each budget change restarts the learning phase: do not change budgets of ${recentBudget.size ? [...recentBudget.keys()].join(", ") : "anything changed in the last 7 days"} (changed in the last ${LEARNING_DAYS} days). Bidding strategy changes are not available to the optimizer.` : "Do exactly what the instruction asks, nothing more. If it cannot be done with the allowed actions, return no actions and explain."}
 - Never enable or activate anything; status changes to live are not allowed.
 - Meta budgets are in the currency's smallest unit (paise); Google budgets in micros.
 Reply: { "summary", "actions": [{ "tool", "args", "reason" }] }`;
@@ -126,7 +161,7 @@ Reply: { "summary", "actions": [{ "tool", "args", "reason" }] }`;
     userId: opts.userId, tier: opts.mode === "edit" ? "bulk" : "bulk", system,
     prompt: `${opts.instruction ? `INSTRUCTION:\n${opts.instruction}\n\n` : ""}BRIEF:\n${JSON.stringify(opts.brief)}\n\nCAMPAIGN STATE (entities + live structure):\n${JSON.stringify({ entities: Object.fromEntries(Object.entries(e).filter(([k]) => !k.startsWith("__"))), live: opts.snapshot?.state }).slice(0, 30000)}\n\nPERFORMANCE:\n${JSON.stringify(performance).slice(0, 20000)}`,
     schema: ProposalSchema,
-    validate: (p) => checkProposal(opts.mode, p, opts.entities, opts.snapshot, opts.brief, opts.platform, opts.adSetBudgetMinor),
+    validate: (p) => checkProposal(opts.mode, p, opts.entities, opts.snapshot, opts.brief, opts.platform, opts.adSetBudgetMinor, recentBudget),
     brain: opts.runId ? { runId: opts.runId, stage: opts.mode, kind: "change" } : undefined,
   });
   return { proposal: { ...data, mode: opts.mode }, performance, usage };

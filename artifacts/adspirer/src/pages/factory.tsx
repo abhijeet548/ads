@@ -53,7 +53,7 @@ function StatusBadge({ status }: { status: string }) {
 // ───────────── CSV ─────────────
 
 const ARRAY_FIELDS = new Set(["locations", "usps", "imageUrls", "squareImageUrls", "videoUrls", "competitors"]);
-const NUMBER_FIELDS = new Set(["dailyBudget"]);
+const NUMBER_FIELDS = new Set(["dailyBudget", "monthlyBudget"]);
 
 function parseCsv(text: string): Record<string, string>[] {
   const rows: string[][] = [];
@@ -356,6 +356,26 @@ function Json({ value }: { value: unknown }) {
   return <pre className="max-h-96 overflow-auto rounded bg-muted p-2 text-xs">{JSON.stringify(value, null, 2)}</pre>;
 }
 
+const PF_ICON: Record<string, string> = { pass: "✅", warn: "⚠️", fail: "❌", unknown: "❔" };
+
+function Preflight({ run, onRecheck, pending }: { run: any; onRecheck: () => void; pending: boolean }) {
+  const pf = run.validation?.preflight;
+  return (
+    <div className={`rounded border p-2 text-xs ${pf && !pf.ok ? "border-red-300 bg-red-50" : "border-slate-200"}`}>
+      <div className="mb-1 flex items-center justify-between">
+        <b>Go-live checklist {pf ? (pf.ok ? "— clear" : "— fix the ❌ items before approving") : "— not run yet"}</b>
+        <Button size="sm" variant="ghost" onClick={onRecheck} disabled={pending}>Re-check</Button>
+      </div>
+      {pf && (
+        <ul className="space-y-0.5">
+          {pf.items.map((i: any) => <li key={i.id}>{PF_ICON[i.result] ?? "•"} <b>{i.label}:</b> {i.detail}</li>)}
+        </ul>
+      )}
+      {pf && <div className="mt-1 text-muted-foreground">Checked {new Date(pf.checkedAt).toLocaleString()}. Approving re-runs these checks on live data.</div>}
+    </div>
+  );
+}
+
 function RunSheet({ runId, onClose, onOpen }: { runId: string | null; onClose: () => void; onOpen: (id: string) => void }) {
   const { toast } = useToast();
   const qc = useQueryClient();
@@ -391,6 +411,13 @@ function RunSheet({ runId, onClose, onOpen }: { runId: string | null; onClose: (
                 <CardHeader><CardTitle className="text-base">{run.kind === "optimize" ? "Approve these optimizations?" : run.kind === "edit" ? "Approve this edit?" : "Review the PAUSED build"}</CardTitle>
                   <CardDescription>{run.kind === "optimize" ? "Changes are applied only after approval." : "Approve to enable it in the ad account. Request changes to have the agents rebuild with your notes."}</CardDescription></CardHeader>
                 <CardContent className="space-y-2">
+                  {!["optimize", "edit"].includes(run.kind) && run.brief?.dailyBudget && (
+                    <div className="rounded bg-slate-50 p-2 text-sm">
+                      <b>Spend if approved:</b> {run.brief.dailyBudget} {run.brief.currency ?? ""}/day ≈ <b>{Math.round(run.brief.dailyBudget * 30.4).toLocaleString()} {run.brief.currency ?? ""}/month</b>
+                      {run.brief.monthlyBudget ? <> (plan {Number(run.brief.monthlyBudget).toLocaleString()} {run.brief.currency ?? ""}/month)</> : null}
+                    </div>
+                  )}
+                  {!["optimize", "edit"].includes(run.kind) && <Preflight run={run} onRecheck={() => act.mutate({ path: "preflight" })} pending={act.isPending} />}
                   {run.validation?.warnings?.length > 0 && (
                     <div className="rounded bg-amber-50 p-2 text-xs"><b>Flags for reviewer:</b><ul className="list-disc pl-4">{run.validation.warnings.map((w: string, i: number) => <li key={i}>{w}</li>)}</ul></div>
                   )}
@@ -419,7 +446,11 @@ function RunSheet({ runId, onClose, onOpen }: { runId: string | null; onClose: (
               </div>
             )}
             {run.validation?.verification?.checked && (
-              <div className="text-xs text-muted-foreground">Post-build check: campaign {run.validation.verification.campaignFound ? "found" : "NOT found"}, status {run.validation.verification.status || "unknown"}</div>
+              <div className={`text-xs ${run.validation.verification.complete === false ? "text-red-700" : "text-muted-foreground"}`}>
+                Post-build check: campaign {run.validation.verification.campaignFound ? "found" : "NOT found"}, status {run.validation.verification.status || "unknown"}
+                {run.validation.verification.found && <> · built: {Object.entries(run.validation.verification.found).map(([k, n]) => `${k} ${n}`).join(", ")}</>}
+                {run.validation.verification.gaps?.length > 0 && <> · <b>PARTIAL:</b> {run.validation.verification.gaps.join("; ")}</>}
+              </div>
             )}
 
             <Tabs defaultValue="spec">
@@ -704,9 +735,10 @@ const FIELD_LABELS: Record<string, string> = {
   landingPageUrl: "Landing page URL", dailyBudget: "Daily budget (account currency)", locations: "Locations (comma separated)",
   imageUrls: "Landscape / main image URLs (comma separated)", squareImageUrls: "Square image URLs (comma separated)", logoUrl: "Square logo URL",
   metaPageId: "Facebook Page ID", leadFormId: "Lead form ID", pixelId: "Pixel ID", merchantCenterId: "Merchant Center ID",
+  monthlyBudget: "Monthly budget cap (optional; checked before go-live)", currency: "Currency (leave empty: taken from the ad account)",
   appId: "App ID", appStore: "App store (GOOGLE_APP_STORE / APPLE_APP_STORE)", youtubeVideoUrl: "YouTube video URL",
 };
-const OPTIONAL_FIELDS = ["currency", "vertical", "reraNumber", "reraWebsite", "audience", "usps", "offers", "phone", "competitors", "startDate", "endDate", "notes"];
+const OPTIONAL_FIELDS = ["monthlyBudget", "currency", "vertical", "reraNumber", "reraWebsite", "audience", "usps", "offers", "phone", "competitors", "startDate", "endDate", "notes"];
 const LIST_FIELDS = new Set(["locations", "imageUrls", "squareImageUrls", "usps", "competitors", "videoUrls"]);
 
 function BriefForm() {
@@ -714,7 +746,7 @@ function BriefForm() {
   const qc = useQueryClient();
   const { data: pb } = useQuery<{ playbooks: Playbook[] }>({ queryKey: ["playbooks"], queryFn: () => api("/playbooks") });
   const [type, setType] = useState("google_search");
-  const [values, setValues] = useState<Record<string, string>>({ currency: "INR" });
+  const [values, setValues] = useState<Record<string, string>>({});
   const playbook = pb?.playbooks.find((p) => p.key === type);
   const required = playbook?.requiredBriefFields ?? [];
   const fields = [...required, ...OPTIONAL_FIELDS.filter((f) => !required.includes(f))];
@@ -724,7 +756,7 @@ function BriefForm() {
       const brief: Record<string, unknown> = { campaignType: type };
       for (const [k, v] of Object.entries(values)) {
         if (!v.trim()) continue;
-        brief[k] = LIST_FIELDS.has(k) ? v.split(",").map((x) => x.trim()).filter(Boolean) : k === "dailyBudget" ? Number(v) : v.trim();
+        brief[k] = LIST_FIELDS.has(k) ? v.split(",").map((x) => x.trim()).filter(Boolean) : NUMBER_FIELDS.has(k) ? Number(v) : v.trim();
       }
       return api("/operations", { method: "POST", body: JSON.stringify({ name: `Form ${new Date().toLocaleString()}`, operations: [{ type: "create", brief }] }) });
     },

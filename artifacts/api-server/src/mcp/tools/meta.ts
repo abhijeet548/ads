@@ -825,7 +825,7 @@ export function registerMetaAdsTools(server: McpServer, auth: AuthContext) {
       if (!account) return noAccount();
       try {
         const endpoint = adSetId ? `${adSetId}/ads` : campaignId ? `${campaignId}/ads` : `${accountId}/ads`;
-        const params: Record<string, string> = { fields: "id,name,status,creative{id,name,object_type,effective_object_story_id},insights{impressions,clicks,spend,ctr,cpc,actions}", limit: "50" };
+        const params: Record<string, string> = { fields: "id,name,status,effective_status,creative{id,name,object_type,effective_object_story_id},insights{impressions,clicks,spend,ctr,cpc,actions}", limit: "50" };
         if (status) params.effective_status = JSON.stringify([status]);
         const data = await callMetaApi(account.accessToken, endpoint, params);
         const ads = (data.data ?? []).map((ad: any) => {

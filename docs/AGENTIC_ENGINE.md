@@ -117,13 +117,30 @@ Fixed now:
   to the active customer for ad-hoc chat use.
 - Meta budget units checked: one conversion (builder ×100, zero-decimal currencies ×1), tool passes minor units to Graph. OK.
 
-Backlog (good ideas, not built yet):
-1. Review screen: show **monthly spend** (daily × 30.4) next to the daily budget.
-2. **Go-live preflight** before an approval is accepted: account/currency, budget × 30.4 vs plan, bidding vs conversion
-   history (no tCPA without ~30 conv/month), final URLs, ads not disapproved, extensions present (Search).
-3. **Conversion tracking check** before PMax / Meta Sales / Max Conversions builds (warn at review if tracking is not firing).
-4. **Reuse existing approved assets** (images/logos already in the account) before stopping with `needs_input` (rule P10).
-5. Post-build verification beyond "campaign exists + paused": counts of ad groups, keywords, ads, extensions (rule G14).
-6. Optimizer guardrails: bidding change restarts learning (~7 days), so at most one strategy change per campaign per 2 weeks;
-   tCPA moves in 10-20% steps.
-7. Brief currency should come from the ad account, not the brief (an INR budget on an AED account would be wrong).
+Built on 17 Dec 2026 (all 7 backlog items) — module `agentic/accountChecks.ts`, tested read-only on live accounts:
+1. **Monthly spend** (daily × 30.4) on the review card; optional `monthlyBudget` in the brief/form/CSV.
+2. **Go-live preflight** (`runPreflight`): account usable + currency, campaign exists and paused, build complete, budget vs
+   monthly plan, tracking vs bidding, landing page reachable, Google final URLs on the brief's domain, ads not disapproved,
+   Search sitelinks/callouts ≥ 4. Runs after every build (shown as a checklist with Re-check, `POST /runs/:id/preflight`) and
+   again on fresh data at approval: any ❌ (or unknown account/campaign) **blocks the approval**. Adds checks only; the
+   bridge's go-live guard is unchanged.
+3. **Tracking check**: new read tool `google_get_tracking_health` (primary/enabled conversion actions, conversions in 30 days);
+   Meta pixel last-fired. Added to research (`research.tracking`) so the composer applies B1/B2 with real numbers; preflight
+   blocks tCPA/tROAS under 30 conv/month, conversion bidding with 0 conversions, PMax/Max Conv with no conversion action,
+   Meta Sales whose pixel has not fired in 7 days.
+4. **Asset reuse** (P10): new read tool `google_list_image_assets`; Meta `meta_list_images`. Missing images/logo are filled
+   only from account images whose NAME matches the project (logos: "logo" + business name), because one account holds
+   several projects. Nothing matched → run goes to `needs_input`. Submit no longer rejects briefs missing only images when an
+   ad account is named.
+5. **Post-build verification** (G14, `verifyBuild`): expected vs found ad groups, keywords, ads, sitelinks, callouts (Google
+   Search) and ad sets/ads (Meta); PARTIAL builds are flagged in red at review.
+6. **Learning-period guard**: the optimizer may not change the budget of an ad set/campaign changed by an applied proposal in
+   the last 7 days; bidding-strategy changes stay outside the optimizer whitelist (human edits only).
+7. **Currency from the account**: the strategize stage reads the account (Google `google_get_account_info`, Meta
+   `meta_get_account_info`), sets `brief.currency`, and stops if the brief says another currency. It also stops on manager
+   (MCC), suspended, cancelled, closed or unreachable accounts (P1/P8). The brief form no longer pre-fills INR.
+
+Found while testing: **Google access tokens were never refreshed** in the Google tools (only GA4 did), so every Google tool
+and the engine failed with 401 one hour after connecting. Fixed with `lib/googleToken.ts` (refresh 1 min before expiry,
+uses `expires_in`, one shared refresh per user). LinkedIn/TikTok/Amazon/Microsoft tools have the same pattern; fix when
+those platforms are connected.

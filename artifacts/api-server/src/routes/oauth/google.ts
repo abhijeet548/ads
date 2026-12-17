@@ -1,3 +1,4 @@
+import { getFreshGoogleAccessToken } from "../../lib/googleToken.js";
 import { GOOGLE_ADS_API_VERSION } from "../../mcp/tools/google.js";
 import { Router } from "express";
 import { db } from "@workspace/db";
@@ -67,41 +68,8 @@ function getCreds() {
   };
 }
 
-async function refreshAccessToken(refreshToken: string): Promise<string | null> {
-  const { clientId, clientSecret } = getCreds();
-  try {
-    const res = await fetch("https://oauth2.googleapis.com/token", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        grant_type: "refresh_token",
-        refresh_token: refreshToken,
-        client_id: clientId,
-        client_secret: clientSecret,
-      }),
-    });
-    const data = await res.json() as any;
-    return data.access_token ?? null;
-  } catch {
-    return null;
-  }
-}
-
 async function getValidToken(account: any): Promise<string | null> {
-  const currentAccess = decryptToken(account.accessToken);
-  const currentRefresh = decryptToken(account.refreshToken);
-  const isExpired = account.tokenExpiresAt && new Date(account.tokenExpiresAt) <= new Date(Date.now() + 60_000);
-  if (!isExpired) return currentAccess;
-  if (!currentRefresh) return currentAccess;
-  const newToken = await refreshAccessToken(currentRefresh);
-  if (newToken) {
-    const expiresAt = new Date(Date.now() + 3600 * 1000);
-    await db.update(connectedAccounts)
-      .set({ accessToken: encryptToken(newToken)!, tokenExpiresAt: expiresAt, updatedAt: new Date() })
-      .where(and(eq(connectedAccounts.userId, account.userId), eq(connectedAccounts.platform, "google_ads")));
-    return newToken;
-  }
-  return currentAccess;
+  return getFreshGoogleAccessToken(account);
 }
 
 async function gaqlSearch(customerId: string, accessToken: string, developerToken: string, query: string, loginId?: string): Promise<any[]> {

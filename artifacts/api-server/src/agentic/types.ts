@@ -37,6 +37,7 @@ export const BriefSchema = z.object({
   landingPageUrl: z.string().url(),
   objective: z.string().optional(),
   dailyBudget: z.number().positive(),          // in account currency units, e.g. 1500 (INR)
+  monthlyBudget: z.number().positive().optional(), // planned monthly cap; go-live preflight checks daily x 30.4 against it
   currency: z.string().optional(),
   locations: z.array(z.string()).min(1),       // human names, resolved by research
   language: z.string().optional(),

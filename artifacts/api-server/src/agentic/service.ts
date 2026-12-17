@@ -1,3 +1,4 @@
+import { getAccountFacts, isAssetField, runPreflight } from "./accountChecks.js";
 import { randomUUID } from "crypto";
 import { db, agentBatches, agentRuns, agentApprovals, type AgentRun } from "@workspace/db";
 import { and, eq } from "drizzle-orm";
@@ -39,7 +40,9 @@ export async function createBatch(userId: string, name: string, briefs: unknown[
     const pb = cache.get(key);
     if (!pb) { rejected.push({ index: i, errors: [`Playbook "${key}" not available`] }); continue; }
     const missing = missingBriefFields(parsed.data, (pb.definition as PlaybookDefinition).requiredBriefFields);
-    if (missing.length) { rejected.push({ index: i, errors: [`Missing for ${pb.name}: ${missing.join(", ")}`] }); continue; }
+    // Image fields may be filled from the account's existing project images (P10); the pipeline asks if none match.
+    const blockingMissing = parsed.data.adAccountId ? missing.filter((f) => !isAssetField(f)) : missing;
+    if (blockingMissing.length) { rejected.push({ index: i, errors: [`Missing for ${pb.name}: ${blockingMissing.join(", ")}`] }); continue; }
     accepted.push({ index: i, brief: parsed.data, playbookId: pb.id, platform: pb.platform, key: pb.key });
   }
   if (accepted.length === 0) return { batchId: null, accepted: 0, rejected, runIds: [] as { index: number; runId: string }[] };
@@ -147,6 +150,24 @@ export type Decision = "approve" | "reject" | "revise";
 export async function review(userId: string, run: AgentRun, decision: Decision, notes: string | undefined) {
   if (run.status !== "awaiting_review") throw new Error(`Run is ${run.status}, not awaiting review`);
   if (decision === "revise" && !notes?.trim()) throw new Error("Notes are required to request changes");
+
+  // Go-live preflight on FRESH data. It only adds checks on top of the bridge's go-live guard, never replaces it.
+  if (decision === "approve") {
+    if (run.kind === "optimize" || run.kind === "edit") {
+      if (run.adAccountId) {
+        const facts = await getAccountFacts(run.userId, run.platform, run.adAccountId);
+        if (!facts.usable) throw new Error(`Cannot apply: ${facts.notes.join("; ")}`);
+      }
+    } else {
+      const preflight = await runPreflight(run);
+      await db.update(agentRuns).set({ validation: { ...((run.validation as object) ?? {}), preflight }, updatedAt: new Date() }).where(eq(agentRuns.id, run.id));
+      if (!preflight.ok) {
+        const blocking = preflight.items.filter((i) => i.result === "fail" || (i.result === "unknown" && (i.id === "account" || i.id === "campaign")));
+        await logEvent(run.id, "review", "error", `Approval blocked by preflight: ${blocking.map((i) => `${i.label}: ${i.detail}`).join(" | ")}`, preflight.items);
+        throw new Error(`Preflight failed, not approved. Fix: ${blocking.map((i) => `${i.label} (${i.detail})`).join("; ")}`);
+      }
+    }
+  }
 
   const [approval] = await db.insert(agentApprovals).values({
     runId: run.id, action: run.kind === "optimize" ? "apply_optimization" : "go_live",

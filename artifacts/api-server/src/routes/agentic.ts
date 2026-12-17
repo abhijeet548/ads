@@ -1,3 +1,4 @@
+import { runPreflight } from "../agentic/accountChecks.js";
 import { Router, type Request, type Response } from "express";
 import { randomUUID } from "crypto";
 import { db, pool, agentBatches, agentRuns, agentRunEvents, agentApprovals, agentPlaybooks, llmKeys, type AgentRun } from "@workspace/db";
@@ -177,6 +178,23 @@ router.post("/runs/:id/review", async (req, res) => {
     res.json(await review(user.id, run, decision, req.body?.notes));
   } catch (e) {
     res.status(409).json({ error: (e as Error).message });
+  }
+});
+
+// Re-run the go-live preflight on fresh account data (e.g. after fixing something in the ad panel). Read-only.
+router.post("/runs/:id/preflight", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const run = await ownRun(user.id, req.params.id);
+  if (!run) { res.status(404).json({ error: "Run not found" }); return; }
+  if (run.status !== "awaiting_review" || run.kind === "optimize" || run.kind === "edit") {
+    res.status(409).json({ error: "Preflight applies to new builds awaiting review" }); return;
+  }
+  try {
+    const preflight = await runPreflight(run);
+    await db.update(agentRuns).set({ validation: { ...((run.validation as object) ?? {}), preflight }, updatedAt: new Date() }).where(eq(agentRuns.id, run.id));
+    res.json({ preflight });
+  } catch (e) {
+    res.status(502).json({ error: (e as Error).message });
   }
 });
 

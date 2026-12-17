@@ -12,6 +12,8 @@ export interface Research {
   keywordIdeas: { keyword: string; avgMonthlySearches: number; competition: string; suggestedBidMicros: number }[];
   metaInterests: { id: string; name: string; audienceSize?: number; path?: string }[];
   warnings: string[];
+  /** Account conversion data (B1/B2/B5), filled by the pipeline after research. */
+  tracking?: import("../accountChecks.js").TrackingHealth;
 }
 
 export async function runResearch(userId: string, brief: Brief, strategy: Strategy, def: PlaybookDefinition,

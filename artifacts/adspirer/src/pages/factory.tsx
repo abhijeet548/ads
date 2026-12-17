@@ -40,7 +40,7 @@ interface Playbook {
 }
 
 const STATUS_COLOR: Record<string, string> = {
-  queued: "bg-slate-100 text-slate-700", running: "bg-blue-100 text-blue-700", needs_input: "bg-orange-100 text-orange-800",
+  queued: "bg-slate-100 text-slate-700", running: "bg-blue-100 text-blue-700", needs_input: "bg-orange-100 text-orange-800", awaiting_brain: "bg-violet-100 text-violet-800",
   awaiting_review: "bg-amber-100 text-amber-800", approved: "bg-indigo-100 text-indigo-700",
   live: "bg-emerald-100 text-emerald-700", applied: "bg-emerald-100 text-emerald-700",
   rejected: "bg-zinc-200 text-zinc-700", failed: "bg-red-100 text-red-700", cancelled: "bg-zinc-100 text-zinc-500",
@@ -145,7 +145,7 @@ export default function FactoryPage() {
         </div>
         <div className="flex gap-2 text-sm">
           <div className="rounded border px-3 py-1">{live ? "● live" : "○ offline"}</div>
-          {["running", "queued", "needs_input", "awaiting_review", "live", "failed"].map((s) => (
+          {["running", "queued", "awaiting_brain", "needs_input", "awaiting_review", "live", "failed"].map((s) => (
             <div key={s} className="rounded border px-3 py-1"><StatusBadge status={s} /> <b>{stats?.runs?.[s] ?? 0}</b></div>
           ))}
           <div className="rounded border px-3 py-1">AI cost <b>${(stats?.llmCostUsd ?? 0).toFixed(2)}</b></div>
@@ -308,7 +308,7 @@ function RunsTable({ status, selectable, onOpen }: { status?: string; selectable
             <Select value={filter} onValueChange={setFilter}>
               <SelectTrigger className="w-44"><SelectValue /></SelectTrigger>
               <SelectContent>
-                {["all", "queued", "running", "awaiting_review", "approved", "live", "applied", "failed", "rejected", "cancelled"].map((s) =>
+                {["all", "queued", "running", "awaiting_brain", "needs_input", "awaiting_review", "approved", "live", "applied", "failed", "rejected", "cancelled"].map((s) =>
                   <SelectItem key={s} value={s}>{s.replace("_", " ")}</SelectItem>)}
               </SelectContent>
             </Select>
@@ -551,7 +551,7 @@ function AiKeys() {
   return (
     <div className="grid gap-4 lg:grid-cols-3">
       <Card>
-        <CardHeader><CardTitle className="text-base">Add AI key</CardTitle><CardDescription>Keys are encrypted. When one hits a limit, agents switch to the next automatically.</CardDescription></CardHeader>
+        <CardHeader><CardTitle className="text-base">Add AI key</CardTitle><CardDescription>Optional. With no key, the agents run on your Claude subscription through the Digital Rubix connector (runs show "awaiting brain" until Claude picks them up). Keys are encrypted; when one hits a limit the next is used.</CardDescription></CardHeader>
         <CardContent className="space-y-2">
           <Select value={form.provider} onValueChange={(v) => setForm({ ...form, provider: v })}>
             <SelectTrigger><SelectValue /></SelectTrigger>

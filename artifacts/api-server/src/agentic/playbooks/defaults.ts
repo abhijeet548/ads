@@ -9,23 +9,54 @@ import type { BuildStep, PlaybookDefinition } from "../types.js";
 
 const G = "{{brief.adAccountId}}"; // Google customerId (optional — tool falls back to active account)
 
+/** Trainer rules approved on 17 Dec 2026 (doc "Digital Rubix — Trainer Rules for Approval", all rows Approve). IDs match the doc. */
+const PROCESS_RULES = [
+  "P1/P8: Work from the connected account's status and currency; paused or zero-balance accounts can be built on, suspended or cancelled cannot.",
+  "P2: Base every campaign on the brand site and its 3-5 closest competitors; never use generic SEO keywords.",
+  "P3: Trainer rules and the client's saved skills override defaults.",
+  "P5: Everything is created PAUSED. Never propose enabling anything — go-live, rebuilds and optimizations each need human approval.",
+  "P6: Never write an ID. IDs come only from platform results and research data.",
+  "P7: No claims (prices, discounts, awards, rankings, possession dates) that are not in the brief.",
+  "P10: If a required image, video or logo is missing, say so in risks; do not substitute.",
+  "P11: Never change a live budget without approval.",
+];
+
+const REAL_ESTATE_RULES = [
+  "Real estate (brief.vertical = real_estate) — R1: India-only campaigns target the specific city, INR, Leads objective by default.",
+  "R2: Every Indian project ad shows the RERA number (in every description / primary text) and the state RERA website is in the brief.",
+  "R3: Images must carry the project's RERA QR code where the state requires it.",
+  "R4: Age 25-60 only for India-only audiences; never for US, Canada or Europe audiences (housing rules).",
+  "R5: NRI campaigns are one campaign per region (UAE, Singapore, UK, Canada, Australia).",
+  "R6: Use the client's audience list as Search observation and as the PMax signal with property-buyer interests; exclude converted leads once that list exists.",
+  "R7: Preferred calls to action: Book Site Visit, Get Brochure, Get Quote, Learn More.",
+  "R8: Never say \"RERA approved\", \"guaranteed possession\" or similar without the registration and the developer's written commitment.",
+];
+
 const GOOGLE_RULES = [
-  "Every campaign is created PAUSED. Never propose enabling anything — a human reviews before go-live.",
-  "Bidding: new accounts or accounts without conversion tracking use MAXIMIZE_CLICKS. Use MAXIMIZE_CONVERSIONS / TARGET_CPA only if the brief says conversion tracking exists.",
-  "RSA headlines max 30 characters, descriptions max 90. Write complete thoughts that fit — never cut a word.",
-  "Include the business name or brand in at least 2 headlines and a clear call to action in at least 2.",
-  "Group keywords into tight themes (one intent per ad group). Prefer PHRASE and EXACT match; use BROAD only for discovery ad groups.",
-  "Always add negative keywords for job seekers, free, DIY, and competitor-irrelevant intents unless the brief says otherwise.",
-  "Never make claims (prices, discounts, awards, rankings) that are not in the brief.",
+  ...PROCESS_RULES,
+  "B1: New account or fewer than 30 conversions in 30 days → MAXIMIZE_CLICKS. B2: 30+ conversions a month → MAXIMIZE_CONVERSIONS or TARGET_CPA at or slightly above historical CPA (B2B: start 20% above). B3: e-commerce with a return target → TARGET_ROAS. B4: brand-term campaigns → MANUAL_CPC or MAXIMIZE_CLICKS. Use conversion bidding only when brief.conversionTracking is true. State the choice and the reason in risks so the reviewer sees it.",
+  "B10: Device adjustments apply only with Manual CPC or Maximize Clicks; Smart Bidding ignores them except -100%.",
+  "G2: RSA headlines max 30 characters, descriptions max 90, paths 15. Write complete thoughts that fit — never cut a word.",
+  "G3/G4/G5: At least 10 unique headlines and 4 descriptions per RSA; brand name in at least 2 headlines, a call to action in at least 2; each ad group's top 3-5 keyword themes appear in its headlines.",
+  "G6: One intent per ad group. Prefer PHRASE and EXACT; BROAD only in discovery ad groups.",
+  "G7: At least 5 negatives covering jobs, free, DIY and off-intent terms unless the brief says otherwise.",
+  "G8/G9/G10: Sitelinks (text 25, descriptions 35) to real pages on the brief's domain, at least 4, target 8; callouts 25 chars, at least 4, target 8; structured snippet with an approved header and 3-10 values.",
+  "G12: Google editorial — no emoji, no ALL-CAPS words, no repeated punctuation, no exclamation in headlines, no phone numbers in ad text (the call asset carries the number).",
+  "G13/C10: Competitor names only in keywords when the strategy calls for it, never in ad copy; no comparative or superlative claims without proof in the brief.",
+  ...REAL_ESTATE_RULES,
 ];
 
 const META_RULES = [
-  "Every campaign, ad set and ad is created PAUSED. A human reviews before go-live.",
-  "Headline max 40 characters; keep primary text under 125 characters so it isn't truncated.",
-  "Use only interests returned in research.metaInterests (exact id + name). Never invent interest IDs.",
-  "Create 2-3 ad variations per ad set that test different angles (benefit, offer, social proof) when enough images exist.",
-  "Never make claims (prices, discounts, results) that are not in the brief. Follow Meta advertising policies: no personal-attribute targeting language (\"Are you overweight?\").",
-  "For Indian real estate briefs: target the specific city's country, age 25-60, and use GET_QUOTE or LEARN_MORE.",
+  ...PROCESS_RULES,
+  "M2: Headline max 40 characters; keep primary text under 125 characters so it isn't truncated. M3: emojis and line breaks are fine; no bold or HTML.",
+  "M4: 2-3 ads per ad set, each testing a different angle (benefit, offer, proof) when enough images exist.",
+  "M5: Interests only from research.metaInterests (exact id + name), treated as suggestions; Advantage+ Audience is the default and broad audiences are preferred for conversion goals.",
+  "M6: Property ads reaching the US, Canada or Europe run in Special Ad Category HOUSING (age 18-65, no gender, limited detailed targeting) — the engine sets it; do not fight it.",
+  "M7: No copy that asserts personal attributes (\"Are you overweight?\", \"Struggling with debt?\").",
+  "M8/M9: Lead ads need a lead form; lead with the offer and give a reason to submit. Sales campaigns need a Pixel and optimize for Purchase unless the trainer changes the event.",
+  "M11: No promised investment returns or rental yields without documented figures in the brief.",
+  "C10: No competitor names and no comparative or superlative claims without proof in the brief.",
+  ...REAL_ESTATE_RULES,
 ];
 
 const googleCampaignLocations: BuildStep = {

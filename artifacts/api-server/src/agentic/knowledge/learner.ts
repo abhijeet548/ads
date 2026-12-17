@@ -13,7 +13,7 @@ import { logger } from "../../lib/logger.js";
  * Also watches platform API versions so integrations don't silently break.
  */
 
-const ProposalSchema = z.object({
+export const ProposalSchema = z.object({
   proposals: z.array(z.object({
     dataset: z.enum(DATASETS.map((d) => d.key) as [string, ...string[]]),
     scope: z.string().max(80),
@@ -50,6 +50,7 @@ Only propose what the evidence supports; cite the evidence. Prefer fixing repeat
 Reply: { "proposals": [{ "dataset", "scope" ("all" | "google_ads" | "meta_ads" | "vertical:<name>"), "title", "content", "evidence" }] }`,
     prompt: JSON.stringify(signals).slice(0, 40000),
     schema: ProposalSchema,
+    brain: { runId: null, stage: `learner:${week}`, kind: "learner" },
   });
   return proposeKnowledge(data.proposals.map((p) => ({
     ownerUserId: userId, dataset: p.dataset, scope: p.scope, title: p.title, content: p.content,

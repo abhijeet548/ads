@@ -1,0 +1,89 @@
+import type { ZodType } from "zod";
+import { pool } from "@workspace/db";
+
+/**
+ * "Claude brain" mode — runs the agents on the user's Claude subscription instead of an API key.
+ *
+ * When no API key is available (or AGENTIC_BRAIN=claude), an AI step does not call a model.
+ * It parks a BRAIN TASK (system prompt + input + expected JSON shape). Claude, connected to
+ * this server as a custom connector, fetches tasks with `factory_next_brain_tasks`, does the
+ * thinking, and submits JSON with `factory_submit_brain_result`. The server then validates the
+ * result with exactly the same schema + policy checks as API mode; failures go back to Claude
+ * with the errors. Nothing Claude submits is trusted without validation.
+ */
+
+export class BrainParkedError extends Error {
+  constructor(readonly taskId: number, message = "Waiting for Claude to complete a brain task") { super(message); }
+}
+
+export type BrainMode = "claude" | "api" | "auto";
+export const BRAIN_MODE = (process.env.AGENTIC_BRAIN ?? "auto") as BrainMode;
+
+export interface BrainKey { userId: string; runId: string | null; stage: string; kind: string }
+
+interface TaskRow { id: number; status: string; result: unknown; errors: unknown }
+
+/**
+ * Resolve an AI step through a brain task. Returns validated data when Claude's submitted
+ * result passes; otherwise (re)parks the task and throws BrainParkedError.
+ */
+export async function resolveViaBrain<T>(opts: BrainKey & {
+  system: string; prompt: string; outputGuide: string; schema: ZodType<T>; validate?: (v: T) => string[];
+}): Promise<T> {
+  const { rows } = await pool.query<TaskRow>(
+    `SELECT id, status, result, errors FROM brain_tasks
+     WHERE user_id = $1 AND run_id IS NOT DISTINCT FROM $2 AND stage = $3 AND status IN ('pending','submitted','rejected')
+     ORDER BY id DESC LIMIT 1`, [opts.userId, opts.runId, opts.stage]);
+  const open = rows[0];
+
+  if (open?.status === "submitted") {
+    let errors: string[] = [];
+    let data: T | undefined;
+    const parsed = opts.schema.safeParse(open.result);
+    if (!parsed.success) errors = parsed.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`);
+    else { data = parsed.data as T; errors = opts.validate ? opts.validate(data) : []; }
+    if (errors.length === 0 && data !== undefined) {
+      await pool.query(`UPDATE brain_tasks SET status = 'consumed', updated_at = NOW() WHERE id = $1`, [open.id]);
+      return data;
+    }
+    await pool.query(`UPDATE brain_tasks SET status = 'rejected', errors = $2, attempts = attempts + 1, updated_at = NOW() WHERE id = $1`,
+      [open.id, JSON.stringify(errors.slice(0, 60))]);
+    throw new BrainParkedError(open.id, `Claude's result failed validation (${errors.length} issue(s)); sent back for repair`);
+  }
+
+  if (open) {
+    await pool.query(`UPDATE brain_tasks SET system = $2, prompt = $3, output_guide = $4, updated_at = NOW() WHERE id = $1`,
+      [open.id, opts.system, opts.prompt, opts.outputGuide]);
+    throw new BrainParkedError(open.id);
+  }
+  const ins = await pool.query<{ id: number }>(
+    `INSERT INTO brain_tasks (user_id, run_id, stage, kind, system, prompt, output_guide)
+     VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+    [opts.userId, opts.runId, opts.stage, opts.kind, opts.system, opts.prompt, opts.outputGuide]);
+  throw new BrainParkedError(ins.rows[0].id);
+}
+
+export async function submitBrainResult(userId: string, taskId: number, result: unknown) {
+  const { rowCount } = await pool.query(
+    `UPDATE brain_tasks SET status = 'submitted', result = $3, updated_at = NOW()
+     WHERE id = $1 AND user_id = $2 AND status IN ('pending','rejected')`, [taskId, userId, JSON.stringify(result)]);
+  return (rowCount ?? 0) > 0;
+}
+
+export async function getBrainTask(userId: string, taskId: number) {
+  const { rows } = await pool.query(`SELECT * FROM brain_tasks WHERE id = $1 AND user_id = $2`, [taskId, userId]);
+  return rows[0] ?? null;
+}
+
+export async function nextBrainTasks(userId: string, limit: number) {
+  const { rows } = await pool.query(
+    `SELECT id, run_id, stage, kind, status, system, prompt, output_guide, errors, attempts, created_at
+     FROM brain_tasks WHERE user_id = $1 AND status IN ('pending','rejected')
+     ORDER BY (status = 'rejected') DESC, id ASC LIMIT $2`, [userId, limit]);
+  return rows;
+}
+
+export async function countBrainTasks(userId: string): Promise<number> {
+  const { rows } = await pool.query(`SELECT COUNT(*)::int AS n FROM brain_tasks WHERE user_id = $1 AND status IN ('pending','rejected')`, [userId]);
+  return rows[0].n;
+}

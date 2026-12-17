@@ -60,7 +60,8 @@ async function callGoogleApi(
     const headers: Record<string, string> = {
       Authorization: `Bearer ${accessToken}`,
       "Content-Type": "application/json",
-      "developer-token": process.env.GOOGLE_ADS_DEVELOPER_TOKEN ?? "",
+      // Optional since Google moved API access to Cloud projects (2026); send only when configured.
+      ...(process.env.GOOGLE_ADS_DEVELOPER_TOKEN ? { "developer-token": process.env.GOOGLE_ADS_DEVELOPER_TOKEN } : {}),
     };
     if (loginCustomerId) {
       headers["login-customer-id"] = loginCustomerId;

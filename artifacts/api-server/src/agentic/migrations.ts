@@ -123,6 +123,24 @@ export async function runAgenticMigrations(): Promise<void> {
     );
     CREATE INDEX IF NOT EXISTS knowledge_items_status_idx ON knowledge_items (status, dataset);
 
+    CREATE TABLE IF NOT EXISTS brain_tasks (
+      id SERIAL PRIMARY KEY,
+      user_id VARCHAR(36) NOT NULL,
+      run_id VARCHAR(36),
+      stage VARCHAR(60) NOT NULL,
+      kind VARCHAR(30) NOT NULL,
+      status VARCHAR(20) NOT NULL DEFAULT 'pending',
+      system TEXT NOT NULL,
+      prompt TEXT NOT NULL,
+      output_guide TEXT NOT NULL,
+      result JSON,
+      errors JSON,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS brain_tasks_open_idx ON brain_tasks (user_id, status, id);
+
     CREATE TABLE IF NOT EXISTS llm_keys (
       id SERIAL PRIMARY KEY,
       owner_user_id VARCHAR(36),

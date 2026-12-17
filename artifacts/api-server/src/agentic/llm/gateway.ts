@@ -3,6 +3,7 @@ import { db, llmKeys } from "@workspace/db";
 import { and, asc, eq, isNull, or, lt, sql } from "drizzle-orm";
 import { decryptToken } from "../../lib/tokenCrypto.js";
 import { logger } from "../../lib/logger.js";
+import { BRAIN_MODE, resolveViaBrain } from "./brain.js";
 
 /**
  * One LLM gateway for every agent ("one brain service"):
@@ -182,12 +183,24 @@ export async function generateJson<T>(opts: {
   validate?: (value: T) => string[];
   maxRepairs?: number;
   onAttempt?: (info: { attempt: number; errors: string[]; usage: LlmUsage }) => void | Promise<void>;
+  /** Identifies this AI step so it can run on the user's Claude subscription (brain task) when there is no API key. */
+  brain?: { runId: string | null; stage: string; kind: string };
 }): Promise<{ data: T; usage: LlmUsage[] }> {
   const system = `${opts.system}
 
 OUTPUT RULES:
 - Reply with ONE JSON object only. No prose, no markdown.
 - Use only facts from the brief and the research data provided. If something is unknown, leave the optional field out — never invent IDs, numbers, prices, claims, phone numbers or URLs.`;
+  if (opts.brain && opts.userId) {
+    const useClaude = BRAIN_MODE === "claude" || (BRAIN_MODE === "auto" && (await poolFor(opts.userId)).length === 0);
+    if (useClaude) {
+      const data = await resolveViaBrain({
+        userId: opts.userId, ...opts.brain, system, prompt: opts.prompt, schema: opts.schema, validate: opts.validate,
+        outputGuide: "Reply with ONE JSON object exactly matching the shape described in the system prompt. It is validated by code; on failure you get the errors back to fix.",
+      });
+      return { data, usage: [] };
+    }
+  }
   const messages: LlmMessage[] = [{ role: "user", content: opts.prompt }];
   const usages: LlmUsage[] = [];
   const maxRepairs = opts.maxRepairs ?? 3;

@@ -86,7 +86,7 @@ export async function processJob(job: Job): Promise<void> {
     case "strategize": {
       const missing = missingBriefFields(brief, def.requiredBriefFields);
       if (missing.length) throw new FatalRunError(`Brief is missing required fields for ${playbook.name}: ${missing.join(", ")}`);
-      const { strategy, usage } = await runStrategist(run.userId, brief, def, playbook.name, await knowledge());
+      const { strategy, usage } = await runStrategist(run.userId, brief, def, playbook.name, await knowledge(), run.id);
       await addLlmCost(run.id, usage);
       await updateRun(run.id, { strategy });
       await log("agent_output", "Strategist produced a plan", strategy);
@@ -102,7 +102,7 @@ export async function processJob(job: Job): Promise<void> {
 
     case "compose": {
       const { spec, usage } = await runComposer({
-        userId: run.userId, platform: run.platform, knowledge: await knowledge(), brief, def,
+        userId: run.userId, runId: run.id, platform: run.platform, knowledge: await knowledge(), brief, def,
         strategy: run.strategy as Strategy, research: run.research as Research,
         reviewerNotes: run.reviewNotes, previousSpec: run.spec,
         onAttempt: async (attempt, errors) => {
@@ -242,7 +242,7 @@ export async function processJob(job: Job): Promise<void> {
       const instruction = (run.strategy as { instruction?: string } | null)?.instruction;
       const { proposal, performance, usage } = await runChangeAgent({
         mode: job.stage === "optimize" ? "optimize" : "edit",
-        userId: run.userId, platform: run.platform, adAccountId: run.adAccountId,
+        userId: run.userId, runId: run.id, platform: run.platform, adAccountId: run.adAccountId,
         entities: (parentFresh.createdEntities as Entities) ?? {}, snapshot, def, brief, instruction,
         adSetBudgetMinor: run.platform === "meta_ads" && brief.dailyBudget ? Number(derived.metaAdSetBudgetMinor) : null,
         knowledge: await knowledge(),

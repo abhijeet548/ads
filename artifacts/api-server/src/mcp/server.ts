@@ -14,6 +14,7 @@ import { registerAmazonAdsTools } from "./tools/amazon.js";
 import { registerMicrosoftAdsTools } from "./tools/microsoft.js";
 import { registerChatGPTAdsTools } from "./tools/chatgpt.js";
 import { registerUtilityTools } from "./tools/utilities.js";
+import { registerFactoryTools } from "./tools/factory.js";
 import { logger } from "../lib/logger.js";
 import { getPlanLimits } from "../lib/plans.js";
 
@@ -75,7 +76,8 @@ RULES:
 (13) GOOGLE ADS BIDDING: For new accounts or accounts without conversion history, always default to MAXIMIZE_CLICKS. Only use MAXIMIZE_CONVERSIONS or TARGET_CPA when the user explicitly requests it or the account already has conversion tracking set up — these strategies require conversion history and will fail on fresh accounts.
 (14) CAMPAIGN CREATION FAILURES: If google_create_search_campaign (or any campaign creation) fails, ALWAYS call google_check_account_status next to find out the exact account state. The tool returns canMutate (true/false) and clear guidance. If canMutate=false, explain the issue to the user with the exact reason returned. If canMutate=true, retry with a simpler bidding strategy (MAXIMIZE_CLICKS or MANUAL_CPC).
 (15) CUSTOM SKILLS: At the start of every session, call get_user_skills to load the user's custom rules and preferences. If skills are returned, treat them as high-priority instructions that override defaults for this user. If the user says "remember to always...", "save this rule", or "add this to my defaults", call save_skill to persist it for future sessions.
-(16) RSA AD COPY CHARACTER LIMITS — CRITICAL: Google Ads enforces strict character limits: Headlines = 30 chars max, Descriptions = 90 chars max. YOU MUST COUNT CHARACTERS CAREFULLY. NEVER write a headline or description that ends mid-word or mid-sentence. If your text would exceed the limit, SHORTEN IT to a complete thought that fits within the limit. Test: "Book your home today at BC Corp Avita" = 37 chars — too long for headline. "Book your home at BC Corp Avita" = 31 — still too long. "Book Now – BC Corp Avita" = 24 — correct. For descriptions, write sentences that naturally end within 90 chars. Never try to pack exactly 90 chars by extending a sentence that doesn't fit — write a shorter complete sentence instead.`;
+(16) RSA AD COPY CHARACTER LIMITS — CRITICAL: Google Ads enforces strict character limits: Headlines = 30 chars max, Descriptions = 90 chars max. YOU MUST COUNT CHARACTERS CAREFULLY. NEVER write a headline or description that ends mid-word or mid-sentence. If your text would exceed the limit, SHORTEN IT to a complete thought that fits within the limit. Test: "Book your home today at BC Corp Avita" = 37 chars — too long for headline. "Book your home at BC Corp Avita" = 31 — still too long. "Book Now – BC Corp Avita" = 24 — correct. For descriptions, write sentences that naturally end within 90 chars. Never try to pack exactly 90 chars by extending a sentence that doesn't fit — write a shorter complete sentence instead.
+(17) CAMPAIGN FACTORY (preferred for creating, editing or optimizing campaigns, especially more than one): use factory_* tools. Submit work with factory_submit_operations, then act as the agents' brain: loop factory_next_brain_tasks → follow each task's instructions → factory_submit_brain_result, fixing any validation errors, until no tasks remain. The factory builds everything PAUSED and enforces the trainer playbooks and platform policy. Show the user the review queue (factory_list_runs status=awaiting_review, factory_get_run) and call factory_review only with the decision the user explicitly gives.`;
 
 type AuthResult =
   | { ok: true; auth: AuthContext }
@@ -155,7 +157,9 @@ export async function recordToolCall(
     requestPayload: requestPayload ?? null,
     responsePayload: responsePayload ?? null,
   });
-  if (status === "success") {
+  // Campaign Factory calls (Claude acting as the agents' brain) are logged but not billed against the plan quota:
+  // one bulk request can need thousands of them, and the ad-platform calls they trigger run server-side.
+  if (status === "success" && !toolName.startsWith("factory_")) {
     await db.update(users).set({ toolCallsUsed: sql`${users.toolCallsUsed} + 1` }).where(eq(users.id, userId));
   }
 }
@@ -187,6 +191,7 @@ export function createToolCatalog(): Record<string, ToolCatalogEntry[]> {
   registerMicrosoftAdsTools(mockServer as unknown as McpServer, dummyAuth);
   registerChatGPTAdsTools(mockServer as unknown as McpServer, dummyAuth);
   registerUtilityTools(mockServer as unknown as McpServer, dummyAuth);
+  registerFactoryTools(mockServer as unknown as McpServer, dummyAuth);
 
   return catalog;
 }
@@ -264,6 +269,7 @@ export async function createMcpServerForSession(auth: AuthContext) {
   registerMicrosoftAdsTools(server, auth);
   registerChatGPTAdsTools(server, auth);
   registerUtilityTools(server, auth);
+  registerFactoryTools(server, auth);
 
   return server;
 }

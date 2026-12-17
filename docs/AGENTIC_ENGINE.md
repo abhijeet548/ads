@@ -96,3 +96,9 @@ artifacts/adspirer/src/pages/factory.tsx     Campaign Factory UI (batches, runs,
 Fixed existing bugs: Google API v20 (sunset) → v26 configurable; image upload sent invalid `LOGO` type and wrong MIME format; RDA reused landscape images as square; Meta always sent no Special Ad Category; Meta ad set budget description wrong (paise, not rupees); a template string in the Google OAuth route never interpolated.
 
 Known gaps: YouTube playbook still uses a legacy Video Action tool (use Demand Gen); PMax images are not yet attached by the engine (needs asset-group image linking); nothing has been tested against live ad accounts yet.
+
+## Round 3 (17 Dec 2026)
+- All 88 trainer rules approved → encoded in playbooks (rule IDs P/B/G/X/M/R/O in `playbooks/defaults.ts`) + B7 budget warnings.
+- **Claude-subscription brain** (`llm/brain.ts`, `mcp/tools/factory.ts`): with no API key, AI steps park as brain tasks; Claude (custom connector) completes them via `factory_next_brain_tasks` / `factory_submit_brain_result`; server validates exactly as in API mode. Factory tool calls don't count toward the plan quota.
+- Google developer token now optional (Google moved API access to Cloud projects in 2026).
+- Deployment: `docs/DEPLOY.md` (Replit Reserved VM).

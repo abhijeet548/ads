@@ -85,7 +85,7 @@ function checkProposal(mode: Mode, p: Proposal, entities: Entities, snapshot: Sn
 }
 
 export async function runChangeAgent(opts: {
-  mode: Mode; userId: string; platform: string; adAccountId: string | null; entities: Entities; snapshot: Snapshot | null;
+  mode: Mode; userId: string; runId?: string; platform: string; adAccountId: string | null; entities: Entities; snapshot: Snapshot | null;
   def: PlaybookDefinition; brief: Brief; instruction?: string; adSetBudgetMinor: number | null; knowledge?: string;
 }): Promise<{ proposal: Proposal; performance: unknown; usage: LlmUsage[] }> {
   const ctx = { userId: opts.userId, allowGoLive: false };
@@ -127,6 +127,7 @@ Reply: { "summary", "actions": [{ "tool", "args", "reason" }] }`;
     prompt: `${opts.instruction ? `INSTRUCTION:\n${opts.instruction}\n\n` : ""}BRIEF:\n${JSON.stringify(opts.brief)}\n\nCAMPAIGN STATE (entities + live structure):\n${JSON.stringify({ entities: Object.fromEntries(Object.entries(e).filter(([k]) => !k.startsWith("__"))), live: opts.snapshot?.state }).slice(0, 30000)}\n\nPERFORMANCE:\n${JSON.stringify(performance).slice(0, 20000)}`,
     schema: ProposalSchema,
     validate: (p) => checkProposal(opts.mode, p, opts.entities, opts.snapshot, opts.brief, opts.platform, opts.adSetBudgetMinor),
+    brain: opts.runId ? { runId: opts.runId, stage: opts.mode, kind: "change" } : undefined,
   });
   return { proposal: { ...data, mode: opts.mode }, performance, usage };
 }

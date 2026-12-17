@@ -14,7 +14,7 @@ import { DEFAULT_PLAYBOOKS } from "../agentic/playbooks/defaults.js";
 import { accountGroupKey } from "../agentic/pipeline.js";
 import { missingBriefFields } from "../agentic/agents/validator.js";
 import { logEvent } from "../agentic/events.js";
-import { createBatch, submitOperations, triggerOptimize, type Operation } from "../agentic/service.js";
+import { createBatch, submitOperations, triggerOptimize, review, type Decision, type Operation } from "../agentic/service.js";
 import { runIntake } from "../agentic/agents/intake.js";
 import { decideKnowledge } from "../agentic/knowledge/store.js";
 import { DATASETS } from "../agentic/knowledge/seed.js";
@@ -166,42 +166,6 @@ router.get("/runs/:id", async (req, res) => {
   const approvals = await db.select().from(agentApprovals).where(eq(agentApprovals.runId, run.id)).orderBy(asc(agentApprovals.id));
   res.json({ run, events, approvals });
 });
-
-type Decision = "approve" | "reject" | "revise";
-
-async function review(userId: string, run: AgentRun, decision: Decision, notes: string | undefined) {
-  if (run.status !== "awaiting_review") throw new Error(`Run is ${run.status}, not awaiting review`);
-  if (decision === "revise" && !notes?.trim()) throw new Error("Notes are required to request changes");
-
-  const [approval] = await db.insert(agentApprovals).values({
-    runId: run.id, action: run.kind === "optimize" ? "apply_optimization" : "go_live",
-    decision: decision === "approve" ? "approved" : decision === "reject" ? "rejected" : "revise",
-    reviewerUserId: userId, notes: notes ?? null,
-  }).returning();
-  await logEvent(run.id, "review", "approval", `Reviewer decision: ${decision}${notes ? ` — ${notes}` : ""}`);
-
-  if (decision === "approve") {
-    await db.update(agentRuns).set({ status: "approved", stage: "go_live", updatedAt: new Date() }).where(eq(agentRuns.id, run.id));
-    await enqueue({ runId: run.id, stage: "go_live", groupKey: accountGroupKey(run), approvalId: approval.id, priority: 50 });
-    return { runId: run.id };
-  }
-  if (decision === "reject") {
-    await db.update(agentRuns).set({ status: "rejected", reviewNotes: notes ?? null, updatedAt: new Date() }).where(eq(agentRuns.id, run.id));
-    return { runId: run.id };
-  }
-  // revise → new paused build with the reviewer's notes; the old paused entities stay paused (recorded on the old run).
-  const newId = randomUUID();
-  await db.insert(agentRuns).values({
-    id: newId, batchId: run.batchId, userId: run.userId, kind: "recreate", platform: run.platform, campaignType: run.campaignType,
-    playbookId: run.playbookId, adAccountId: run.adAccountId, brief: run.brief, strategy: run.strategy, research: run.research,
-    spec: run.spec, reviewNotes: notes!, sourceCampaignId: run.id, stage: "compose",
-  });
-  await db.update(agentRuns).set({ status: "rejected", reviewNotes: `Superseded by revision ${newId}: ${notes}`, updatedAt: new Date() })
-    .where(eq(agentRuns.id, run.id));
-  await logEvent(run.id, "review", "info", `Revision ${newId} created. Paused entities from this run were left paused: ${JSON.stringify(run.createdEntities)}`);
-  await enqueue({ runId: newId, stage: "compose", priority: 60 });
-  return { runId: newId };
-}
 
 router.post("/runs/:id/review", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;

@@ -1,0 +1,187 @@
+import { z } from "zod";
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { db, pool, agentRuns, agentRunEvents, knowledgeItems } from "@workspace/db";
+import { and, asc, desc, eq, inArray, isNull, or } from "drizzle-orm";
+import type { AuthContext } from "../server.js";
+import { BrainParkedError, countBrainTasks, getBrainTask, nextBrainTasks, submitBrainResult } from "../../agentic/llm/brain.js";
+import { processJob, FatalRunError } from "../../agentic/pipeline.js";
+import { submitOperations, review, type Operation } from "../../agentic/service.js";
+import { decideKnowledge, proposeKnowledge } from "../../agentic/knowledge/store.js";
+import { ProposalSchema as LearnerProposalSchema } from "../../agentic/knowledge/learner.js";
+import { logEvent } from "../../agentic/events.js";
+import type { Stage } from "../../agentic/types.js";
+
+/**
+ * Campaign Factory tools for Claude (claude.ai custom connector). Claude acts as the agents' brain
+ * on the user's subscription: it completes brain tasks; the server validates and builds.
+ * Spend-affecting decisions (go-live, applying changes, knowledge approval) still require the
+ * user's explicit approval in the chat.
+ */
+
+const text = (v: unknown) => ({ content: [{ type: "text" as const, text: typeof v === "string" ? v : JSON.stringify(v, null, 2) }] });
+const err = (m: string) => ({ content: [{ type: "text" as const, text: m }], isError: true });
+
+export function registerFactoryTools(server: McpServer, auth: AuthContext) {
+  server.tool(
+    "factory_overview",
+    "Campaign Factory status: open brain tasks waiting for you, runs by status, review queue, campaigns changed outside the engine. Call this first when the user asks about campaigns or to 'process' / 'run' the factory.",
+    {},
+    async () => {
+      const { rows } = await pool.query(`SELECT status, COUNT(*)::int AS n FROM agent_runs WHERE user_id = $1 GROUP BY status`, [auth.userId]);
+      const drift = await pool.query(`SELECT COUNT(*)::int AS n FROM agent_runs WHERE user_id = $1 AND drift_at > NOW() - INTERVAL '7 days'`, [auth.userId]);
+      const proposals = await pool.query(`SELECT COUNT(*)::int AS n FROM knowledge_items WHERE status = 'proposed' AND (owner_user_id = $1 OR owner_user_id IS NULL)`, [auth.userId]);
+      return text({
+        brainTasksWaiting: await countBrainTasks(auth.userId),
+        runs: Object.fromEntries(rows.map((r: any) => [r.status, r.n])),
+        campaignsChangedOutsideEngineLast7d: drift.rows[0].n,
+        knowledgeProposalsWaiting: proposals.rows[0].n,
+        howTo: "Work brain tasks with factory_next_brain_tasks → factory_submit_brain_result until none remain. Show the review queue to the user; approve only what they explicitly approve.",
+      });
+    },
+  );
+
+  server.tool(
+    "factory_next_brain_tasks",
+    "Get AI steps waiting for you (strategy, campaign spec, change proposal, weekly learning). Each task has a system prompt, input and the exact JSON shape expected. Follow the system prompt as your instructions for that task, produce the JSON, and submit it with factory_submit_brain_result. Tasks with `errors` were rejected by validation: fix every error and resubmit.",
+    { limit: z.number().int().min(1).max(5).default(2) },
+    async ({ limit }) => {
+      const tasks = await nextBrainTasks(auth.userId, limit);
+      if (!tasks.length) return text("No brain tasks waiting.");
+      return text(tasks.map((t: any) => ({
+        taskId: t.id, runId: t.run_id, stage: t.stage, kind: t.kind, attempts: t.attempts,
+        errorsToFix: t.errors ?? undefined, instructions: t.system, input: t.prompt, output: t.output_guide,
+      })));
+    },
+  );
+
+  server.tool(
+    "factory_submit_brain_result",
+    "Submit your JSON result for a brain task. The server validates it with the same schema, character limits and policy checks as always. Returns 'accepted' (the run continues automatically) or the list of errors to fix and resubmit.",
+    { taskId: z.number().int(), result: z.record(z.unknown()).describe("The JSON object the task asked for") },
+    async ({ taskId, result }) => {
+      const task = await getBrainTask(auth.userId, taskId);
+      if (!task) return err("Task not found");
+      if (!(await submitBrainResult(auth.userId, taskId, result))) return err(`Task is ${task.status}; nothing to submit`);
+
+      // Weekly learner: no run behind it — validate and file proposals directly.
+      if (task.kind === "learner") {
+        const parsed = LearnerProposalSchema.safeParse(result);
+        if (!parsed.success) {
+          const errors = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`);
+          await pool.query(`UPDATE brain_tasks SET status = 'rejected', errors = $2, attempts = attempts + 1 WHERE id = $1`, [taskId, JSON.stringify(errors)]);
+          return text({ status: "rejected", errors });
+        }
+        const week = String(task.stage).split(":")[1] ?? null;
+        const n = await proposeKnowledge(parsed.data.proposals.map((p) => ({
+          ownerUserId: auth.userId, dataset: p.dataset, scope: p.scope, title: p.title, content: p.content,
+          source: "learner", evidence: p.evidence, proposedFor: week ?? "",
+        })));
+        await pool.query(`UPDATE brain_tasks SET status = 'consumed' WHERE id = $1`, [taskId]);
+        return text({ status: "accepted", proposalsFiled: n, note: "They wait for the user's approval on the Knowledge tab." });
+      }
+
+      // Run the parked stage now so you get the validation result immediately.
+      const fakeJob = { id: -1, run_id: task.run_id, stage: task.stage as Stage, status: "running", group_key: null, attempts: 1, max_attempts: 1, approval_id: null };
+      try {
+        await processJob(fakeJob);
+        const [run] = await db.select({ status: agentRuns.status, stage: agentRuns.stage }).from(agentRuns).where(eq(agentRuns.id, task.run_id)).limit(1);
+        return text({ status: "accepted", run });
+      } catch (e) {
+        if (e instanceof BrainParkedError) {
+          const t = await getBrainTask(auth.userId, e.taskId);
+          if (t?.id === taskId || t?.status === "rejected") return text({ status: "rejected", taskId: e.taskId, errors: t?.errors ?? [], fix: "Fix every error and call factory_submit_brain_result again with the full corrected JSON." });
+          await db.update(agentRuns).set({ status: "awaiting_brain", updatedAt: new Date() }).where(eq(agentRuns.id, task.run_id));
+          return text({ status: "accepted", next: `Run needs another brain task (#${e.taskId}); fetch it with factory_next_brain_tasks.` });
+        }
+        const message = (e as Error).message;
+        if (e instanceof FatalRunError) {
+          await db.update(agentRuns).set({ status: "failed", error: message.slice(0, 2000), updatedAt: new Date() }).where(eq(agentRuns.id, task.run_id));
+        }
+        await logEvent(task.run_id, task.stage, "error", message).catch(() => {});
+        return err(`Stage failed after your result was accepted: ${message}`);
+      }
+    },
+  );
+
+  server.tool(
+    "factory_submit_operations",
+    "Start work in bulk: create campaigns from briefs, edit or optimize existing ones, or import campaigns from an ad account. operations[]: {type:'create', brief:{campaignType, businessName, product, landingPageUrl, dailyBudget, locations[], adAccountId, vertical, reraNumber, reraWebsite, imageUrls[], squareImageUrls[], logoUrl, metaPageId, leadFormId, ...}} | {type:'edit', runId, instruction} | {type:'optimize', runId} | {type:'import', platform:'google_ads'|'meta_ads', adAccountId?}. Confirm the list with the user before calling. Everything is built PAUSED.",
+    { operations: z.array(z.record(z.unknown())).min(1).max(1000), name: z.string().optional() },
+    async ({ operations, name }) => {
+      const results = await submitOperations(auth.userId, operations as unknown as Operation[], name ?? `Claude ${new Date().toISOString().slice(0, 16)}`);
+      return text({ results, next: "Then work brain tasks (factory_next_brain_tasks) until none remain." });
+    },
+  );
+
+  server.tool(
+    "factory_list_runs",
+    "List campaign runs (newest first). Filter by status: queued, running, awaiting_brain, needs_input, awaiting_review, approved, live, applied, failed, rejected.",
+    { status: z.string().optional(), limit: z.number().int().min(1).max(200).default(50) },
+    async ({ status, limit }) => {
+      const conds = [eq(agentRuns.userId, auth.userId)];
+      if (status) conds.push(eq(agentRuns.status, status));
+      const runs = await db.select({
+        id: agentRuns.id, kind: agentRuns.kind, campaignType: agentRuns.campaignType, status: agentRuns.status, stage: agentRuns.stage,
+        brief: agentRuns.brief, error: agentRuns.error, driftAt: agentRuns.driftAt, updatedAt: agentRuns.updatedAt,
+      }).from(agentRuns).where(and(...conds)).orderBy(desc(agentRuns.updatedAt)).limit(limit);
+      return text(runs.map((r) => ({ ...r, brief: { businessName: (r.brief as any)?.businessName, product: (r.brief as any)?.product, dailyBudget: (r.brief as any)?.dailyBudget } })));
+    },
+  );
+
+  server.tool(
+    "factory_get_run",
+    "Full detail of one run: brief, strategy, spec or proposal, created IDs, policy notes, drift and the last audit events. Use it to show the user exactly what will go live before they approve.",
+    { runId: z.string() },
+    async ({ runId }) => {
+      const [run] = await db.select().from(agentRuns).where(and(eq(agentRuns.id, runId), eq(agentRuns.userId, auth.userId))).limit(1);
+      if (!run) return err("Run not found");
+      const events = await db.select().from(agentRunEvents).where(eq(agentRunEvents.runId, runId)).orderBy(asc(agentRunEvents.id));
+      const { __snapshot, __done, ...entities } = (run.createdEntities as Record<string, unknown>) ?? {};
+      void __snapshot; void __done;
+      return text({ ...run, createdEntities: entities, events: events.slice(-25).map((e) => ({ at: e.createdAt, stage: e.stage, type: e.type, message: e.message })) });
+    },
+  );
+
+  server.tool(
+    "factory_review",
+    "Record the USER's review decision on a run awaiting review: approve (goes live / applies the change), reject, or revise (rebuild with notes). Only call this after the user has explicitly told you their decision for these specific runs in this conversation. Never approve on your own judgement.",
+    {
+      runIds: z.array(z.string()).min(1).max(200),
+      decision: z.enum(["approve", "reject", "revise"]),
+      notes: z.string().optional(),
+      userExplicitlyDecided: z.literal(true).describe("Must be true: the user stated this decision in the conversation"),
+    },
+    async ({ runIds, decision, notes }) => {
+      const runs = await db.select().from(agentRuns).where(and(eq(agentRuns.userId, auth.userId), inArray(agentRuns.id, runIds)));
+      const results = [];
+      for (const run of runs) {
+        try { const r = await review(auth.userId, run, decision, notes ? `${notes} (via Claude)` : "via Claude"); results.push({ runId: run.id, ok: true, resultRunId: r.runId }); }
+        catch (e) { results.push({ runId: run.id, ok: false, error: (e as Error).message }); }
+      }
+      return text(results);
+    },
+  );
+
+  server.tool(
+    "factory_knowledge",
+    "List knowledge dataset items (status: proposed | approved). Proposed items come from the weekly learner and need the user's approval.",
+    { status: z.enum(["proposed", "approved", "rejected", "retired"]).default("proposed") },
+    async ({ status }) => {
+      const items = await db.select().from(knowledgeItems).where(and(eq(knowledgeItems.status, status),
+        or(isNull(knowledgeItems.ownerUserId), eq(knowledgeItems.ownerUserId, auth.userId)))).orderBy(desc(knowledgeItems.createdAt)).limit(100);
+      return text(items.map((k) => ({ id: k.id, dataset: k.dataset, scope: k.scope, title: k.title, content: k.content, source: k.source, evidence: k.evidence })));
+    },
+  );
+
+  server.tool(
+    "factory_decide_knowledge",
+    "Approve, reject or retire knowledge items. Only after the user explicitly decided in this conversation.",
+    { ids: z.array(z.number().int()).min(1).max(100), decision: z.enum(["approved", "rejected", "retired"]), userExplicitlyDecided: z.literal(true) },
+    async ({ ids, decision }) => {
+      const own = await db.select({ id: knowledgeItems.id }).from(knowledgeItems)
+        .where(and(inArray(knowledgeItems.id, ids), eq(knowledgeItems.ownerUserId, auth.userId)));
+      for (const { id } of own) await decideKnowledge(id, auth.userId, decision);
+      return text({ updated: own.length, skipped: ids.length - own.length });
+    },
+  );
+}

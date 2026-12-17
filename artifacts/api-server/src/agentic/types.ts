@@ -4,7 +4,7 @@ export const PLATFORMS = ["google_ads", "meta_ads"] as const;
 export type Platform = (typeof PLATFORMS)[number];
 
 export const RUN_STATUSES = [
-  "queued", "running", "needs_input", "awaiting_review", "approved", "live", "applied",
+  "queued", "running", "awaiting_brain", "needs_input", "awaiting_review", "approved", "live", "applied",
   "rejected", "failed", "cancelled",
 ] as const;
 export type RunStatus = (typeof RUN_STATUSES)[number];

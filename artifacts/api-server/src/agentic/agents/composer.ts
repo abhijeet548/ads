@@ -11,7 +11,7 @@ import { applyCompliance } from "./compliance.js";
  * Output is schema-checked and rule-checked; errors are sent back for self-repair.
  */
 export async function runComposer(opts: {
-  userId: string; platform: string; knowledge?: string; brief: Brief; def: PlaybookDefinition; strategy: Strategy; research: Research;
+  userId: string; runId?: string; platform: string; knowledge?: string; brief: Brief; def: PlaybookDefinition; strategy: Strategy; research: Research;
   reviewerNotes?: string | null; previousSpec?: unknown;
   onAttempt?: (attempt: number, errors: string[]) => Promise<void>;
 }): Promise<{ spec: unknown; usage: LlmUsage[] }> {
@@ -61,6 +61,7 @@ ${opts.knowledge ? `\nAPPROVED KNOWLEDGE (trainer-approved datasets — follow i
       ...applyCompliance(opts.platform, brief, spec).errors,
     ],
     onAttempt: async ({ attempt, errors }) => { await opts.onAttempt?.(attempt, errors); },
+    brain: opts.runId ? { runId: opts.runId, stage: "compose", kind: "spec" } : undefined,
   });
   return { spec: data, usage };
 }

@@ -109,7 +109,7 @@ async function gaqlSearch(customerId: string, accessToken: string, developerToke
     method: "POST",
     headers: {
       Authorization: `Bearer ${accessToken}`,
-      "developer-token": developerToken,
+      ...(developerToken ? { "developer-token": developerToken } : {}),
       "Content-Type": "application/json",
       ...(loginId ? { "login-customer-id": loginId } : {}),
     },
@@ -124,7 +124,7 @@ async function fetchAccessibleCustomers(accessToken: string, developerToken: str
   const res = await fetch(`https://googleads.googleapis.com/${GOOGLE_ADS_API_VERSION}/customers:listAccessibleCustomers`, {
     headers: {
       Authorization: `Bearer ${accessToken}`,
-      "developer-token": developerToken,
+      ...(developerToken ? { "developer-token": developerToken } : {}),
     },
   });
   if (!res.ok) {
@@ -234,7 +234,8 @@ router.get("/callback", async (req, res) => {
 
     let customerAccounts: any[] = [];
     let primaryCustomerId: string | null = null;
-    if (developerToken) {
+    {
+      // Developer token is optional for Cloud-managed API access (Google, 2026).
       try {
         customerAccounts = await fetchAccessibleCustomers(tokens.access_token, developerToken);
         primaryCustomerId = customerAccounts.find(a => !a.isManager)?.id ?? customerAccounts[0]?.id ?? null;
@@ -291,11 +292,7 @@ router.get("/customer-accounts", requireSession, async (req, res) => {
   const userId = req.session?.userId;
   if (!userId) { res.status(401).json({ error: "Unauthorized" }); return; }
 
-  const { developerToken } = getCreds();
-  if (!developerToken) {
-    res.status(400).json({ error: "GOOGLE_ADS_DEVELOPER_TOKEN not configured. Add it in Admin → Integrations." });
-    return;
-  }
+  const { developerToken } = getCreds(); // optional: Cloud-managed API access needs no developer token
 
   const [account] = await db.select().from(connectedAccounts)
     .where(and(eq(connectedAccounts.userId, userId), eq(connectedAccounts.platform, "google_ads")))

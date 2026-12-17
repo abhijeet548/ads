@@ -19,7 +19,7 @@ export function trainerRulesBlock(def: PlaybookDefinition): string {
   return def.rules.length ? `TRAINER PROCESS RULES (mandatory, override your defaults):\n${def.rules.map((r, i) => `${i + 1}. ${r}`).join("\n")}` : "";
 }
 
-export async function runStrategist(userId: string, brief: Brief, def: PlaybookDefinition, campaignType: string, knowledge?: string)
+export async function runStrategist(userId: string, brief: Brief, def: PlaybookDefinition, campaignType: string, knowledge?: string, runId?: string)
   : Promise<{ strategy: Strategy; usage: LlmUsage[] }> {
   const system = `You are a senior performance-marketing strategist planning a ${campaignType} campaign (${def.description}).
 ${trainerRulesBlock(def)}
@@ -33,6 +33,7 @@ Produce a strategy JSON:
     userId, tier: "strategy", system,
     prompt: `BRIEF:\n${JSON.stringify(brief, null, 2)}`,
     schema: StrategySchema,
+    brain: runId ? { runId, stage: "strategize", kind: "strategy" } : undefined,
   });
   return { strategy: data, usage };
 }

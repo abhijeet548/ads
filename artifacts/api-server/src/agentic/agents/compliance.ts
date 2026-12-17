@@ -125,6 +125,16 @@ export function applyCompliance(platform: string, brief: Brief, specIn: unknown)
     }
   }
 
+  // ── B7: minimum daily budgets (USD guidance; only checked for USD/INR where the conversion is known) ──
+  const usdPerUnit: Record<string, number> = { USD: 1, INR: 1 / 85 };
+  const rate = usdPerUnit[(brief.currency ?? "").toUpperCase()];
+  if (rate && brief.dailyBudget) {
+    const usd = brief.dailyBudget * rate;
+    const adSets = Array.isArray(spec.adSets) ? spec.adSets.length : 1;
+    const min = platform === "meta_ads" ? 5 * adSets : /display/.test(String(brief.campaignType)) ? 5 : 10;
+    if (usd < min) warnings.push(`B7: daily budget ≈ $${usd.toFixed(2)} is below the ~$${min} minimum guidance for this campaign type; delivery may be very limited.`);
+  }
+
   // ── Meta financial / investment ──
   if (platform === "meta_ads" && /(invest|securit|mutual fund|stock|trading)/i.test(`${brief.product} ${brief.notes ?? ""}`)) {
     warnings.push("Securities/investment ads in India need SEBI verification in Meta Ads Manager before they can run.");

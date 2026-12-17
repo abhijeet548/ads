@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { claim, complete, fail, recoverStaleJobs, enqueue, type Job } from "./queue.js";
 import { processJob, FatalRunError, accountGroupKey } from "./pipeline.js";
 import { NoLlmKeyError } from "./llm/gateway.js";
+import { BrainParkedError } from "./llm/brain.js";
 import { ToolGuardError } from "./toolBridge.js";
 import { BuildStepError } from "./agents/builder.js";
 import { logEvent } from "./events.js";
@@ -28,6 +29,14 @@ async function handle(job: Job) {
     await processJob(job);
     await complete(job.id);
   } catch (e) {
+    if (e instanceof BrainParkedError) {
+      // Not a failure: the step waits for Claude (subscription brain) to submit its result.
+      await complete(job.id);
+      await db.update(agentRuns).set({ status: "awaiting_brain", stage: job.stage, error: null, updatedAt: new Date() })
+        .where(eq(agentRuns.id, job.run_id)).catch(() => {});
+      await logEvent(job.run_id, job.stage, "info", `${e.message} (brain task #${e.taskId})`).catch(() => {});
+      return;
+    }
     const err = e as Error;
     const retryable = !(err instanceof FatalRunError || err instanceof ToolGuardError ||
       (err instanceof BuildStepError && !err.retryable) || err.name === "ZodError");

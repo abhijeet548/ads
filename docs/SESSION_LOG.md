@@ -69,8 +69,7 @@ Done by the owner in the Hostinger web console (as root):
   Cloudflare 525 SSL handshake — expected, nothing was listening on 443 yet.)
 
 Done by Claude Code on the VPS (17 Dec 2026) — see the next section.
-Still to do: owner sets `ADMIN_EMAILS` + `ADMIN_SEED_PASSWORD` in `/opt/ads/.env` and restarts; then Cloudflare proxy back on
-(orange) + SSL/TLS **Full (strict)**.
+Still to do: Cloudflare proxy back on (orange) + SSL/TLS **Full (strict)**.
 
 ## Claude Code session 1 — VPS deploy (17 Dec 2026)
 Rule from now on: **update this log at the end of every work session** (what was done, what broke, how it was fixed, what is open).
@@ -101,7 +100,15 @@ What broke and how it was fixed (commit 82807b4):
 
 Tests passed: https://digitalrubix.co 200, /factory 200, /api/healthz 200, http → https 301, www → apex 301,
 `/mcp/sse` → 401 with `WWW-Authenticate` pointing at `/.well-known/oauth-protected-resource` (correct for the claude.ai
-connector), OAuth metadata served with issuer https://digitalrubix.co. Login test: pending admin credentials (below).
+connector), OAuth metadata served with issuer https://digitalrubix.co.
+
+Admin login: owner chose to give the admin email + password in chat (against the no-secrets-in-chat rule) and asked
+Claude to set them. Admin `gaurav@digitalrubix.com` seeded (isAdmin, plan max). After seeding, `ADMIN_SEED_PASSWORD` was
+blanked in `.env` (only used when the account is first created). **The owner should change this password in
+Settings → change password**, because it is in the chat history.
+Logged-in tests over HTTPS passed: signin 200 (secure httpOnly cookie `dr.sid`), wrong password 401, `/api/auth/me`
+isAdmin true, `/api/agentic/playbooks` 13, `/api/agentic/runs` 200, live stream `/api/agentic/stream` sends the first
+event immediately and pings every 2.5 s through nginx (no buffering).
 
 ## Owner preferences for working style
 - Writes in Hinglish; wants autonomous "do needful" work with decisions taken and explained briefly.
@@ -110,7 +117,7 @@ connector), OAuth metadata served with issuer https://digitalrubix.co. Login tes
 - Prefers step-by-step instructions with copy-paste commands and screenshots for checking.
 
 ## Open items / next steps
-1. Owner: put `ADMIN_EMAILS` + `ADMIN_SEED_PASSWORD` in `/opt/ads/.env`, `pm2 restart rubix --update-env`, test login.
+1. Owner: change the admin password in Settings (it was shared in chat).
 2. Owner: Cloudflare proxy ON + SSL/TLS Full (strict).
 3. Google Cloud OAuth client (redirect `https://digitalrubix.co/api/oauth/google/callback`) and Meta app
    (redirect `https://digitalrubix.co/api/oauth/meta/callback`); secrets go in Admin → Integrations (or `.env`).

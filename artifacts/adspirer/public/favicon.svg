@@ -1,0 +1,15 @@
+<svg width="180" height="180" viewBox="0 0 180 180" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="180" height="180" rx="40" fill="url(#dr_grad)"/>
+  <defs>
+    <linearGradient id="dr_grad" x1="0" y1="0" x2="180" y2="180" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#2563EB"/>
+      <stop offset="0.5" stop-color="#4F46E5"/>
+      <stop offset="1" stop-color="#1D4ED8"/>
+    </linearGradient>
+  </defs>
+  <!-- Digital Rubix # Emblem -->
+  <line x1="36" y1="68" x2="144" y2="68" stroke="white" stroke-width="18" stroke-linecap="round"/>
+  <line x1="36" y1="112" x2="144" y2="112" stroke="white" stroke-width="18" stroke-linecap="round"/>
+  <line x1="78" y1="28" x2="62" y2="152" stroke="white" stroke-width="18" stroke-linecap="round"/>
+  <line x1="118" y1="28" x2="102" y2="152" stroke="white" stroke-width="18" stroke-linecap="round"/>
+</svg>

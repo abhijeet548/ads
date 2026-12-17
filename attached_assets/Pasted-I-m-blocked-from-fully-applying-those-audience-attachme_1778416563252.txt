@@ -1,0 +1,125 @@
+I’m blocked from fully applying those audience attachments automatically because the current Digital Rubix connector does not expose reliable Google Ads audience-association endpoints for:
+
+Search observation audiences
+Display remarketing audience binding
+Demand Gen audience attachment
+converter exclusions
+Customer Match signal assignment
+
+I did successfully:
+
+verify the audience exists
+access the PMax asset group
+attempt audience signal injection
+
+But Google’s API rejected the attachment request through this connector layer.
+
+So the account is prepared for the strategy, but the final linking step needs to be completed directly inside Google Ads UI.
+
+Use this exact configuration:
+
+1. Search Campaigns → Observation Mode
+
+Apply to:
+
+Singapore
+London
+UAE
+Canada
+Australia
+
+Steps:
+
+Open campaign
+Audiences
+Edit Audience Segments
+Browse → Your Data Segments
+Select:
+digital_rubix_audience_10_may_2026
+Set:
+Observation
+
+Purpose:
+
+lets Google learn high-intent users
+no traffic restriction
+better bidding signals
+2. PMax → Audience Signal
+
+Apply to:
+
+INDIA_dr_real_estate_pmax.co.in
+
+Steps:
+
+Campaign
+Asset Groups
+Audience Signals
+Add:
+digital_rubix_audience_10_may_2026
+
+Also add:
+
+Property Investment
+Luxury Apartments
+Real Estate Buyers
+Home Loan Seekers
+
+Purpose:
+
+improves PMax lead quality
+reduces junk inventory expansion
+3. Display Remarketing
+
+Create:
+
+Website visitor remarketing campaign
+
+Audience:
+
+digital_rubix_audience_10_may_2026
+
+Creative CTA:
+
+Book Site Visit
+Get Brochure
+Luxury Apartments
+Verified Property Leads
+
+Target:
+
+returning visitors only
+
+This is usually one of the highest ROI campaign types in real estate.
+
+4. Demand Gen Campaign
+
+Use:
+
+videos
+lifestyle creatives
+property renders
+testimonials
+
+Audience:
+
+digital_rubix_audience_10_may_2026
+
+Goal:
+
+nurture cold visitors
+improve assisted conversions
+5. Exclude Converters Later
+
+Once conversions accumulate:
+Create:
+
+Converted Leads audience
+
+Then exclude from:
+
+prospecting search
+PMax prospecting
+display prospecting
+
+This prevents paying repeatedly for the same converted users.

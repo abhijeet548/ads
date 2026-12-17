@@ -1,0 +1,14 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "t8fBugyta4yM1XK8ipqP-"
+uri = "file://DOCUMENTATION.md"
+type = "text"
+title = "Digital Rubix - Ads Campaign: Full Documentation"
+
+[[outputs]]
+id = "XAAQHgRGzH3HVR1KsMwS5"
+uri = "file://downloads/digital-rubix-hostinger.tar.gz"
+type = "unspecified"
+title = "Digital Rubix — Hostinger Deployment Package"

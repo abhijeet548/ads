@@ -1,0 +1,32 @@
+import "./lib/loadEnv.js";
+import { loadCredentials } from "./lib/loadCredentials.js";
+import { logger } from "./lib/logger.js";
+import { runMigrations } from "./lib/migrations.js";
+import { seedAdminUsers, seedDemoData } from "./lib/seed.js";
+
+const rawPort = process.env["PORT"] || "8080";
+const port = Number(rawPort);
+
+if (Number.isNaN(port) || port <= 0) {
+  throw new Error(`Invalid PORT value: "${rawPort}"`);
+}
+
+async function main() {
+  await loadCredentials();
+  await runMigrations();
+  await seedAdminUsers();
+  await seedDemoData();
+  const { default: app } = await import("./app.js");
+  app.listen(port, (err) => {
+    if (err) {
+      logger.error({ err }, "Error listening on port");
+      process.exit(1);
+    }
+    logger.info({ port }, "Server listening");
+  });
+}
+
+main().catch((err) => {
+  logger.error({ err }, "Fatal startup error");
+  process.exit(1);
+});

@@ -1,0 +1,1444 @@
+openapi: 3.1.0
+info:
+  # Do not change the title, if the title changes, the import paths will be broken
+  title: Api
+  version: 0.1.0
+  description: Adspirer Amazon Ads SaaS API
+servers:
+  - url: /api
+    description: Base API path
+tags:
+  - name: health
+    description: Health operations
+  - name: accounts
+    description: Amazon Ads accounts
+  - name: campaigns
+    description: Campaign management
+  - name: adGroups
+    description: Ad group management
+  - name: keywords
+    description: Keyword management
+  - name: reports
+    description: Analytics and reporting
+  - name: dashboard
+    description: Dashboard summaries
+  - name: budgets
+    description: Budget management
+paths:
+  /healthz:
+    get:
+      operationId: healthCheck
+      tags: [health]
+      summary: Health check
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+
+  # ── Accounts ────────────────────────────────────────────────────────────────
+  /accounts:
+    get:
+      operationId: listAccounts
+      tags: [accounts]
+      summary: List all Amazon Ads accounts
+      responses:
+        "200":
+          description: List of accounts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Account"
+    post:
+      operationId: createAccount
+      tags: [accounts]
+      summary: Add a new Amazon Ads account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAccountBody"
+      responses:
+        "201":
+          description: Account created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Account"
+
+  /accounts/{accountId}:
+    get:
+      operationId: getAccount
+      tags: [accounts]
+      summary: Get account details
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Account details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Account"
+    put:
+      operationId: updateAccount
+      tags: [accounts]
+      summary: Update an account
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateAccountBody"
+      responses:
+        "200":
+          description: Updated account
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Account"
+    delete:
+      operationId: deleteAccount
+      tags: [accounts]
+      summary: Delete an account
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+
+  # ── Campaigns ───────────────────────────────────────────────────────────────
+  /campaigns:
+    get:
+      operationId: listCampaigns
+      tags: [campaigns]
+      summary: List campaigns
+      parameters:
+        - name: accountId
+          in: query
+          schema:
+            type: integer
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [enabled, paused, archived]
+        - name: campaignType
+          in: query
+          schema:
+            type: string
+            enum: [sponsoredProducts, sponsoredBrands, sponsoredDisplay]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+      responses:
+        "200":
+          description: List of campaigns
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CampaignListResponse"
+    post:
+      operationId: createCampaign
+      tags: [campaigns]
+      summary: Create a new campaign
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCampaignBody"
+      responses:
+        "201":
+          description: Campaign created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Campaign"
+
+  /campaigns/{campaignId}:
+    get:
+      operationId: getCampaign
+      tags: [campaigns]
+      summary: Get campaign details
+      parameters:
+        - name: campaignId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Campaign details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Campaign"
+    put:
+      operationId: updateCampaign
+      tags: [campaigns]
+      summary: Update a campaign
+      parameters:
+        - name: campaignId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateCampaignBody"
+      responses:
+        "200":
+          description: Updated campaign
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Campaign"
+    delete:
+      operationId: deleteCampaign
+      tags: [campaigns]
+      summary: Delete a campaign
+      parameters:
+        - name: campaignId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+
+  # ── Ad Groups ────────────────────────────────────────────────────────────────
+  /ad-groups:
+    get:
+      operationId: listAdGroups
+      tags: [adGroups]
+      summary: List ad groups
+      parameters:
+        - name: campaignId
+          in: query
+          schema:
+            type: integer
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [enabled, paused, archived]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+      responses:
+        "200":
+          description: List of ad groups
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdGroupListResponse"
+    post:
+      operationId: createAdGroup
+      tags: [adGroups]
+      summary: Create an ad group
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAdGroupBody"
+      responses:
+        "201":
+          description: Ad group created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdGroup"
+
+  /ad-groups/{adGroupId}:
+    get:
+      operationId: getAdGroup
+      tags: [adGroups]
+      summary: Get ad group details
+      parameters:
+        - name: adGroupId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Ad group
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdGroup"
+    put:
+      operationId: updateAdGroup
+      tags: [adGroups]
+      summary: Update an ad group
+      parameters:
+        - name: adGroupId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateAdGroupBody"
+      responses:
+        "200":
+          description: Updated ad group
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdGroup"
+    delete:
+      operationId: deleteAdGroup
+      tags: [adGroups]
+      summary: Delete an ad group
+      parameters:
+        - name: adGroupId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+
+  # ── Keywords ─────────────────────────────────────────────────────────────────
+  /keywords:
+    get:
+      operationId: listKeywords
+      tags: [keywords]
+      summary: List keywords
+      parameters:
+        - name: adGroupId
+          in: query
+          schema:
+            type: integer
+        - name: campaignId
+          in: query
+          schema:
+            type: integer
+        - name: state
+          in: query
+          schema:
+            type: string
+            enum: [enabled, paused, archived]
+        - name: matchType
+          in: query
+          schema:
+            type: string
+            enum: [exact, phrase, broad]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 100
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+      responses:
+        "200":
+          description: Keywords list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeywordListResponse"
+    post:
+      operationId: createKeyword
+      tags: [keywords]
+      summary: Add a keyword
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateKeywordBody"
+      responses:
+        "201":
+          description: Keyword created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Keyword"
+
+  /keywords/{keywordId}:
+    get:
+      operationId: getKeyword
+      tags: [keywords]
+      summary: Get keyword details
+      parameters:
+        - name: keywordId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Keyword
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Keyword"
+    put:
+      operationId: updateKeyword
+      tags: [keywords]
+      summary: Update a keyword
+      parameters:
+        - name: keywordId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateKeywordBody"
+      responses:
+        "200":
+          description: Updated keyword
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Keyword"
+    delete:
+      operationId: deleteKeyword
+      tags: [keywords]
+      summary: Delete a keyword
+      parameters:
+        - name: keywordId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+
+  # ── Reports / Analytics ──────────────────────────────────────────────────────
+  /reports/performance:
+    get:
+      operationId: getPerformanceReport
+      tags: [reports]
+      summary: Campaign performance report with metrics
+      parameters:
+        - name: accountId
+          in: query
+          schema:
+            type: integer
+        - name: campaignId
+          in: query
+          schema:
+            type: integer
+        - name: startDate
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: endDate
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: groupBy
+          in: query
+          schema:
+            type: string
+            enum: [day, week, month]
+            default: day
+      responses:
+        "200":
+          description: Performance report data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PerformanceReport"
+
+  /reports/keywords:
+    get:
+      operationId: getKeywordReport
+      tags: [reports]
+      summary: Keyword performance report
+      parameters:
+        - name: adGroupId
+          in: query
+          schema:
+            type: integer
+        - name: campaignId
+          in: query
+          schema:
+            type: integer
+        - name: startDate
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: endDate
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: Keyword report
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/KeywordMetrics"
+
+  # ── Dashboard ────────────────────────────────────────────────────────────────
+  /dashboard/summary:
+    get:
+      operationId: getDashboardSummary
+      tags: [dashboard]
+      summary: Overall account summary metrics for the dashboard
+      parameters:
+        - name: accountId
+          in: query
+          schema:
+            type: integer
+        - name: startDate
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: endDate
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: Dashboard summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardSummary"
+
+  /dashboard/top-campaigns:
+    get:
+      operationId: getTopCampaigns
+      tags: [dashboard]
+      summary: Top performing campaigns by ROAS
+      parameters:
+        - name: accountId
+          in: query
+          schema:
+            type: integer
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 5
+        - name: startDate
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: endDate
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: Top campaigns
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CampaignSummary"
+
+  /dashboard/spend-trend:
+    get:
+      operationId: getSpendTrend
+      tags: [dashboard]
+      summary: Daily spend and revenue trend for chart
+      parameters:
+        - name: accountId
+          in: query
+          schema:
+            type: integer
+        - name: days
+          in: query
+          schema:
+            type: integer
+            default: 30
+      responses:
+        "200":
+          description: Spend trend data
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SpendTrendPoint"
+
+  /dashboard/campaign-type-breakdown:
+    get:
+      operationId: getCampaignTypeBreakdown
+      tags: [dashboard]
+      summary: Spend breakdown by campaign type (SP, SB, SD)
+      parameters:
+        - name: accountId
+          in: query
+          schema:
+            type: integer
+        - name: startDate
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: endDate
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: Campaign type breakdown
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CampaignTypeBreakdown"
+
+  # ── Budgets ──────────────────────────────────────────────────────────────────
+  /budgets:
+    get:
+      operationId: listBudgets
+      tags: [budgets]
+      summary: List budget configurations
+      parameters:
+        - name: accountId
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Budget list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Budget"
+    post:
+      operationId: createBudget
+      tags: [budgets]
+      summary: Create a budget configuration
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateBudgetBody"
+      responses:
+        "201":
+          description: Budget created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Budget"
+
+  /budgets/{budgetId}:
+    put:
+      operationId: updateBudget
+      tags: [budgets]
+      summary: Update a budget
+      parameters:
+        - name: budgetId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateBudgetBody"
+      responses:
+        "200":
+          description: Updated budget
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Budget"
+    delete:
+      operationId: deleteBudget
+      tags: [budgets]
+      summary: Delete a budget
+      parameters:
+        - name: budgetId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+
+components:
+  schemas:
+    HealthStatus:
+      type: object
+      properties:
+        status:
+          type: string
+      required:
+        - status
+
+    # ── Account ────────────────────────────────────────────────────────────────
+    Account:
+      type: object
+      properties:
+        id:
+          type: integer
+        userId:
+          type: string
+        name:
+          type: string
+        amazonProfileId:
+          type: string
+        marketplace:
+          type: string
+        accountType:
+          type: string
+          enum: [vendor, seller, agency]
+        currency:
+          type: string
+        timezone:
+          type: string
+        isActive:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - userId
+        - name
+        - marketplace
+        - accountType
+        - currency
+        - isActive
+        - createdAt
+        - updatedAt
+
+    CreateAccountBody:
+      type: object
+      properties:
+        name:
+          type: string
+        amazonProfileId:
+          type: string
+        marketplace:
+          type: string
+        accountType:
+          type: string
+          enum: [vendor, seller, agency]
+        currency:
+          type: string
+        timezone:
+          type: string
+      required:
+        - name
+        - marketplace
+        - accountType
+        - currency
+
+    UpdateAccountBody:
+      type: object
+      properties:
+        name:
+          type: string
+        isActive:
+          type: boolean
+        timezone:
+          type: string
+
+    # ── Campaign ───────────────────────────────────────────────────────────────
+    Campaign:
+      type: object
+      properties:
+        id:
+          type: integer
+        accountId:
+          type: integer
+        name:
+          type: string
+        campaignType:
+          type: string
+          enum: [sponsoredProducts, sponsoredBrands, sponsoredDisplay]
+        targetingType:
+          type: string
+          enum: [manual, auto]
+        status:
+          type: string
+          enum: [enabled, paused, archived]
+        dailyBudget:
+          type: number
+        startDate:
+          type: string
+          format: date
+        endDate:
+          type: string
+          format: date
+        bidStrategy:
+          type: string
+          enum: [legacyForSales, autoForSales, manual]
+        impressions:
+          type: integer
+        clicks:
+          type: integer
+        spend:
+          type: number
+        revenue:
+          type: number
+        orders:
+          type: integer
+        acos:
+          type: number
+        roas:
+          type: number
+        ctr:
+          type: number
+        cpc:
+          type: number
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - accountId
+        - name
+        - campaignType
+        - targetingType
+        - status
+        - dailyBudget
+        - startDate
+        - createdAt
+        - updatedAt
+
+    CampaignListResponse:
+      type: object
+      properties:
+        campaigns:
+          type: array
+          items:
+            $ref: "#/components/schemas/Campaign"
+        total:
+          type: integer
+      required:
+        - campaigns
+        - total
+
+    CreateCampaignBody:
+      type: object
+      properties:
+        accountId:
+          type: integer
+        name:
+          type: string
+        campaignType:
+          type: string
+          enum: [sponsoredProducts, sponsoredBrands, sponsoredDisplay]
+        targetingType:
+          type: string
+          enum: [manual, auto]
+        dailyBudget:
+          type: number
+        startDate:
+          type: string
+          format: date
+        endDate:
+          type: string
+          format: date
+        bidStrategy:
+          type: string
+          enum: [legacyForSales, autoForSales, manual]
+      required:
+        - accountId
+        - name
+        - campaignType
+        - targetingType
+        - dailyBudget
+        - startDate
+
+    UpdateCampaignBody:
+      type: object
+      properties:
+        name:
+          type: string
+        status:
+          type: string
+          enum: [enabled, paused, archived]
+        dailyBudget:
+          type: number
+        endDate:
+          type: string
+          format: date
+        bidStrategy:
+          type: string
+          enum: [legacyForSales, autoForSales, manual]
+
+    CampaignSummary:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        campaignType:
+          type: string
+        status:
+          type: string
+        spend:
+          type: number
+        revenue:
+          type: number
+        acos:
+          type: number
+        roas:
+          type: number
+        impressions:
+          type: integer
+        clicks:
+          type: integer
+      required:
+        - id
+        - name
+        - campaignType
+        - status
+        - spend
+        - revenue
+        - acos
+        - roas
+
+    # ── Ad Group ──────────────────────────────────────────────────────────────
+    AdGroup:
+      type: object
+      properties:
+        id:
+          type: integer
+        campaignId:
+          type: integer
+        name:
+          type: string
+        status:
+          type: string
+          enum: [enabled, paused, archived]
+        defaultBid:
+          type: number
+        impressions:
+          type: integer
+        clicks:
+          type: integer
+        spend:
+          type: number
+        revenue:
+          type: number
+        orders:
+          type: integer
+        acos:
+          type: number
+        roas:
+          type: number
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - campaignId
+        - name
+        - status
+        - defaultBid
+        - createdAt
+        - updatedAt
+
+    AdGroupListResponse:
+      type: object
+      properties:
+        adGroups:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdGroup"
+        total:
+          type: integer
+      required:
+        - adGroups
+        - total
+
+    CreateAdGroupBody:
+      type: object
+      properties:
+        campaignId:
+          type: integer
+        name:
+          type: string
+        defaultBid:
+          type: number
+      required:
+        - campaignId
+        - name
+        - defaultBid
+
+    UpdateAdGroupBody:
+      type: object
+      properties:
+        name:
+          type: string
+        status:
+          type: string
+          enum: [enabled, paused, archived]
+        defaultBid:
+          type: number
+
+    # ── Keyword ───────────────────────────────────────────────────────────────
+    Keyword:
+      type: object
+      properties:
+        id:
+          type: integer
+        adGroupId:
+          type: integer
+        campaignId:
+          type: integer
+        keywordText:
+          type: string
+        matchType:
+          type: string
+          enum: [exact, phrase, broad]
+        state:
+          type: string
+          enum: [enabled, paused, archived]
+        bid:
+          type: number
+        impressions:
+          type: integer
+        clicks:
+          type: integer
+        spend:
+          type: number
+        revenue:
+          type: number
+        orders:
+          type: integer
+        acos:
+          type: number
+        roas:
+          type: number
+        ctr:
+          type: number
+        cpc:
+          type: number
+        qualityScore:
+          type: number
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - adGroupId
+        - campaignId
+        - keywordText
+        - matchType
+        - state
+        - bid
+        - createdAt
+        - updatedAt
+
+    KeywordListResponse:
+      type: object
+      properties:
+        keywords:
+          type: array
+          items:
+            $ref: "#/components/schemas/Keyword"
+        total:
+          type: integer
+      required:
+        - keywords
+        - total
+
+    CreateKeywordBody:
+      type: object
+      properties:
+        adGroupId:
+          type: integer
+        campaignId:
+          type: integer
+        keywordText:
+          type: string
+        matchType:
+          type: string
+          enum: [exact, phrase, broad]
+        bid:
+          type: number
+      required:
+        - adGroupId
+        - campaignId
+        - keywordText
+        - matchType
+        - bid
+
+    UpdateKeywordBody:
+      type: object
+      properties:
+        state:
+          type: string
+          enum: [enabled, paused, archived]
+        bid:
+          type: number
+
+    KeywordMetrics:
+      type: object
+      properties:
+        keywordId:
+          type: integer
+        keywordText:
+          type: string
+        matchType:
+          type: string
+        bid:
+          type: number
+        impressions:
+          type: integer
+        clicks:
+          type: integer
+        spend:
+          type: number
+        revenue:
+          type: number
+        orders:
+          type: integer
+        acos:
+          type: number
+        roas:
+          type: number
+        ctr:
+          type: number
+        cpc:
+          type: number
+      required:
+        - keywordId
+        - keywordText
+        - matchType
+        - bid
+
+    # ── Reports ───────────────────────────────────────────────────────────────
+    PerformanceReport:
+      type: object
+      properties:
+        summary:
+          $ref: "#/components/schemas/MetricsSummary"
+        timeSeries:
+          type: array
+          items:
+            $ref: "#/components/schemas/TimeSeriesPoint"
+      required:
+        - summary
+        - timeSeries
+
+    MetricsSummary:
+      type: object
+      properties:
+        impressions:
+          type: integer
+        clicks:
+          type: integer
+        spend:
+          type: number
+        revenue:
+          type: number
+        orders:
+          type: integer
+        acos:
+          type: number
+        roas:
+          type: number
+        ctr:
+          type: number
+        cpc:
+          type: number
+        conversionRate:
+          type: number
+      required:
+        - impressions
+        - clicks
+        - spend
+        - revenue
+        - orders
+        - acos
+        - roas
+
+    TimeSeriesPoint:
+      type: object
+      properties:
+        date:
+          type: string
+          format: date
+        impressions:
+          type: integer
+        clicks:
+          type: integer
+        spend:
+          type: number
+        revenue:
+          type: number
+        orders:
+          type: integer
+        acos:
+          type: number
+        roas:
+          type: number
+      required:
+        - date
+        - impressions
+        - clicks
+        - spend
+        - revenue
+
+    # ── Dashboard ─────────────────────────────────────────────────────────────
+    DashboardSummary:
+      type: object
+      properties:
+        totalSpend:
+          type: number
+        totalRevenue:
+          type: number
+        totalOrders:
+          type: integer
+        totalImpressions:
+          type: integer
+        totalClicks:
+          type: integer
+        avgAcos:
+          type: number
+        avgRoas:
+          type: number
+        avgCtr:
+          type: number
+        activeCampaigns:
+          type: integer
+        pausedCampaigns:
+          type: integer
+        totalCampaigns:
+          type: integer
+        spendChange:
+          type: number
+        revenueChange:
+          type: number
+        acosChange:
+          type: number
+        roasChange:
+          type: number
+      required:
+        - totalSpend
+        - totalRevenue
+        - totalOrders
+        - totalImpressions
+        - totalClicks
+        - avgAcos
+        - avgRoas
+        - activeCampaigns
+        - totalCampaigns
+
+    SpendTrendPoint:
+      type: object
+      properties:
+        date:
+          type: string
+          format: date
+        spend:
+          type: number
+        revenue:
+          type: number
+        orders:
+          type: integer
+      required:
+        - date
+        - spend
+        - revenue
+        - orders
+
+    CampaignTypeBreakdown:
+      type: object
+      properties:
+        campaignType:
+          type: string
+        spend:
+          type: number
+        revenue:
+          type: number
+        campaigns:
+          type: integer
+        percentage:
+          type: number
+      required:
+        - campaignType
+        - spend
+        - revenue
+        - campaigns
+        - percentage
+
+    # ── Budget ────────────────────────────────────────────────────────────────
+    Budget:
+      type: object
+      properties:
+        id:
+          type: integer
+        accountId:
+          type: integer
+        campaignId:
+          type: integer
+        name:
+          type: string
+        budgetType:
+          type: string
+          enum: [daily, monthly, lifetime]
+        amount:
+          type: number
+        spent:
+          type: number
+        remaining:
+          type: number
+        utilizationPct:
+          type: number
+        alertThreshold:
+          type: number
+        isAlertEnabled:
+          type: boolean
+        startDate:
+          type: string
+          format: date
+        endDate:
+          type: string
+          format: date
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - accountId
+        - name
+        - budgetType
+        - amount
+        - spent
+        - remaining
+        - utilizationPct
+        - isAlertEnabled
+        - createdAt
+        - updatedAt
+
+    CreateBudgetBody:
+      type: object
+      properties:
+        accountId:
+          type: integer
+        campaignId:
+          type: integer
+        name:
+          type: string
+        budgetType:
+          type: string
+          enum: [daily, monthly, lifetime]
+        amount:
+          type: number
+        alertThreshold:
+          type: number
+        isAlertEnabled:
+          type: boolean
+        startDate:
+          type: string
+          format: date
+        endDate:
+          type: string
+          format: date
+      required:
+        - accountId
+        - name
+        - budgetType
+        - amount
+
+    UpdateBudgetBody:
+      type: object
+      properties:
+        name:
+          type: string
+        amount:
+          type: number
+        alertThreshold:
+          type: number
+        isAlertEnabled:
+          type: boolean
+        endDate:
+          type: string
+          format: date

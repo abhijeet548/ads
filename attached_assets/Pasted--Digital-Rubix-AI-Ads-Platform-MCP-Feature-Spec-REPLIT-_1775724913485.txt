@@ -1,0 +1,129 @@
+
+Digital Rubix
+AI Ads Platform — MCP Feature Spec
+
+REPLIT BUILD SPECIFICATION
+Full Campaign Creation & Management via Claude / ChatGPT
+Version 2.0  |  June 2025
+Prepared by: Gaurav Chopra, Digital Rubix
+1. Gap Analysis — What Is Built vs. What Is Needed
+The table below maps every required tool call for full end-to-end campaign creation across all 4 platforms. Green = already implemented by Replit. Orange = partially done. Red = completely missing and must be built.
+
+
+2. Google Ads — New Tool Specs
+These 10 new tools must be built and registered in the MCP server. All use Google Ads API v17 (GAQL / mutate endpoints) with the same OAuth token already stored in connected_accounts.
+
+
+3. Meta Ads — New Tool Specs
+Meta currently only has a shell meta_create_campaign tool — it creates the campaign object but cannot build ad sets, creatives, or ads. The full funnel below must be implemented.
+
+Meta Campaign Creation Flow (Sequential)
+Step 1: meta_get_account_info → Get currency, pixels, pages
+Step 2: meta_create_campaign (already built — shell)
+Step 3: meta_upload_asset → Upload images/videos
+Step 4: meta_create_ad_set → Define budget + targeting
+Step 5: meta_create_ad_creative → Build the visual ad
+Step 6: meta_create_ad → Pair ad set + creative → ready to review
+
+Tool: meta_create_ad_set
+Create an ad set inside an existing campaign with full audience targeting
+
+
+
+Tool: meta_create_ad_creative
+Create an ad creative (image, video, or carousel)
+
+
+
+Tool: meta_create_ad
+Create an ad by pairing an ad set with a creative
+
+
+
+Tool: meta_upload_asset
+Upload an image or video to the Meta ad account asset library
+
+
+
+Tool: meta_list_audiences
+List saved, custom, and lookalike audiences for an ad account
+
+
+
+Tool: meta_create_custom_audience
+Create a website custom audience using a Meta Pixel
+
+
+
+Tool: meta_update_ad_set
+Update an existing ad set budget, schedule, or targeting
+
+
+
+Tool: meta_list_ads
+List all ads under an ad set or campaign
+
+
+
+Tool: meta_duplicate
+Duplicate a campaign, ad set, or ad
+
+
+
+Tool: meta_get_account_info
+Get ad account details including timezone, currency, and pixel list
+
+
+
+4. LinkedIn Ads & TikTok Ads — New Tool Specs
+4A. LinkedIn Ads
+LinkedIn currently has list/analytics/pause/update. To create campaigns end-to-end the following tools are needed:
+
+
+
+4B. TikTok Ads
+TikTok currently has list/reports/pause/enable/update/list_ad_groups. Full creation flow requires:
+
+
+5. Full Campaign Creation Workflows
+These are the exact multi-step conversation flows that Claude / ChatGPT will execute when a user says "Create a Google Ads Search campaign for my real estate project."
+
+5A. Google Ads Search Campaign (Claude Conversation Flow)
+
+
+5B. Meta Ads Lead Generation Campaign
+
+
+5C. Cross-Platform Campaign (Google + Meta simultaneously)
+User says: "Launch my Dholera real estate campaign on both Google and Meta with ₹1000/day each."
+Claude calls meta_get_account_info and google_list_campaigns in parallel to assess accounts.
+Claude asks 5 questions: location targeting, audience interests, landing page, image asset URL, headline variants.
+Claude then runs the Google flow (Steps 3–9 above) and Meta flow (Steps 3–7 above) sequentially.
+Claude presents a unified summary: "Google campaign live (ID: G123), Meta campaign in review (ID: M456). Total daily budget: ₹2000."
+6. AI System Prompt & Prompting Layer
+This is arguably the most important part of the platform. The MCP server must expose a well-crafted system prompt that tells Claude how to behave as an ads expert. Without this, Claude will ask too many questions or make wrong assumptions.
+
+6A. MCP Server System Prompt
+The following system prompt must be embedded in the MCP server's tool manifest or injected as a system message. Replit should add this to the server_info description in the MCP protocol handshake:
+
+
+
+6B. Tool Description Strings (In MCP Manifest)
+Each tool in the MCP manifest must have a detailed description string — not just the function name. These descriptions are what Claude reads to decide which tool to use. Poor descriptions = wrong tool calls.
+
+
+7. Database Additions Required
+The current schema is sufficient for auth, billing, and basic tool logging. The following additions are needed to support full campaign creation workflows:
+
+
+8. Admin Panel Additions
+The current admin panel covers user management, billing, and tool call logs. The following additions make it a proper agency control room:
+
+
+9. Build Priority — Recommended Replit Sprint Order
+Replit should build in this exact order. Each sprint is a self-contained, testable milestone.
+
+
+
+Total New Tools to Build: 35
+

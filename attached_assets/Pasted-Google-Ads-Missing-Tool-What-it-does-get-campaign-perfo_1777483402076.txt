@@ -1,0 +1,57 @@
+Google Ads — Missing:
+Tool	What it does
+get_campaign_performance	Simple lookback-based performance (you use date ranges instead)
+analyze_wasted_spend	Finds underperforming keywords burning budget
+optimize_budget_allocation	Suggests budget reallocation across campaigns
+analyze_search_terms	Reviews search terms, finds negative keyword opportunities
+get_campaign_structure	Deep structure view (ad groups, keywords, ads, extensions)
+suggest_ad_content	AI-generated headline/description suggestions
+update_bid_strategy	Change bidding strategy on existing campaigns
+add_sitelinks	Sitelink ad extensions
+add_callout_extensions	Callout extensions
+add_structured_snippets	Structured snippet extensions
+list_campaign_extensions	Verify extensions on a campaign
+add_keywords / remove_keywords / update_keyword	Keyword editing (you only have add)
+add_negative_keywords / remove_negative_keywords	Negative keyword management
+add_pmax_search_themes / get_pmax_search_themes / remove_pmax_search_themes	PMax search themes
+add_pmax_audience_signal / get_pmax_audience_signals / remove_pmax_audience_signal	PMax audience signals
+search_audiences	Find in-market, affinity, custom audiences
+discover_existing_assets / validate_and_prepare_assets	Asset discovery & validation before PMax
+validate_video	YouTube video validation
+create_demandgen_campaign	Demand Gen campaigns
+create_youtube_campaign	YouTube-specific campaigns
+add_display_ad_group / add_display_ad	Display ad group & ad creation
+explain_performance_anomaly / get_benchmark_context	Performance intelligence
+get_business_profile / save_business_profile	Brand profile management
+LinkedIn Ads — Missing:
+Tool	What it does
+get_linkedin_campaign_performance	Simple lookback-based performance
+get_linkedin_organizations	Get linked company pages (you require user to know campaignGroupId)
+analyze_linkedin_wasted_spend	LinkedIn waste analysis
+get_linkedin_audience_insights	Audience demographics
+analyze_linkedin_creative_performance	Per-creative metrics
+research_business_for_linkedin_targeting	AI-recommended targeting from website
+generate_linkedin_ad_creatives	AI creative variations
+clone_linkedin_campaign / batch_update_linkedin_campaigns	Bulk management
+list_linkedin_campaign_groups	List campaign groups
+list_linkedin_conversions / associate_linkedin_conversion	Conversion tracking
+create_linkedin_video_campaign / create_linkedin_carousel_campaign	Video & carousel formats
+Meta Ads — Missing:
+Tool	What it does
+get_meta_campaign_performance	Simple lookback-based performance
+search_meta_targeting / browse_meta_targeting	Interest/behavior targeting search
+detect_meta_creative_fatigue	Creative fatigue detection
+get_meta_audience_insights / analyze_meta_audiences	Audience analysis
+analyze_meta_wasted_spend	Meta waste analysis
+optimize_meta_placements	Placement-level performance
+list_meta_instagram_accounts / list_meta_pixels	Account assets
+list_meta_lead_forms / get_meta_lead_form_submissions	Lead gen forms
+update_meta_campaign / update_meta_ad	Campaign & ad editing
+list_meta_ads (you have this) ✅	—
+Account & Monitoring — Missing entirely:
+Tool	What it does
+get_connections_status	Platform connectivity check
+get_usage_status	Tool quota check
+create_monitor / list_monitors	Metric alerts
+schedule_brief / generate_report_now	Automated reporting
+list_scheduled_tasks / manage_scheduled_task	Task management

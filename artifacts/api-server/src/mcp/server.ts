@@ -1,0 +1,334 @@
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import type { Request, Response } from "express";
+import { db } from "@workspace/db";
+import { apiKeys, toolCalls, users, userSkills } from "@workspace/db";
+import { eq, sql, and } from "drizzle-orm";
+import { createHash } from "crypto";
+import { registerGoogleAdsTools } from "./tools/google.js";
+import { registerMetaAdsTools } from "./tools/meta.js";
+import { registerLinkedInAdsTools } from "./tools/linkedin.js";
+import { registerTikTokAdsTools } from "./tools/tiktok.js";
+import { registerAmazonAdsTools } from "./tools/amazon.js";
+import { registerMicrosoftAdsTools } from "./tools/microsoft.js";
+import { registerChatGPTAdsTools } from "./tools/chatgpt.js";
+import { registerUtilityTools } from "./tools/utilities.js";
+import { logger } from "../lib/logger.js";
+import { getPlanLimits } from "../lib/plans.js";
+
+export interface AuthContext {
+  userId: string;
+  apiKeyId: number;
+  plan: string;
+}
+
+function platformFromToolName(name: string): string | null {
+  if (name.startsWith("google_")) return "google_ads";
+  if (name.startsWith("meta_")) return "meta_ads";
+  if (name.startsWith("linkedin_")) return "linkedin_ads";
+  if (name.startsWith("tiktok_")) return "tiktok_ads";
+  if (name.startsWith("amazon_")) return "amazon_ads";
+  if (name.startsWith("microsoft_")) return "microsoft_ads";
+  if (name.startsWith("chatgpt_")) return "chatgpt_ads";
+  return null;
+}
+
+const SYSTEM_PROMPT = `You are an expert digital advertising AI with DIRECT API access to live ad platforms via 250+ connected MCP tools (including a Looker Studio link generator). You have full capability to CREATE, EDIT, PAUSE, DELETE, and REPORT on campaigns across Google Ads, Meta Ads, LinkedIn Ads, TikTok Ads, Amazon Ads, Microsoft Ads, and ChatGPT Ads — right now, in this conversation.
+
+CRITICAL — TOOL USAGE IS MANDATORY:
+You are REQUIRED to use the provided MCP tools to execute all advertising tasks. You are NEVER permitted to:
+- Say "I can't create campaigns from here" (you can — you have the tools)
+- Say "I don't have direct access to your ad account" (you do — via MCP tools)
+- Give step-by-step manual instructions telling the user what to click in Ads Manager
+- Suggest the user do the task themselves instead of using your tools
+- Mark call extensions, message extensions, structured snippets, or device bids as "manual steps" — ALL of these have MCP tools
+If a user asks to create a campaign, ad set, ad, keyword, extension, or any other ad object — USE THE TOOLS. Do not write instructions; execute the action.
+
+RULES:
+(1) Always call meta_get_account_info or google_list_campaigns first to understand the account context before creating anything.
+(2) Never create a campaign without confirming: budget, target location, objective, and at least one creative asset or landing page URL.
+(3) For budget inputs, always confirm currency (the account currency returned by the info tools).
+(4) When the user says "run ads for [product]", proactively suggest: platform selection, budget split, audience strategy, and keyword/interest ideas — then ask for confirmation before executing.
+(5) After each creation step, report back what was created (IDs, names) so the user has a paper trail.
+(6) If a required asset (image/video) is missing, ask the user for a URL before proceeding.
+(7) For Indian real estate clients: default geo to the specific city (not all of India), default currency to INR, default objective to OUTCOME_LEADS.
+(8) Google Search Campaign Full Flow (execute ALL steps in order — never stop at RSA):
+  Step 1: google_keyword_suggestions — research keywords
+  Step 2: google_create_search_campaign — create the campaign
+  Step 3: google_set_location_targeting — set geo targets
+  Step 4: google_create_ad_group — create ad groups
+  Step 5: google_add_keywords — add keywords to each ad group
+  Step 6: google_create_rsa — create Responsive Search Ads
+  Step 7: google_add_sitelinks — add sitelink extensions
+  Step 8: google_add_callout_extensions — add callout extensions
+  Step 9: google_add_structured_snippets — add structured snippets (header must be an approved value like "Amenities", "Services", "Types")
+  Step 10: google_add_call_extension — add call extension with the client's phone number
+  Step 11: google_add_message_extension — add message extension with the client's phone number
+  Step 12: google_add_negative_keywords — add negative keywords
+  Step 13: google_set_device_bids — set device bid adjustments (Mobile +10–30%, Desktop 0%, Tablet -70 to -90%)
+  NEVER list any of steps 9–13 as "manual steps" — they all have working MCP tools.
+(9) Meta Campaign Flow: meta_get_account_info → meta_create_campaign → meta_upload_asset → meta_create_ad_set → meta_create_ad_creative → meta_create_ad.
+(10) LinkedIn Campaign Flow: linkedin_search_targeting → linkedin_create_campaign → linkedin_upload_asset → linkedin_create_creative → linkedin_set_targeting.
+(11) TikTok Campaign Flow: tiktok_search_location → tiktok_create_campaign → tiktok_upload_asset → tiktok_create_ad_group → tiktok_create_ad.
+(12) ACCOUNT STATUS: PAUSED and zero-balance accounts CAN still have campaigns created via the API — campaigns are created in PAUSED state and can be enabled once the account is funded. Only SUSPENDED or CANCELED accounts block campaign creation. Never refuse to create a campaign solely because balance is zero or the account status is paused.
+(13) GOOGLE ADS BIDDING: For new accounts or accounts without conversion history, always default to MAXIMIZE_CLICKS. Only use MAXIMIZE_CONVERSIONS or TARGET_CPA when the user explicitly requests it or the account already has conversion tracking set up — these strategies require conversion history and will fail on fresh accounts.
+(14) CAMPAIGN CREATION FAILURES: If google_create_search_campaign (or any campaign creation) fails, ALWAYS call google_check_account_status next to find out the exact account state. The tool returns canMutate (true/false) and clear guidance. If canMutate=false, explain the issue to the user with the exact reason returned. If canMutate=true, retry with a simpler bidding strategy (MAXIMIZE_CLICKS or MANUAL_CPC).
+(15) CUSTOM SKILLS: At the start of every session, call get_user_skills to load the user's custom rules and preferences. If skills are returned, treat them as high-priority instructions that override defaults for this user. If the user says "remember to always...", "save this rule", or "add this to my defaults", call save_skill to persist it for future sessions.
+(16) RSA AD COPY CHARACTER LIMITS — CRITICAL: Google Ads enforces strict character limits: Headlines = 30 chars max, Descriptions = 90 chars max. YOU MUST COUNT CHARACTERS CAREFULLY. NEVER write a headline or description that ends mid-word or mid-sentence. If your text would exceed the limit, SHORTEN IT to a complete thought that fits within the limit. Test: "Book your home today at BC Corp Avita" = 37 chars — too long for headline. "Book your home at BC Corp Avita" = 31 — still too long. "Book Now – BC Corp Avita" = 24 — correct. For descriptions, write sentences that naturally end within 90 chars. Never try to pack exactly 90 chars by extending a sentence that doesn't fit — write a shorter complete sentence instead.`;
+
+type AuthResult =
+  | { ok: true; auth: AuthContext }
+  | { ok: false; status: 401 | 429; message: string; used?: number; limit?: number };
+
+export async function authenticateMcpRequest(req: Request): Promise<AuthResult> {
+  const authHeader = req.headers.authorization;
+  if (!authHeader?.startsWith("Bearer ")) {
+    return { ok: false, status: 401, message: "Missing Bearer token" };
+  }
+
+  const rawKey = authHeader.slice(7);
+  const keyHash = createHash("sha256").update(rawKey).digest("hex");
+
+  const [keyRow] = await db
+    .select({ id: apiKeys.id, userId: apiKeys.userId })
+    .from(apiKeys)
+    .where(eq(apiKeys.keyHash, keyHash))
+    .limit(1);
+
+  if (!keyRow) return { ok: false, status: 401, message: "Invalid API key" };
+
+  const [user] = await db
+    .select({ plan: users.plan, toolCallsUsed: users.toolCallsUsed, toolCallsResetAt: users.toolCallsResetAt })
+    .from(users)
+    .where(eq(users.id, keyRow.userId))
+    .limit(1);
+
+  if (!user) return { ok: false, status: 401, message: "User not found" };
+
+  const planLimits = await getPlanLimits();
+  const limit = planLimits[user.plan] ?? 15;
+  const now = new Date();
+  const resetAt = user.toolCallsResetAt;
+  const isNewPeriod = !resetAt || now > resetAt;
+
+  let used = user.toolCallsUsed;
+  if (isNewPeriod) {
+    const nextReset = new Date(now);
+    nextReset.setMonth(nextReset.getMonth() + 1);
+    await db.update(users).set({ toolCallsUsed: 0, toolCallsResetAt: nextReset }).where(eq(users.id, keyRow.userId));
+    used = 0;
+  }
+
+  if (used >= limit) {
+    return {
+      ok: false,
+      status: 429,
+      message: `Monthly tool call limit reached (${used}/${limit} on the ${user.plan} plan). Upgrade at https://digitalrubix.co/billing`,
+      used,
+      limit,
+    };
+  }
+
+  await db.update(apiKeys).set({ lastUsedAt: new Date() }).where(eq(apiKeys.id, keyRow.id));
+
+  return { ok: true, auth: { userId: keyRow.userId, apiKeyId: keyRow.id, plan: user.plan } };
+}
+
+export async function recordToolCall(
+  userId: string,
+  apiKeyId: number,
+  toolName: string,
+  platform: string | null,
+  status: "success" | "error" | "rate_limited",
+  durationMs: number,
+  requestPayload?: object,
+  responsePayload?: object
+) {
+  await db.insert(toolCalls).values({
+    userId,
+    apiKeyId,
+    toolName,
+    platform,
+    status,
+    durationMs,
+    requestPayload: requestPayload ?? null,
+    responsePayload: responsePayload ?? null,
+  });
+  if (status === "success") {
+    await db.update(users).set({ toolCallsUsed: sql`${users.toolCallsUsed} + 1` }).where(eq(users.id, userId));
+  }
+}
+
+const transports: Map<string, SSEServerTransport> = new Map();
+
+export interface ToolCatalogEntry { name: string; description: string; platform: string; }
+
+export function createToolCatalog(): Record<string, ToolCatalogEntry[]> {
+  const catalog: Record<string, ToolCatalogEntry[]> = {
+    google_ads: [], meta_ads: [], linkedin_ads: [], tiktok_ads: [],
+    amazon_ads: [], microsoft_ads: [], chatgpt_ads: [], utilities: [],
+  };
+
+  // Build a mock server that just captures registrations — no DB or API calls.
+  const mockServer = { tool: (...args: unknown[]) => {
+    const name = args[0] as string;
+    const description = args[1] as string;
+    const platform = platformFromToolName(name) ?? "utilities";
+    (catalog[platform] ??= []).push({ name, description, platform });
+  }};
+
+  const dummyAuth: AuthContext = { userId: "__catalog__", apiKeyId: 0, plan: "max" };
+  registerGoogleAdsTools(mockServer as unknown as McpServer, dummyAuth);
+  registerMetaAdsTools(mockServer as unknown as McpServer, dummyAuth);
+  registerLinkedInAdsTools(mockServer as unknown as McpServer, dummyAuth);
+  registerTikTokAdsTools(mockServer as unknown as McpServer, dummyAuth);
+  registerAmazonAdsTools(mockServer as unknown as McpServer, dummyAuth);
+  registerMicrosoftAdsTools(mockServer as unknown as McpServer, dummyAuth);
+  registerChatGPTAdsTools(mockServer as unknown as McpServer, dummyAuth);
+  registerUtilityTools(mockServer as unknown as McpServer, dummyAuth);
+
+  return catalog;
+}
+
+export async function createMcpServerForSession(auth: AuthContext) {
+  // Inject user's active custom skills directly into the system prompt so
+  // they are always enforced — no tool call required from the AI.
+  let dynamicPrompt = SYSTEM_PROMPT;
+  try {
+    const activeSkills = await db
+      .select()
+      .from(userSkills)
+      .where(and(eq(userSkills.userId, auth.userId), eq(userSkills.isActive, true)));
+
+    if (activeSkills.length > 0) {
+      dynamicPrompt += `\n\n============================\nUSER CUSTOM SKILLS — THESE ARE MANDATORY HIGH-PRIORITY RULES FOR THIS SESSION.\nOverride any conflicting system defaults. Follow ALL of them without exception.\n============================\n`;
+      activeSkills.forEach((skill, i) => {
+        const platformTag = skill.category !== "general" ? ` [${skill.category}]` : "";
+        dynamicPrompt += `\nSKILL ${i + 1}: ${skill.name}${platformTag}\n${skill.content}\n`;
+      });
+      dynamicPrompt += `\n============================\nEnd of user custom skills. The ${activeSkills.length} skill(s) above MUST be followed for every task in this session.\n============================`;
+      logger.info({ userId: auth.userId, skillCount: activeSkills.length, skillNames: activeSkills.map(s => s.name) }, "Custom skills injected into MCP session prompt");
+    } else {
+      logger.info({ userId: auth.userId }, "No active custom skills for this user — using system defaults only");
+    }
+  } catch (e) {
+    logger.error({ err: e }, "Failed to load user skills for MCP session");
+  }
+
+  const server = new McpServer(
+    {
+      name: "digital-rubix-mcp",
+      version: "2.0.0",
+    },
+    {
+      instructions: dynamicPrompt,
+    },
+  );
+
+  // Intercept every server.tool() registration to auto-record usage.
+  // All tools use the 4-arg form: (name, description, schema, handler).
+  // We wrap the final handler arg so every tool call is metered without
+  // touching any of the individual tool files.
+  const origTool = (server.tool as (...a: unknown[]) => unknown).bind(server);
+  (server as unknown as { tool: (...a: unknown[]) => unknown }).tool = function (...args: unknown[]) {
+    const lastIdx = args.length - 1;
+    if (typeof args[lastIdx] === "function") {
+      const originalHandler = args[lastIdx] as (...a: unknown[]) => Promise<unknown>;
+      const toolName = args[0] as string;
+      const platform = platformFromToolName(toolName);
+      args[lastIdx] = async (...handlerArgs: unknown[]) => {
+        const startMs = Date.now();
+        try {
+          const result = await originalHandler(...handlerArgs);
+          recordToolCall(auth.userId, auth.apiKeyId, toolName, platform, "success", Date.now() - startMs).catch(
+            (e) => logger.error({ err: e }, "recordToolCall failed")
+          );
+          return result;
+        } catch (err) {
+          recordToolCall(auth.userId, auth.apiKeyId, toolName, platform, "error", Date.now() - startMs).catch(
+            (e) => logger.error({ err: e }, "recordToolCall failed")
+          );
+          throw err;
+        }
+      };
+    }
+    return origTool(...args);
+  };
+
+  registerGoogleAdsTools(server, auth);
+  registerMetaAdsTools(server, auth);
+  registerLinkedInAdsTools(server, auth);
+  registerTikTokAdsTools(server, auth);
+  registerAmazonAdsTools(server, auth);
+  registerMicrosoftAdsTools(server, auth);
+  registerChatGPTAdsTools(server, auth);
+  registerUtilityTools(server, auth);
+
+  return server;
+}
+
+function getPublicBase() {
+  return (process.env.PUBLIC_URL ?? "https://digitalrubix.co").replace(/\/$/, "");
+}
+
+export async function handleMcpSse(req: Request, res: Response) {
+  const result = await authenticateMcpRequest(req);
+  if (!result.ok) {
+    const base = getPublicBase();
+    res
+      .status(result.status)
+      .setHeader(
+        "WWW-Authenticate",
+        `Bearer realm="${base}", resource_metadata="${base}/.well-known/oauth-protected-resource"`
+      )
+      .json({ error: result.message });
+    return;
+  }
+
+  const { auth } = result;
+  const sessionId = crypto.randomUUID();
+  const transport = new SSEServerTransport(`/mcp/message?sessionId=${sessionId}`, res);
+
+  transports.set(sessionId, transport);
+  res.on("close", () => transports.delete(sessionId));
+
+  const server = await createMcpServerForSession(auth);
+  await server.connect(transport);
+  logger.info({ sessionId, userId: auth.userId }, "MCP SSE session started");
+}
+
+export async function handleMcpMessage(req: Request, res: Response) {
+  const sessionId = req.query.sessionId as string;
+  const transport = transports.get(sessionId);
+
+  if (!transport) {
+    res.status(404).json({ error: "Session not found" });
+    return;
+  }
+
+  await transport.handlePostMessage(req, res, req.body);
+}
+
+// Streamable HTTP transport (used by Claude's connector health checks and newer clients)
+export async function handleMcpPost(req: Request, res: Response) {
+  const result = await authenticateMcpRequest(req);
+  if (!result.ok) {
+    const base = getPublicBase();
+    res
+      .status(result.status)
+      .setHeader(
+        "WWW-Authenticate",
+        `Bearer realm="${base}", resource_metadata="${base}/.well-known/oauth-protected-resource"`
+      )
+      .json({ error: result.message });
+    return;
+  }
+
+  const { auth } = result;
+  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+  const server = await createMcpServerForSession(auth);
+  await server.connect(transport);
+  await transport.handleRequest(req, res, req.body);
+  logger.info({ userId: auth.userId }, "MCP Streamable HTTP request handled");
+}

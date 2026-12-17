@@ -1,0 +1,351 @@
+import { Router, type Request, type Response } from "express";
+import { randomUUID } from "crypto";
+import { db, pool, agentBatches, agentRuns, agentRunEvents, agentApprovals, agentPlaybooks, llmKeys, type AgentRun } from "@workspace/db";
+import { and, asc, desc, eq, inArray, isNull, or } from "drizzle-orm";
+import { requireSession, getSessionUser } from "../middlewares/sessionAuth.js";
+import { isAdminUser } from "../middlewares/adminOnly.js";
+import { encryptToken } from "../lib/tokenCrypto.js";
+import { BriefSchema, type Brief, type PlaybookDefinition, type Stage } from "../agentic/types.js";
+import { enqueue, enqueueMany, cancelRunJobs, queueStats } from "../agentic/queue.js";
+import {
+  getActivePlaybook, resolvePlaybookKey, savePlaybookVersion, checkPlaybookDefinition,
+} from "../agentic/playbooks/store.js";
+import { DEFAULT_PLAYBOOKS } from "../agentic/playbooks/defaults.js";
+import { accountGroupKey } from "../agentic/pipeline.js";
+import { missingBriefFields } from "../agentic/agents/validator.js";
+import { logEvent } from "../agentic/events.js";
+
+const router = Router();
+router.use(requireSession);
+
+const MAX_BATCH = Number(process.env.AGENTIC_MAX_BATCH ?? 5000);
+
+async function userOr401(req: Request, res: Response) {
+  const user = await getSessionUser(req);
+  if (!user) { res.status(401).json({ error: "Unauthorized" }); return null; }
+  return user;
+}
+
+async function ownRun(userId: string, runId: string): Promise<AgentRun | null> {
+  const [run] = await db.select().from(agentRuns).where(and(eq(agentRuns.id, runId), eq(agentRuns.userId, userId))).limit(1);
+  return run ?? null;
+}
+
+// ─────────────── Playbooks (trainer process) ───────────────
+
+router.get("/playbooks", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const out = [];
+  for (const p of DEFAULT_PLAYBOOKS) {
+    const active = await getActivePlaybook(user.id, p.key);
+    if (!active) continue;
+    const def = active.definition as PlaybookDefinition;
+    out.push({
+      key: active.key, id: active.id, version: active.version, name: active.name, platform: active.platform,
+      campaignType: active.campaignType, status: def.status, description: def.description,
+      customized: active.ownerUserId === user.id, requiredBriefFields: def.requiredBriefFields,
+    });
+  }
+  res.json({ playbooks: out });
+});
+
+router.get("/playbooks/:key", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const active = await getActivePlaybook(user.id, req.params.key);
+  if (!active) { res.status(404).json({ error: "Playbook not found" }); return; }
+  const versions = await db.select({ id: agentPlaybooks.id, version: agentPlaybooks.version, createdAt: agentPlaybooks.createdAt, ownerUserId: agentPlaybooks.ownerUserId })
+    .from(agentPlaybooks)
+    .where(and(eq(agentPlaybooks.key, req.params.key), or(isNull(agentPlaybooks.ownerUserId), eq(agentPlaybooks.ownerUserId, user.id))))
+    .orderBy(desc(agentPlaybooks.createdAt));
+  res.json({ playbook: active, versions });
+});
+
+router.put("/playbooks/:key", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const definition = req.body?.definition as PlaybookDefinition;
+  const errors = checkPlaybookDefinition(definition);
+  if (errors.length) { res.status(400).json({ error: "Invalid playbook", details: errors }); return; }
+  try {
+    const row = await savePlaybookVersion(user.id, req.params.key, definition, req.body?.name);
+    res.json({ playbook: row });
+  } catch (e) {
+    res.status(400).json({ error: (e as Error).message });
+  }
+});
+
+/** Reset to system default by deactivating the user's own versions. */
+router.delete("/playbooks/:key", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  await db.update(agentPlaybooks).set({ isActive: false })
+    .where(and(eq(agentPlaybooks.key, req.params.key), eq(agentPlaybooks.ownerUserId, user.id)));
+  res.json({ ok: true });
+});
+
+// ─────────────── Batches (bulk creation) ───────────────
+
+router.post("/batches", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const briefs = Array.isArray(req.body?.briefs) ? req.body.briefs : null;
+  if (!briefs || briefs.length === 0) { res.status(400).json({ error: "briefs[] is required" }); return; }
+  if (briefs.length > MAX_BATCH) { res.status(400).json({ error: `Max ${MAX_BATCH} briefs per batch` }); return; }
+
+  const rejected: { index: number; errors: string[] }[] = [];
+  const accepted: { brief: Brief; playbookId: number; platform: string; campaignType: string }[] = [];
+  const playbookCache = new Map<string, Awaited<ReturnType<typeof getActivePlaybook>>>();
+
+  for (let i = 0; i < briefs.length; i++) {
+    const parsed = BriefSchema.safeParse(briefs[i]);
+    if (!parsed.success) {
+      rejected.push({ index: i, errors: parsed.error.issues.map((x) => `${x.path.join(".")}: ${x.message}`) });
+      continue;
+    }
+    const key = resolvePlaybookKey(parsed.data.campaignType);
+    if (!key) { rejected.push({ index: i, errors: [`Unknown campaignType "${parsed.data.campaignType}"`] }); continue; }
+    if (!playbookCache.has(key)) playbookCache.set(key, await getActivePlaybook(user.id, key));
+    const pb = playbookCache.get(key);
+    if (!pb) { rejected.push({ index: i, errors: [`Playbook "${key}" not available`] }); continue; }
+    const missing = missingBriefFields(parsed.data, (pb.definition as PlaybookDefinition).requiredBriefFields);
+    if (missing.length) { rejected.push({ index: i, errors: [`Missing for ${pb.name}: ${missing.join(", ")}`] }); continue; }
+    accepted.push({ brief: parsed.data, playbookId: pb.id, platform: pb.platform, campaignType: pb.key });
+  }
+
+  if (accepted.length === 0) { res.status(400).json({ error: "No valid briefs", rejected }); return; }
+
+  const batchId = randomUUID();
+  await db.insert(agentBatches).values({
+    id: batchId, userId: user.id, name: String(req.body?.name ?? `Batch ${new Date().toISOString().slice(0, 16)}`).slice(0, 200),
+    totalRuns: accepted.length,
+  });
+
+  const runs = accepted.map((a) => ({
+    id: randomUUID(), batchId, userId: user.id, kind: "create", platform: a.platform, campaignType: a.campaignType,
+    playbookId: a.playbookId, adAccountId: a.brief.adAccountId ?? null, brief: a.brief,
+  }));
+  for (let i = 0; i < runs.length; i += 500) await db.insert(agentRuns).values(runs.slice(i, i + 500));
+  for (let i = 0; i < runs.length; i += 1000) {
+    await enqueueMany(runs.slice(i, i + 1000).map((r) => ({ runId: r.id, stage: "strategize" as const })));
+  }
+
+  res.status(201).json({ batchId, accepted: runs.length, rejected });
+});
+
+router.get("/batches", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const batches = await db.select().from(agentBatches).where(eq(agentBatches.userId, user.id)).orderBy(desc(agentBatches.createdAt)).limit(100);
+  const ids = batches.map((b) => b.id);
+  const counts = ids.length ? (await pool.query(
+    `SELECT batch_id, status, COUNT(*)::int AS n FROM agent_runs WHERE batch_id = ANY($1) AND kind <> 'optimize' GROUP BY batch_id, status`, [ids],
+  )).rows : [];
+  res.json({
+    batches: batches.map((b) => ({
+      ...b,
+      counts: Object.fromEntries(counts.filter((c: any) => c.batch_id === b.id).map((c: any) => [c.status, c.n])),
+    })),
+  });
+});
+
+// ─────────────── Runs ───────────────
+
+router.get("/runs", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const conds = [eq(agentRuns.userId, user.id)];
+  if (typeof req.query.status === "string") conds.push(eq(agentRuns.status, req.query.status));
+  if (typeof req.query.batchId === "string") conds.push(eq(agentRuns.batchId, req.query.batchId));
+  if (typeof req.query.kind === "string") conds.push(eq(agentRuns.kind, req.query.kind));
+  const limit = Math.min(Number(req.query.limit ?? 200), 1000);
+  const runs = await db.select({
+    id: agentRuns.id, batchId: agentRuns.batchId, kind: agentRuns.kind, platform: agentRuns.platform,
+    campaignType: agentRuns.campaignType, status: agentRuns.status, stage: agentRuns.stage, error: agentRuns.error,
+    brief: agentRuns.brief, llmCostMicros: agentRuns.llmCostMicros, sourceCampaignId: agentRuns.sourceCampaignId,
+    createdAt: agentRuns.createdAt, updatedAt: agentRuns.updatedAt,
+  }).from(agentRuns).where(and(...conds)).orderBy(desc(agentRuns.updatedAt)).limit(limit);
+  res.json({ runs });
+});
+
+router.get("/runs/:id", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const run = await ownRun(user.id, req.params.id);
+  if (!run) { res.status(404).json({ error: "Run not found" }); return; }
+  const events = await db.select().from(agentRunEvents).where(eq(agentRunEvents.runId, run.id)).orderBy(asc(agentRunEvents.id));
+  const approvals = await db.select().from(agentApprovals).where(eq(agentApprovals.runId, run.id)).orderBy(asc(agentApprovals.id));
+  res.json({ run, events, approvals });
+});
+
+type Decision = "approve" | "reject" | "revise";
+
+async function review(userId: string, run: AgentRun, decision: Decision, notes: string | undefined) {
+  if (run.status !== "awaiting_review") throw new Error(`Run is ${run.status}, not awaiting review`);
+  if (decision === "revise" && !notes?.trim()) throw new Error("Notes are required to request changes");
+
+  const [approval] = await db.insert(agentApprovals).values({
+    runId: run.id, action: run.kind === "optimize" ? "apply_optimization" : "go_live",
+    decision: decision === "approve" ? "approved" : decision === "reject" ? "rejected" : "revise",
+    reviewerUserId: userId, notes: notes ?? null,
+  }).returning();
+  await logEvent(run.id, "review", "approval", `Reviewer decision: ${decision}${notes ? ` — ${notes}` : ""}`);
+
+  if (decision === "approve") {
+    await db.update(agentRuns).set({ status: "approved", stage: "go_live", updatedAt: new Date() }).where(eq(agentRuns.id, run.id));
+    await enqueue({ runId: run.id, stage: "go_live", groupKey: accountGroupKey(run), approvalId: approval.id, priority: 50 });
+    return { runId: run.id };
+  }
+  if (decision === "reject") {
+    await db.update(agentRuns).set({ status: "rejected", reviewNotes: notes ?? null, updatedAt: new Date() }).where(eq(agentRuns.id, run.id));
+    return { runId: run.id };
+  }
+  // revise → new paused build with the reviewer's notes; the old paused entities stay paused (recorded on the old run).
+  const newId = randomUUID();
+  await db.insert(agentRuns).values({
+    id: newId, batchId: run.batchId, userId: run.userId, kind: "recreate", platform: run.platform, campaignType: run.campaignType,
+    playbookId: run.playbookId, adAccountId: run.adAccountId, brief: run.brief, strategy: run.strategy, research: run.research,
+    spec: run.spec, reviewNotes: notes!, sourceCampaignId: run.id, stage: "compose",
+  });
+  await db.update(agentRuns).set({ status: "rejected", reviewNotes: `Superseded by revision ${newId}: ${notes}`, updatedAt: new Date() })
+    .where(eq(agentRuns.id, run.id));
+  await logEvent(run.id, "review", "info", `Revision ${newId} created. Paused entities from this run were left paused: ${JSON.stringify(run.createdEntities)}`);
+  await enqueue({ runId: newId, stage: "compose", priority: 60 });
+  return { runId: newId };
+}
+
+router.post("/runs/:id/review", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const run = await ownRun(user.id, req.params.id);
+  if (!run) { res.status(404).json({ error: "Run not found" }); return; }
+  const decision = req.body?.decision as Decision;
+  if (!["approve", "reject", "revise"].includes(decision)) { res.status(400).json({ error: "decision must be approve | reject | revise" }); return; }
+  try {
+    res.json(await review(user.id, run, decision, req.body?.notes));
+  } catch (e) {
+    res.status(409).json({ error: (e as Error).message });
+  }
+});
+
+router.post("/runs/bulk-review", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const ids: string[] = Array.isArray(req.body?.runIds) ? req.body.runIds.slice(0, 2000) : [];
+  const decision = req.body?.decision as Decision;
+  if (!ids.length || !["approve", "reject"].includes(decision)) {
+    res.status(400).json({ error: "runIds[] and decision (approve | reject) required" }); return;
+  }
+  const runs = await db.select().from(agentRuns).where(and(eq(agentRuns.userId, user.id), inArray(agentRuns.id, ids)));
+  const results = [];
+  for (const run of runs) {
+    try { results.push({ id: run.id, ok: true, ...(await review(user.id, run, decision, req.body?.notes)) }); }
+    catch (e) { results.push({ id: run.id, ok: false, error: (e as Error).message }); }
+  }
+  res.json({ results });
+});
+
+router.post("/runs/:id/cancel", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const run = await ownRun(user.id, req.params.id);
+  if (!run) { res.status(404).json({ error: "Run not found" }); return; }
+  if (["live", "applied"].includes(run.status)) { res.status(409).json({ error: "Run is live; pause it in the ad platform instead" }); return; }
+  await cancelRunJobs(run.id);
+  await db.update(agentRuns).set({ status: "cancelled", updatedAt: new Date() }).where(eq(agentRuns.id, run.id));
+  res.json({ ok: true });
+});
+
+router.post("/runs/:id/retry", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const run = await ownRun(user.id, req.params.id);
+  if (!run) { res.status(404).json({ error: "Run not found" }); return; }
+  if (run.status !== "failed") { res.status(409).json({ error: "Only failed runs can be retried" }); return; }
+  if (run.stage === "go_live") { res.status(409).json({ error: "Go-live failures need a fresh approval: review the run again" }); return; }
+  await db.update(agentRuns).set({ status: "queued", error: null, updatedAt: new Date() }).where(eq(agentRuns.id, run.id));
+  await enqueue({ runId: run.id, stage: run.stage as Stage, groupKey: accountGroupKey(run) });
+  res.json({ ok: true });
+});
+
+router.post("/runs/:id/optimize", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const run = await ownRun(user.id, req.params.id);
+  if (!run || run.status !== "live") { res.status(409).json({ error: "Only live campaigns can be optimized" }); return; }
+  await enqueue({ runId: run.id, stage: "optimize", groupKey: accountGroupKey(run), priority: 80 });
+  res.json({ ok: true });
+});
+
+/** Rebuild a campaign (e.g. a live one) with an updated brief. Result is a new PAUSED build awaiting review. */
+router.post("/runs/:id/recreate", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const run = await ownRun(user.id, req.params.id);
+  if (!run) { res.status(404).json({ error: "Run not found" }); return; }
+  const parsed = BriefSchema.safeParse({ ...(run.brief as object), ...(req.body?.briefPatch ?? {}) });
+  if (!parsed.success) { res.status(400).json({ error: "Invalid brief", details: parsed.error.issues }); return; }
+  const newId = randomUUID();
+  await db.insert(agentRuns).values({
+    id: newId, batchId: run.batchId, userId: user.id, kind: "recreate", platform: run.platform, campaignType: run.campaignType,
+    playbookId: (await getActivePlaybook(user.id, run.campaignType))?.id ?? run.playbookId,
+    adAccountId: parsed.data.adAccountId ?? null, brief: parsed.data, reviewNotes: req.body?.notes ?? null,
+    sourceCampaignId: run.id,
+  });
+  await enqueue({ runId: newId, stage: "strategize", priority: 70 });
+  res.status(201).json({ runId: newId });
+});
+
+// ─────────────── AI keys (LLM pool) ───────────────
+
+router.get("/llm-keys", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const admin = await isAdminUser(user.id);
+  const rows = await db.select({
+    id: llmKeys.id, provider: llmKeys.provider, label: llmKeys.label, priority: llmKeys.priority, isActive: llmKeys.isActive,
+    cooldownUntil: llmKeys.cooldownUntil, lastError: llmKeys.lastError, requestsTotal: llmKeys.requestsTotal,
+    ownerUserId: llmKeys.ownerUserId, createdAt: llmKeys.createdAt,
+  }).from(llmKeys).where(admin ? or(isNull(llmKeys.ownerUserId), eq(llmKeys.ownerUserId, user.id)) : eq(llmKeys.ownerUserId, user.id))
+    .orderBy(asc(llmKeys.priority));
+  const env = {
+    anthropic: (process.env.ANTHROPIC_API_KEY ?? "").split(",").filter((s) => s.trim()).length,
+    openai: (process.env.OPENAI_API_KEY ?? "").split(",").filter((s) => s.trim()).length,
+  };
+  res.json({ keys: rows.map((r) => ({ ...r, shared: r.ownerUserId === null })), envKeys: env });
+});
+
+router.post("/llm-keys", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const { provider, label, key, priority, shared } = req.body ?? {};
+  if (!["anthropic", "openai"].includes(provider)) { res.status(400).json({ error: "provider must be anthropic or openai" }); return; }
+  if (typeof key !== "string" || key.trim().length < 20) { res.status(400).json({ error: "A valid API key is required" }); return; }
+  const owner = shared && (await isAdminUser(user.id)) ? null : user.id;
+  const [row] = await db.insert(llmKeys).values({
+    ownerUserId: owner, provider, label: String(label || `${provider} key`).slice(0, 100),
+    encryptedKey: encryptToken(key.trim())!, priority: Number(priority) || 100,
+  }).returning({ id: llmKeys.id });
+  res.status(201).json({ id: row.id });
+});
+
+router.patch("/llm-keys/:id", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const admin = await isAdminUser(user.id);
+  const id = Number(req.params.id);
+  const patch: Partial<typeof llmKeys.$inferInsert> = {};
+  if (typeof req.body?.isActive === "boolean") patch.isActive = req.body.isActive;
+  if (req.body?.priority !== undefined) patch.priority = Number(req.body.priority) || 100;
+  if (req.body?.clearCooldown) { patch.cooldownUntil = null; patch.lastError = null; }
+  await db.update(llmKeys).set(patch).where(and(eq(llmKeys.id, id),
+    admin ? or(isNull(llmKeys.ownerUserId), eq(llmKeys.ownerUserId, user.id)) : eq(llmKeys.ownerUserId, user.id)));
+  res.json({ ok: true });
+});
+
+router.delete("/llm-keys/:id", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const admin = await isAdminUser(user.id);
+  await db.delete(llmKeys).where(and(eq(llmKeys.id, Number(req.params.id)),
+    admin ? or(isNull(llmKeys.ownerUserId), eq(llmKeys.ownerUserId, user.id)) : eq(llmKeys.ownerUserId, user.id)));
+  res.json({ ok: true });
+});
+
+// ─────────────── Overview ───────────────
+
+router.get("/stats", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const { rows } = await pool.query(
+    `SELECT status, COUNT(*)::int AS n, COALESCE(SUM(llm_cost_micros),0)::bigint AS cost FROM agent_runs WHERE user_id = $1 GROUP BY status`, [user.id]);
+  res.json({
+    runs: Object.fromEntries(rows.map((r: any) => [r.status, r.n])),
+    llmCostUsd: rows.reduce((s: number, r: any) => s + Number(r.cost), 0) / 1_000_000,
+    queue: await queueStats(),
+  });
+});
+
+export default router;

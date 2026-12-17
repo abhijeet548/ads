@@ -1,0 +1,141 @@
+import { z } from "zod";
+
+/**
+ * Campaign specs: the ONLY thing the Copywriter/Composer agent produces.
+ * Budgets, account IDs, URLs from the brief and all created IDs are filled by code,
+ * never by the model. Structural limits live here; trainer-tunable limits live in playbooks.
+ */
+
+const matchType = z.enum(["BROAD", "PHRASE", "EXACT"]);
+const countryCode = z.string().regex(/^[A-Z]{2}$/, "must be a 2-letter ISO country code, e.g. IN");
+
+export const SPEC_SCHEMAS = {
+  google_search: z.object({
+    campaignName: z.string().min(3).max(120),
+    biddingStrategy: z.enum(["MAXIMIZE_CLICKS", "MAXIMIZE_CONVERSIONS", "TARGET_CPA", "MANUAL_CPC"]),
+    targetCpaMicros: z.number().int().positive().optional(),
+    locationIds: z.array(z.number().int()).min(1),
+    adGroups: z.array(z.object({
+      name: z.string().min(2).max(100),
+      cpcBidMicros: z.number().int().positive(),
+      keywords: z.array(z.object({ text: z.string().min(1).max(80), matchType })).min(3).max(30),
+      rsa: z.object({
+        headlines: z.array(z.string()).min(3).max(15),
+        descriptions: z.array(z.string()).min(2).max(4),
+        path1: z.string().max(15).optional(),
+        path2: z.string().max(15).optional(),
+      }),
+    })).min(1).max(10),
+    sitelinks: z.array(z.object({
+      linkText: z.string(), finalUrl: z.string().url(),
+      description1: z.string().optional(), description2: z.string().optional(),
+    })).max(8).default([]),
+    callouts: z.array(z.string()).max(10).default([]),
+    structuredSnippet: z.object({ header: z.string(), values: z.array(z.string()).min(3).max(10) }).optional(),
+    negativeKeywords: z.array(z.string()).max(100).default([]),
+  }),
+
+  google_pmax: z.object({
+    campaignName: z.string().min(3).max(120),
+    locationIds: z.array(z.number().int()).min(1),
+    headlines: z.array(z.string()).min(3).max(15),
+    descriptions: z.array(z.string()).min(2).max(5),
+    searchThemes: z.array(z.string().max(80)).max(25).default([]),
+  }),
+
+  google_display: z.object({
+    campaignName: z.string().min(3).max(120),
+    biddingStrategy: z.enum(["MAXIMIZE_CLICKS", "MAXIMIZE_CONVERSIONS", "MANUAL_CPM"]),
+    locationIds: z.array(z.number().int()).min(1),
+    adGroupName: z.string().min(2).max(100),
+    cpcBidMicros: z.number().int().positive(),
+  }),
+
+  google_demandgen: z.object({
+    campaignName: z.string().min(3).max(120),
+  }),
+
+  google_video: z.object({
+    campaignName: z.string().min(3).max(120),
+    targetLocations: z.array(z.string()).min(1),
+  }),
+
+  google_shopping: z.object({
+    campaignName: z.string().min(3).max(120),
+    countryOfSale: countryCode,
+    bidStrategy: z.enum(["TARGET_ROAS", "MAXIMIZE_CONVERSION_VALUE", "MANUAL_CPC"]),
+  }),
+
+  google_app: z.object({
+    campaignName: z.string().min(3).max(120),
+    adTexts: z.array(z.string()).min(1).max(4),
+  }),
+
+  meta_standard: z.object({
+    campaignName: z.string().min(3).max(120),
+    adSets: z.array(z.object({
+      name: z.string().min(2).max(100),
+      targeting: z.object({
+        countries: z.array(countryCode).min(1),
+        ageMin: z.number().int().min(13).max(65),
+        ageMax: z.number().int().min(18).max(65),
+        genders: z.array(z.union([z.literal(1), z.literal(2)])).optional(),
+        interests: z.array(z.object({ id: z.string(), name: z.string() })).max(25).optional(),
+      }),
+    })).min(1).max(5),
+    ads: z.array(z.object({
+      name: z.string().min(2).max(100),
+      adSetIndex: z.number().int().min(0),
+      imageIndex: z.number().int().min(0),
+      headline: z.string(),
+      primaryText: z.string(),
+      description: z.string().optional(),
+      callToAction: z.enum(["LEARN_MORE", "SIGN_UP", "GET_QUOTE", "CONTACT_US", "DOWNLOAD"]),
+    })).min(1).max(20),
+  }),
+
+  meta_leads: z.object({
+    campaignName: z.string().min(3).max(120),
+    adSetName: z.string().min(2).max(100),
+    adName: z.string().min(2).max(100),
+    adTitle: z.string(),
+    adBody: z.string(),
+    countries: z.array(countryCode).min(1),
+    ageMin: z.number().int().min(18).max(65),
+    ageMax: z.number().int().min(18).max(65),
+  }),
+} as const;
+
+export type SpecKind = keyof typeof SPEC_SCHEMAS;
+
+export function isSpecKind(k: string): k is SpecKind {
+  return k in SPEC_SCHEMAS;
+}
+
+/** Plain-language description of each spec shape for the composer prompt. */
+export const SPEC_GUIDE: Record<SpecKind, string> = {
+  google_search: `{
+  "campaignName": string,
+  "biddingStrategy": "MAXIMIZE_CLICKS" | "MAXIMIZE_CONVERSIONS" | "TARGET_CPA" | "MANUAL_CPC",
+  "targetCpaMicros"?: integer (only with TARGET_CPA),
+  "locationIds": integer[]  // ONLY criteria_id values from research.geoTargets
+  "adGroups": [{ "name", "cpcBidMicros": integer, "keywords": [{ "text", "matchType": "BROAD"|"PHRASE"|"EXACT" }],
+                 "rsa": { "headlines": string[], "descriptions": string[], "path1"?, "path2"? } }],
+  "sitelinks": [{ "linkText", "finalUrl", "description1"?, "description2"? }],
+  "callouts": string[],
+  "structuredSnippet"?: { "header": one of "Amenities","Brands","Courses","Degree programs","Destinations","Featured hotels","Insurance coverage","Models","Neighborhoods","Service catalog","Shows","Styles","Types", "values": string[] },
+  "negativeKeywords": string[]
+}`,
+  google_pmax: `{ "campaignName", "locationIds": integer[] (from research.geoTargets only), "headlines": string[], "descriptions": string[], "searchThemes": string[] }`,
+  google_display: `{ "campaignName", "biddingStrategy": "MAXIMIZE_CLICKS"|"MAXIMIZE_CONVERSIONS"|"MANUAL_CPM", "locationIds": integer[] (from research.geoTargets only), "adGroupName", "cpcBidMicros": integer }`,
+  google_demandgen: `{ "campaignName" }`,
+  google_video: `{ "campaignName", "targetLocations": string[] (location names from the brief) }`,
+  google_shopping: `{ "campaignName", "countryOfSale": "IN"|"US"|..., "bidStrategy": "TARGET_ROAS"|"MAXIMIZE_CONVERSION_VALUE"|"MANUAL_CPC" }`,
+  google_app: `{ "campaignName", "adTexts": string[] (1-4) }`,
+  meta_standard: `{
+  "campaignName",
+  "adSets": [{ "name", "targeting": { "countries": ["IN"], "ageMin", "ageMax", "genders"?: [1|2], "interests"?: [{ "id", "name" }] // ONLY items from research.metaInterests } }],
+  "ads": [{ "name", "adSetIndex": index into adSets, "imageIndex": index into brief.imageUrls, "headline", "primaryText", "description"?, "callToAction": "LEARN_MORE"|"SIGN_UP"|"GET_QUOTE"|"CONTACT_US"|"DOWNLOAD" }]
+}`,
+  meta_leads: `{ "campaignName", "adSetName", "adName", "adTitle", "adBody", "countries": ["IN"], "ageMin", "ageMax" }`,
+};

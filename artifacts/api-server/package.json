@@ -7,6 +7,7 @@
     "dev": "node -e \"import('node:child_process').then(m => { m.execSync('pnpm run build', { stdio: 'inherit' }); m.execSync('pnpm run start', { stdio: 'inherit', env: { ...process.env, NODE_ENV: 'development' } }); })\"",
     "build": "node ./build.mjs",
     "start": "node --enable-source-maps ./dist/index.mjs",
+    "worker": "node --enable-source-maps ./dist/worker.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {

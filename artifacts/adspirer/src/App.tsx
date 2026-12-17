@@ -22,6 +22,7 @@ import SignUpPage from "@/pages/sign-up";
 import OnboardingPage from "@/pages/onboarding";
 import PromptsPage from "@/pages/prompts";
 import SkillsPage from "@/pages/skills";
+import FactoryPage from "@/pages/factory";
 import { Layout } from "@/components/layout";
 
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, "");
@@ -120,6 +121,9 @@ function AppRoutes() {
       </Route>
       <Route path="/prompts">
         {() => <ProtectedRoute component={PromptsPage} />}
+      </Route>
+      <Route path="/factory">
+        {() => <ProtectedRoute component={FactoryPage} />}
       </Route>
       <Route path="/skills">
         {() => <ProtectedRoute component={SkillsPage} />}

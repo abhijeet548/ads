@@ -3,6 +3,8 @@ import { loadCredentials } from "./lib/loadCredentials.js";
 import { logger } from "./lib/logger.js";
 import { runMigrations } from "./lib/migrations.js";
 import { seedAdminUsers, seedDemoData } from "./lib/seed.js";
+import { seedDefaultPlaybooks } from "./agentic/playbooks/store.js";
+import { startWorkers } from "./agentic/worker.js";
 
 const rawPort = process.env["PORT"] || "8080";
 const port = Number(rawPort);
@@ -16,6 +18,7 @@ async function main() {
   await runMigrations();
   await seedAdminUsers();
   await seedDemoData();
+  await seedDefaultPlaybooks();
   const { default: app } = await import("./app.js");
   app.listen(port, (err) => {
     if (err) {
@@ -23,6 +26,7 @@ async function main() {
       process.exit(1);
     }
     logger.info({ port }, "Server listening");
+    if (process.env.AGENTIC_WORKERS_IN_API !== "false") startWorkers();
   });
 }
 

@@ -1,0 +1,416 @@
+import type { BuildStep, PlaybookDefinition } from "../types.js";
+
+/**
+ * System default playbooks — the starting "trainer process" for every campaign type.
+ * Trainers edit copies of these in the UI (Campaign Factory → Playbooks); edits are versioned.
+ *
+ * Template scope available to steps: brief, spec, entities, derived, defaults, item, $index.
+ */
+
+const G = "{{brief.adAccountId}}"; // Google customerId (optional — tool falls back to active account)
+
+const GOOGLE_RULES = [
+  "Every campaign is created PAUSED. Never propose enabling anything — a human reviews before go-live.",
+  "Bidding: new accounts or accounts without conversion tracking use MAXIMIZE_CLICKS. Use MAXIMIZE_CONVERSIONS / TARGET_CPA only if the brief says conversion tracking exists.",
+  "RSA headlines max 30 characters, descriptions max 90. Write complete thoughts that fit — never cut a word.",
+  "Include the business name or brand in at least 2 headlines and a clear call to action in at least 2.",
+  "Group keywords into tight themes (one intent per ad group). Prefer PHRASE and EXACT match; use BROAD only for discovery ad groups.",
+  "Always add negative keywords for job seekers, free, DIY, and competitor-irrelevant intents unless the brief says otherwise.",
+  "Never make claims (prices, discounts, awards, rankings) that are not in the brief.",
+];
+
+const META_RULES = [
+  "Every campaign, ad set and ad is created PAUSED. A human reviews before go-live.",
+  "Headline max 40 characters; keep primary text under 125 characters so it isn't truncated.",
+  "Use only interests returned in research.metaInterests (exact id + name). Never invent interest IDs.",
+  "Create 2-3 ad variations per ad set that test different angles (benefit, offer, social proof) when enough images exist.",
+  "Never make claims (prices, discounts, results) that are not in the brief. Follow Meta advertising policies: no personal-attribute targeting language (\"Are you overweight?\").",
+  "For Indian real estate briefs: target the specific city's country, age 25-60, and use GET_QUOTE or LEARN_MORE.",
+];
+
+const googleCampaignLocations: BuildStep = {
+  id: "locations", title: "Set location targeting", tool: "google_set_location_targeting",
+  args: { customerId: G, campaignId: "{{entities.campaignId}}", locations: "{{spec.locationIds}}" },
+};
+
+const googleEnable: BuildStep[] = [{
+  id: "enable_campaign", title: "Enable campaign", tool: "google_enable_campaign",
+  args: { customerId: G, campaignId: "{{entities.campaignId}}" },
+}];
+
+const metaEnableAll: BuildStep[] = [
+  { id: "enable_ads", title: "Enable ads", tool: "meta_enable_ad", forEach: "entities.adIds", args: { adId: "{{item}}" } },
+  { id: "enable_ad_sets", title: "Enable ad sets", tool: "meta_enable_ad_set", forEach: "entities.adSetIds", args: { adSetId: "{{item}}" } },
+  { id: "enable_campaign", title: "Enable campaign", tool: "meta_enable_campaign", args: { campaignId: "{{entities.campaignId}}" } },
+];
+
+const noText = { textLimits: [], counts: [], bannedPhrases: [], urlPaths: [] };
+
+// ───────────────────────────── Google ─────────────────────────────
+
+const googleSearch: PlaybookDefinition = {
+  description: "Google Search: keyword research → themed ad groups → RSAs → assets (sitelinks, callouts, snippets, call) → negatives.",
+  status: "stable",
+  specKind: "google_search",
+  requiredBriefFields: ["businessName", "product", "landingPageUrl", "dailyBudget", "locations"],
+  defaults: { phoneCountryCode: "IN", minAdGroups: 2 },
+  rules: GOOGLE_RULES,
+  research: { googleKeywords: true, googleGeo: true },
+  validation: {
+    textLimits: [
+      { path: "adGroups[].rsa.headlines[]", max: 30 },
+      { path: "adGroups[].rsa.descriptions[]", max: 90 },
+      { path: "adGroups[].keywords[].text", max: 80 },
+      { path: "sitelinks[].linkText", max: 25 },
+      { path: "sitelinks[].description1", max: 35 },
+      { path: "sitelinks[].description2", max: 35 },
+      { path: "callouts[]", max: 25 },
+      { path: "structuredSnippet.values[]", max: 25 },
+    ],
+    counts: [
+      { path: "adGroups[].rsa.headlines", min: 10 },
+      { path: "adGroups[].rsa.descriptions", min: 4 },
+      { path: "adGroups[].keywords", min: 5 },
+      { path: "sitelinks", min: 4 },
+      { path: "callouts", min: 4 },
+      { path: "negativeKeywords", min: 5 },
+    ],
+    bannedPhrases: ["click here", "guaranteed results", "best in the world"],
+    urlPaths: ["sitelinks[].finalUrl"],
+  },
+  buildSteps: [
+    {
+      id: "campaign", title: "Create search campaign", tool: "google_create_search_campaign",
+      args: {
+        customerId: G, campaignName: "{{spec.campaignName}}", dailyBudgetMicros: "{{derived.dailyBudgetMicros}}",
+        biddingStrategy: "{{spec.biddingStrategy}}", targetCpaMicros: "{{spec.targetCpaMicros}}",
+        startDate: "{{brief.startDate}}", endDate: "{{brief.endDate}}",
+      },
+      save: { key: "campaignId", from: "campaign_id" },
+    },
+    googleCampaignLocations,
+    {
+      id: "ad_groups", title: "Create ad groups", tool: "google_create_ad_group", forEach: "spec.adGroups",
+      args: { customerId: G, campaignId: "{{entities.campaignId}}", adGroupName: "{{item.name}}", cpcBidMicros: "{{item.cpcBidMicros}}" },
+      save: { key: "adGroupIds", from: "ad_group_id" },
+    },
+    {
+      id: "keywords", title: "Add keywords", tool: "google_add_keywords", forEach: "spec.adGroups",
+      args: { customerId: G, adGroupId: "{{entities.adGroupIds[$index]}}", keywords: "{{item.keywords}}" },
+    },
+    {
+      id: "rsas", title: "Create responsive search ads", tool: "google_create_rsa", forEach: "spec.adGroups",
+      args: {
+        customerId: G, adGroupId: "{{entities.adGroupIds[$index]}}", finalUrl: "{{brief.landingPageUrl}}",
+        headlines: "{{item.rsa.headlines}}", descriptions: "{{item.rsa.descriptions}}",
+        path1: "{{item.rsa.path1}}", path2: "{{item.rsa.path2}}",
+      },
+      save: { key: "adIds", from: "ad_id" },
+    },
+    {
+      id: "sitelinks", title: "Add sitelinks", tool: "google_add_sitelinks", when: "spec.sitelinks", optional: true,
+      args: { customerId: G, campaignId: "{{entities.campaignId}}", sitelinks: "{{spec.sitelinks}}" },
+    },
+    {
+      id: "callouts", title: "Add callouts", tool: "google_add_callout_extensions", when: "spec.callouts", optional: true,
+      args: { customerId: G, campaignId: "{{entities.campaignId}}", callouts: "{{spec.callouts}}" },
+    },
+    {
+      id: "snippets", title: "Add structured snippet", tool: "google_add_structured_snippets", when: "spec.structuredSnippet", optional: true,
+      args: { customerId: G, campaignId: "{{entities.campaignId}}", header: "{{spec.structuredSnippet.header}}", values: "{{spec.structuredSnippet.values}}" },
+    },
+    {
+      id: "call", title: "Add call asset", tool: "google_add_call_extension", when: "brief.phone", optional: true,
+      args: { customerId: G, campaignId: "{{entities.campaignId}}", phoneNumber: "{{brief.phone}}", countryCode: "{{defaults.phoneCountryCode}}" },
+    },
+    {
+      id: "negatives", title: "Add negative keywords", tool: "google_add_negative_keywords", when: "spec.negativeKeywords", optional: true,
+      args: { customerId: G, campaignId: "{{entities.campaignId}}", keywords: "{{spec.negativeKeywords}}", matchType: "PHRASE" },
+    },
+  ],
+  goLiveSteps: googleEnable,
+};
+
+const googlePmax: PlaybookDefinition = {
+  description: "Performance Max: asset group with headlines/descriptions, geo targeting and search themes.",
+  status: "stable",
+  specKind: "google_pmax",
+  requiredBriefFields: ["businessName", "product", "landingPageUrl", "dailyBudget", "locations"],
+  defaults: {},
+  rules: [...GOOGLE_RULES, "PMax: write 5+ headlines (≤30 chars) and 4+ descriptions (≤90 chars, first one ≤60). Search themes = high-intent phrases from research."],
+  research: { googleKeywords: true, googleGeo: true },
+  validation: {
+    textLimits: [
+      { path: "headlines[]", max: 30 },
+      { path: "descriptions[]", max: 90 },
+      { path: "descriptions[0]", max: 60 },
+    ],
+    counts: [{ path: "headlines", min: 5 }, { path: "descriptions", min: 4 }],
+    bannedPhrases: ["click here", "guaranteed results"],
+    urlPaths: [],
+  },
+  buildSteps: [
+    {
+      id: "campaign", title: "Create Performance Max campaign", tool: "google_create_pmax_campaign",
+      args: {
+        customerId: G, campaignName: "{{spec.campaignName}}", dailyBudgetMicros: "{{derived.dailyBudgetMicros}}",
+        finalUrl: "{{brief.landingPageUrl}}", headlines: "{{spec.headlines}}", descriptions: "{{spec.descriptions}}",
+        businessName: "{{derived.businessName25}}",
+      },
+      save: { key: "campaignId", from: "campaign_id" },
+    },
+    googleCampaignLocations,
+    {
+      id: "search_themes", title: "Add search themes", tool: "google_add_pmax_search_themes", when: "spec.searchThemes", optional: true,
+      args: { customerId: G, campaignId: "{{entities.campaignId}}", themes: "{{spec.searchThemes}}" },
+    },
+  ],
+  goLiveSteps: googleEnable,
+};
+
+const googleDisplay: PlaybookDefinition = {
+  description: "Display: campaign + geo + display ad group. Responsive display ads need uploaded image assets (added in review or a later playbook version).",
+  status: "beta",
+  specKind: "google_display",
+  requiredBriefFields: ["businessName", "product", "landingPageUrl", "dailyBudget", "locations"],
+  defaults: {},
+  rules: GOOGLE_RULES,
+  research: { googleGeo: true },
+  validation: noText,
+  buildSteps: [
+    {
+      id: "campaign", title: "Create display campaign", tool: "google_create_display_campaign",
+      args: { customerId: G, campaignName: "{{spec.campaignName}}", dailyBudgetMicros: "{{derived.dailyBudgetMicros}}", biddingStrategy: "{{spec.biddingStrategy}}" },
+      save: { key: "campaignId", from: "campaign_id" },
+    },
+    googleCampaignLocations,
+    {
+      id: "ad_group", title: "Create display ad group", tool: "google_create_ad_group",
+      args: { customerId: G, campaignId: "{{entities.campaignId}}", adGroupName: "{{spec.adGroupName}}", cpcBidMicros: "{{spec.cpcBidMicros}}", adGroupType: "DISPLAY_STANDARD" },
+      save: { key: "adGroupId", from: "ad_group_id" },
+    },
+  ],
+  goLiveSteps: googleEnable,
+};
+
+const googleDemandGen: PlaybookDefinition = {
+  description: "Demand Gen: campaign shell (paused). Asset groups/creatives are added before go-live.",
+  status: "beta",
+  specKind: "google_demandgen",
+  requiredBriefFields: ["businessName", "product", "landingPageUrl", "dailyBudget", "locations"],
+  defaults: {},
+  rules: GOOGLE_RULES,
+  research: {},
+  validation: noText,
+  buildSteps: [{
+    id: "campaign", title: "Create Demand Gen campaign", tool: "google_create_demandgen_campaign",
+    args: { customerId: G, campaignName: "{{spec.campaignName}}", dailyBudgetMicros: "{{derived.dailyBudgetMicros}}" },
+    save: { key: "campaignId", from: "campaign_id" },
+  }],
+  goLiveSteps: googleEnable,
+};
+
+const googleVideo: PlaybookDefinition = {
+  description: "YouTube video campaign from a YouTube video URL.",
+  status: "beta",
+  specKind: "google_video",
+  requiredBriefFields: ["businessName", "product", "landingPageUrl", "dailyBudget", "locations", "youtubeVideoUrl"],
+  defaults: {},
+  rules: GOOGLE_RULES,
+  research: {},
+  validation: noText,
+  buildSteps: [{
+    id: "campaign", title: "Create YouTube campaign", tool: "google_create_youtube_campaign",
+    args: {
+      customerId: G, campaignName: "{{spec.campaignName}}", dailyBudgetMicros: "{{derived.dailyBudgetMicros}}",
+      youtubeVideoUrl: "{{brief.youtubeVideoUrl}}", finalUrl: "{{brief.landingPageUrl}}", targetLocations: "{{spec.targetLocations}}",
+    },
+    save: { key: "campaignId", from: "campaign_id" },
+  }],
+  goLiveSteps: googleEnable,
+};
+
+const googleShopping: PlaybookDefinition = {
+  description: "Standard Shopping campaign linked to a Merchant Center account.",
+  status: "beta",
+  specKind: "google_shopping",
+  requiredBriefFields: ["businessName", "product", "landingPageUrl", "dailyBudget", "locations", "merchantCenterId"],
+  defaults: {},
+  rules: GOOGLE_RULES,
+  research: {},
+  validation: noText,
+  buildSteps: [{
+    id: "campaign", title: "Create Shopping campaign", tool: "google_create_shopping_campaign",
+    args: {
+      customerId: G, campaignName: "{{spec.campaignName}}", merchantCenterId: "{{brief.merchantCenterId}}",
+      dailyBudgetMicros: "{{derived.dailyBudgetMicros}}", countryOfSale: "{{spec.countryOfSale}}", bidStrategy: "{{spec.bidStrategy}}",
+    },
+    save: { key: "campaignId", from: "campaign_resource_name", transform: "lastSegment" },
+  }],
+  goLiveSteps: googleEnable,
+};
+
+const googleApp: PlaybookDefinition = {
+  description: "App campaign (installs) for Google Play or App Store.",
+  status: "beta",
+  specKind: "google_app",
+  requiredBriefFields: ["businessName", "product", "landingPageUrl", "dailyBudget", "locations", "appId", "appStore"],
+  defaults: {},
+  rules: GOOGLE_RULES,
+  research: {},
+  validation: { textLimits: [{ path: "adTexts[]", max: 25 }], counts: [], bannedPhrases: [], urlPaths: [] },
+  buildSteps: [{
+    id: "campaign", title: "Create App campaign", tool: "google_create_app_campaign",
+    args: {
+      customerId: G, campaignName: "{{spec.campaignName}}", appId: "{{brief.appId}}", appStore: "{{brief.appStore}}",
+      dailyBudgetMicros: "{{derived.dailyBudgetMicros}}", adTexts: "{{spec.adTexts}}", startDate: "{{brief.startDate}}",
+    },
+    save: { key: "campaignId", from: "campaign_resource_name", transform: "lastSegment" },
+  }],
+  goLiveSteps: googleEnable,
+};
+
+// ───────────────────────────── Meta ─────────────────────────────
+
+const META_STANDARD_VALIDATION = {
+  textLimits: [
+    { path: "ads[].headline", max: 40 },
+    { path: "ads[].primaryText", max: 125 },
+    { path: "ads[].description", max: 30 },
+  ],
+  counts: [{ path: "ads", min: 2 }],
+  bannedPhrases: ["click here", "guaranteed results", "are you overweight", "are you struggling"],
+  urlPaths: [],
+};
+
+function metaStandard(opts: {
+  description: string; status: "stable" | "beta"; objective: string; optimizationGoal: string;
+  conversionEvent?: string; extraRequired?: ("pixelId")[]; extraRules?: string[];
+}): PlaybookDefinition {
+  const A = "{{brief.adAccountId}}";
+  return {
+    description: opts.description,
+    status: opts.status,
+    specKind: "meta_standard",
+    requiredBriefFields: ["adAccountId", "metaPageId", "businessName", "product", "landingPageUrl", "dailyBudget", "locations", "imageUrls", ...(opts.extraRequired ?? [])],
+    defaults: { metaObjective: opts.objective, optimizationGoal: opts.optimizationGoal, conversionEvent: opts.conversionEvent },
+    rules: [...META_RULES, ...(opts.extraRules ?? [])],
+    research: { metaInterests: true },
+    validation: META_STANDARD_VALIDATION,
+    buildSteps: [
+      {
+        id: "campaign", title: "Create campaign", tool: "meta_create_campaign",
+        args: { accountId: A, name: "{{spec.campaignName}}", objective: "{{defaults.metaObjective}}" },
+        save: { key: "campaignId", from: "campaign_id" },
+      },
+      {
+        id: "images", title: "Upload images", tool: "meta_upload_asset", forEach: "brief.imageUrls",
+        args: { accountId: A, assetUrl: "{{item}}", type: "IMAGE", name: "{{spec.campaignName}} image {{$index}}" },
+        save: { key: "imageHashes", from: "image_hash" },
+      },
+      {
+        id: "ad_sets", title: "Create ad sets", tool: "meta_create_ad_set", forEach: "spec.adSets",
+        args: {
+          campaignId: "{{entities.campaignId}}", name: "{{item.name}}", dailyBudget: "{{derived.metaAdSetBudgetMinor}}",
+          optimizationGoal: "{{defaults.optimizationGoal}}", billingEvent: "IMPRESSIONS", targeting: "{{item.targeting}}",
+          pixelId: "{{brief.pixelId}}", conversionEvent: "{{defaults.conversionEvent}}",
+          startTime: "{{brief.startDate}}", endTime: "{{brief.endDate}}",
+        },
+        save: { key: "adSetIds", from: "ad_set_id" },
+      },
+      {
+        id: "creatives", title: "Create ad creatives", tool: "meta_create_ad_creative", forEach: "spec.ads",
+        args: {
+          accountId: A, name: "{{item.name}} creative", format: "SINGLE_IMAGE",
+          imageHash: "{{entities.imageHashes[item.imageIndex]}}", headline: "{{item.headline}}",
+          primaryText: "{{item.primaryText}}", description: "{{item.description}}", callToAction: "{{item.callToAction}}",
+          linkUrl: "{{brief.landingPageUrl}}", pageId: "{{brief.metaPageId}}",
+        },
+        save: { key: "creativeIds", from: "creative_id" },
+      },
+      {
+        id: "ads", title: "Create ads", tool: "meta_create_ad", forEach: "spec.ads",
+        args: {
+          accountId: A, adSetId: "{{entities.adSetIds[item.adSetIndex]}}", creativeId: "{{entities.creativeIds[$index]}}", name: "{{item.name}}",
+        },
+        save: { key: "adIds", from: "ad_id" },
+      },
+    ],
+    goLiveSteps: metaEnableAll,
+  };
+}
+
+const metaLeads: PlaybookDefinition = {
+  description: "Meta instant-form lead campaign (campaign + ad set + creative + ad in one step).",
+  status: "stable",
+  specKind: "meta_leads",
+  requiredBriefFields: ["adAccountId", "metaPageId", "leadFormId", "businessName", "product", "landingPageUrl", "dailyBudget", "locations", "imageUrls"],
+  defaults: {},
+  rules: [...META_RULES, "Lead ads: adBody ≤125 chars, lead with the offer, end with a clear reason to submit the form."],
+  research: {},
+  validation: {
+    textLimits: [{ path: "adTitle", max: 40 }, { path: "adBody", max: 125 }],
+    counts: [], bannedPhrases: META_STANDARD_VALIDATION.bannedPhrases, urlPaths: [],
+  },
+  buildSteps: [
+    {
+      id: "image", title: "Upload image", tool: "meta_upload_asset",
+      args: { accountId: "{{brief.adAccountId}}", assetUrl: "{{brief.imageUrls[0]}}", type: "IMAGE", name: "{{spec.campaignName}} image" },
+      save: { key: "imageHash", from: "image_hash" },
+    },
+    {
+      id: "lead_campaign", title: "Create lead campaign", tool: "meta_create_lead_ad_campaign",
+      args: {
+        accountId: "{{brief.adAccountId}}", campaignName: "{{spec.campaignName}}", adSetName: "{{spec.adSetName}}", adName: "{{spec.adName}}",
+        dailyBudgetCents: "{{derived.metaBudgetMinor}}", leadFormId: "{{brief.leadFormId}}", pageId: "{{brief.metaPageId}}",
+        imageHash: "{{entities.imageHash}}", adTitle: "{{spec.adTitle}}", adBody: "{{spec.adBody}}",
+        geoLocations: { countries: "{{spec.countries}}" }, ageMin: "{{spec.ageMin}}", ageMax: "{{spec.ageMax}}",
+      },
+      save: { key: "leadResult", from: "" },
+    },
+  ],
+  goLiveSteps: [
+    { id: "enable_ad", title: "Enable ad", tool: "meta_enable_ad", args: { adId: "{{entities.leadResult.ad_id}}" } },
+    { id: "enable_ad_set", title: "Enable ad set", tool: "meta_enable_ad_set", args: { adSetId: "{{entities.leadResult.ad_set_id}}" } },
+    { id: "enable_campaign", title: "Enable campaign", tool: "meta_enable_campaign", args: { campaignId: "{{entities.leadResult.campaign_id}}" } },
+  ],
+};
+
+export interface DefaultPlaybook {
+  key: string; platform: "google_ads" | "meta_ads"; campaignType: string; name: string; definition: PlaybookDefinition;
+}
+
+export const DEFAULT_PLAYBOOKS: DefaultPlaybook[] = [
+  { key: "google_search", platform: "google_ads", campaignType: "search", name: "Google Search", definition: googleSearch },
+  { key: "google_pmax", platform: "google_ads", campaignType: "performance_max", name: "Google Performance Max", definition: googlePmax },
+  { key: "google_display", platform: "google_ads", campaignType: "display", name: "Google Display", definition: googleDisplay },
+  { key: "google_demandgen", platform: "google_ads", campaignType: "demand_gen", name: "Google Demand Gen", definition: googleDemandGen },
+  { key: "google_video", platform: "google_ads", campaignType: "video", name: "Google YouTube / Video", definition: googleVideo },
+  { key: "google_shopping", platform: "google_ads", campaignType: "shopping", name: "Google Shopping", definition: googleShopping },
+  { key: "google_app", platform: "google_ads", campaignType: "app", name: "Google App", definition: googleApp },
+  { key: "meta_leads", platform: "meta_ads", campaignType: "leads", name: "Meta Leads (Instant Form)", definition: metaLeads },
+  {
+    key: "meta_traffic", platform: "meta_ads", campaignType: "traffic", name: "Meta Traffic",
+    definition: metaStandard({ description: "Meta website traffic: campaign → ad sets → image creatives → ads.", status: "stable", objective: "OUTCOME_TRAFFIC", optimizationGoal: "LINK_CLICKS" }),
+  },
+  {
+    key: "meta_sales", platform: "meta_ads", campaignType: "sales", name: "Meta Sales / Conversions",
+    definition: metaStandard({
+      description: "Meta conversions with Pixel (purchase/lead events).", status: "stable",
+      objective: "OUTCOME_SALES", optimizationGoal: "OFFSITE_CONVERSIONS", conversionEvent: "PURCHASE", extraRequired: ["pixelId"],
+      extraRules: ["Sales: the brief must include a Pixel ID; optimize for the PURCHASE event unless the trainer changes defaults.conversionEvent."],
+    }),
+  },
+  {
+    key: "meta_awareness", platform: "meta_ads", campaignType: "awareness", name: "Meta Awareness",
+    definition: metaStandard({ description: "Meta reach/awareness.", status: "beta", objective: "OUTCOME_AWARENESS", optimizationGoal: "REACH" }),
+  },
+  {
+    key: "meta_engagement", platform: "meta_ads", campaignType: "engagement", name: "Meta Engagement",
+    definition: metaStandard({ description: "Meta engagement (link-click optimized until post-engagement goal is added to tools).", status: "beta", objective: "OUTCOME_ENGAGEMENT", optimizationGoal: "LINK_CLICKS" }),
+  },
+  {
+    key: "meta_app", platform: "meta_ads", campaignType: "app_promotion", name: "Meta App Promotion",
+    definition: metaStandard({ description: "Meta app promotion (needs app promoted-object support in tools before go-live).", status: "beta", objective: "OUTCOME_APP_PROMOTION", optimizationGoal: "LINK_CLICKS" }),
+  },
+];

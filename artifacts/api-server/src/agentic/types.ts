@@ -1,0 +1,129 @@
+import { z } from "zod";
+
+export const PLATFORMS = ["google_ads", "meta_ads"] as const;
+export type Platform = (typeof PLATFORMS)[number];
+
+export const RUN_STATUSES = [
+  "queued", "running", "awaiting_review", "approved", "live", "applied",
+  "rejected", "failed", "cancelled",
+] as const;
+export type RunStatus = (typeof RUN_STATUSES)[number];
+
+/** Pipeline stages. Each is processed as one queue job. */
+export const STAGES = [
+  "strategize", "research", "compose", "validate", "build", "review", "go_live", "optimize", "done",
+] as const;
+export type Stage = (typeof STAGES)[number];
+
+/** Tools that make spend possible. Blocked by the bridge unless the job carries an approval. */
+export const GO_LIVE_TOOLS = new Set<string>([
+  "google_enable_campaign", "google_enable_ad_group", "google_enable_ad",
+  "meta_enable_campaign", "meta_enable_ad_set", "meta_enable_ad",
+]);
+
+/** Arguments that must be forced to PAUSED during build, whatever the spec says. */
+export const FORCE_PAUSED_ARGS: Record<string, Record<string, string>> = {
+  meta_create_campaign: { status: "PAUSED" },
+  meta_create_ad: { status: "PAUSED" },
+  google_create_youtube_campaign: { status: "PAUSED" },
+};
+
+/** What the user (or a CSV row) submits for one campaign. */
+export const BriefSchema = z.object({
+  campaignType: z.string().min(1),
+  adAccountId: z.string().optional(),
+  businessName: z.string().min(1),
+  product: z.string().min(1),
+  landingPageUrl: z.string().url(),
+  objective: z.string().optional(),
+  dailyBudget: z.number().positive(),          // in account currency units, e.g. 1500 (INR)
+  currency: z.string().optional(),
+  locations: z.array(z.string()).min(1),       // human names, resolved by research
+  language: z.string().optional(),
+  audience: z.string().optional(),
+  usps: z.array(z.string()).optional(),
+  offers: z.string().optional(),
+  phone: z.string().optional(),
+  imageUrls: z.array(z.string().url()).optional(),
+  videoUrls: z.array(z.string().url()).optional(),
+  startDate: z.string().optional(),
+  endDate: z.string().optional(),
+  // Meta specifics
+  metaPageId: z.string().optional(),
+  leadFormId: z.string().optional(),
+  pixelId: z.string().optional(),
+  // Google specifics
+  merchantCenterId: z.string().optional(),
+  appId: z.string().optional(),
+  appStore: z.enum(["GOOGLE_APP_STORE", "APPLE_APP_STORE"]).optional(),
+  youtubeVideoUrl: z.string().url().optional(),
+  // Free-form notes the trainer/user wants honoured
+  notes: z.string().optional(),
+});
+export type Brief = z.infer<typeof BriefSchema>;
+
+/** A text-length or count rule applied to the spec. Paths use dots and [] for arrays. */
+export interface TextRule { path: string; max: number; min?: number; }
+export interface CountRule { path: string; min?: number; max?: number; }
+
+export interface ValidationRules {
+  textLimits: TextRule[];
+  counts: CountRule[];
+  bannedPhrases: string[];
+  /** Spec paths whose values must be https URLs on the brief's domain or a subpath of it. */
+  urlPaths: string[];
+}
+
+/**
+ * One deterministic build step. `args` values may contain templates:
+ *   "{{spec.campaign.name}}", "{{entities.campaignId}}", "{{item.text}}", "{{brief.phone}}"
+ * A string that is exactly one template keeps the value's type (array/number/object).
+ */
+export interface BuildStep {
+  id: string;
+  title: string;
+  tool: string;
+  args: Record<string, unknown>;
+  /** Run once per element of this array path; element is available as `item`. */
+  forEach?: string;
+  /** Skip unless this path is truthy / non-empty. */
+  when?: string;
+  /**
+   * Save a value from the tool's JSON result into entities. Inside forEach the value is
+   * stored at entities[key][$index] (so retries stay idempotent).
+   */
+  save?: { key: string; from: string; transform?: "lastSegment" };
+  /** Failure of an optional step is logged but doesn't fail the run. */
+  optional?: boolean;
+}
+
+export interface PlaybookDefinition {
+  description: string;
+  status: "stable" | "beta";
+  /** Which composer/spec schema to use (see agents/specs.ts). */
+  specKind: string;
+  requiredBriefFields: (keyof Brief)[];
+  defaults: Partial<Brief> & Record<string, unknown>;
+  /** Trainer process rules — injected verbatim into every agent prompt for this playbook. */
+  rules: string[];
+  validation: ValidationRules;
+  /** Ordered steps executed during BUILD (everything paused). */
+  buildSteps: BuildStep[];
+  /** Steps executed during GO_LIVE (only after human approval). */
+  goLiveSteps: BuildStep[];
+  /** Research to run before composing. */
+  research: {
+    googleKeywords?: boolean;
+    googleGeo?: boolean;
+    metaInterests?: boolean;
+    metaGeo?: boolean;
+  };
+}
+
+export type Entities = Record<string, unknown>;
+
+export interface ToolResult {
+  ok: boolean;
+  text: string;
+  json: unknown | null;
+}

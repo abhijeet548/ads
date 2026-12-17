@@ -1,5 +1,6 @@
 import { pool } from "@workspace/db";
 import { logger } from "./logger.js";
+import { runAgenticMigrations } from "../agentic/migrations.js";
 
 export async function runMigrations(): Promise<void> {
   try {
@@ -53,6 +54,8 @@ export async function runMigrations(): Promise<void> {
       ALTER TABLE connected_accounts ADD COLUMN IF NOT EXISTS microsoft_account_id VARCHAR(100);
       ALTER TABLE connected_accounts ADD COLUMN IF NOT EXISTS chatgpt_account_id VARCHAR(100);
     `);
+
+    await runAgenticMigrations();
 
     logger.info("DB migrations applied");
   } catch (err) {

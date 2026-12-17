@@ -1,0 +1,118 @@
+import { pool } from "@workspace/db";
+
+/**
+ * Idempotent DDL for the agentic engine, applied at startup (mirrors lib/db/src/schema/agentic.ts
+ * so the app works even if `pnpm db:push` hasn't been run).
+ */
+export async function runAgenticMigrations(): Promise<void> {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS agent_playbooks (
+      id SERIAL PRIMARY KEY,
+      key VARCHAR(80) NOT NULL,
+      version INTEGER NOT NULL DEFAULT 1,
+      owner_user_id VARCHAR(36),
+      platform VARCHAR(30) NOT NULL,
+      campaign_type VARCHAR(50) NOT NULL,
+      name VARCHAR(200) NOT NULL,
+      definition JSON NOT NULL,
+      is_active BOOLEAN NOT NULL DEFAULT TRUE,
+      created_at TIMESTAMP NOT NULL DEFAULT NOW()
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS agent_playbooks_key_owner_version
+      ON agent_playbooks (key, owner_user_id, version);
+
+    CREATE TABLE IF NOT EXISTS agent_batches (
+      id VARCHAR(36) PRIMARY KEY,
+      user_id VARCHAR(36) NOT NULL,
+      name VARCHAR(200) NOT NULL,
+      status VARCHAR(30) NOT NULL DEFAULT 'running',
+      total_runs INTEGER NOT NULL DEFAULT 0,
+      created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS agent_batches_user_idx ON agent_batches (user_id);
+
+    CREATE TABLE IF NOT EXISTS agent_runs (
+      id VARCHAR(36) PRIMARY KEY,
+      batch_id VARCHAR(36),
+      user_id VARCHAR(36) NOT NULL,
+      kind VARCHAR(20) NOT NULL DEFAULT 'create',
+      platform VARCHAR(30) NOT NULL,
+      campaign_type VARCHAR(50) NOT NULL,
+      playbook_id INTEGER NOT NULL,
+      ad_account_id VARCHAR(100),
+      status VARCHAR(30) NOT NULL DEFAULT 'queued',
+      stage VARCHAR(30) NOT NULL DEFAULT 'strategize',
+      brief JSON NOT NULL,
+      strategy JSON,
+      research JSON,
+      spec JSON,
+      validation JSON,
+      created_entities JSON,
+      source_campaign_id VARCHAR(100),
+      error TEXT,
+      review_notes TEXT,
+      llm_cost_micros INTEGER NOT NULL DEFAULT 0,
+      created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS agent_runs_user_status_idx ON agent_runs (user_id, status);
+    CREATE INDEX IF NOT EXISTS agent_runs_batch_idx ON agent_runs (batch_id);
+
+    CREATE TABLE IF NOT EXISTS agent_run_events (
+      id SERIAL PRIMARY KEY,
+      run_id VARCHAR(36) NOT NULL,
+      stage VARCHAR(30) NOT NULL,
+      type VARCHAR(30) NOT NULL,
+      message TEXT NOT NULL,
+      data JSON,
+      created_at TIMESTAMP NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS agent_run_events_run_idx ON agent_run_events (run_id);
+
+    CREATE TABLE IF NOT EXISTS agent_jobs (
+      id SERIAL PRIMARY KEY,
+      run_id VARCHAR(36) NOT NULL,
+      stage VARCHAR(30) NOT NULL,
+      status VARCHAR(20) NOT NULL DEFAULT 'pending',
+      group_key VARCHAR(150),
+      priority INTEGER NOT NULL DEFAULT 100,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      max_attempts INTEGER NOT NULL DEFAULT 3,
+      run_after TIMESTAMP NOT NULL DEFAULT NOW(),
+      locked_by VARCHAR(100),
+      locked_at TIMESTAMP,
+      approval_id INTEGER,
+      last_error TEXT,
+      created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS agent_jobs_claim_idx ON agent_jobs (status, run_after, priority);
+
+    CREATE TABLE IF NOT EXISTS agent_approvals (
+      id SERIAL PRIMARY KEY,
+      run_id VARCHAR(36) NOT NULL,
+      action VARCHAR(30) NOT NULL,
+      decision VARCHAR(20) NOT NULL,
+      reviewer_user_id VARCHAR(36) NOT NULL,
+      notes TEXT,
+      payload JSON,
+      created_at TIMESTAMP NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS agent_approvals_run_idx ON agent_approvals (run_id);
+
+    CREATE TABLE IF NOT EXISTS llm_keys (
+      id SERIAL PRIMARY KEY,
+      owner_user_id VARCHAR(36),
+      provider VARCHAR(20) NOT NULL,
+      label VARCHAR(100) NOT NULL,
+      encrypted_key TEXT NOT NULL,
+      priority INTEGER NOT NULL DEFAULT 100,
+      is_active BOOLEAN NOT NULL DEFAULT TRUE,
+      cooldown_until TIMESTAMP,
+      last_error TEXT,
+      requests_total INTEGER NOT NULL DEFAULT 0,
+      created_at TIMESTAMP NOT NULL DEFAULT NOW()
+    );
+  `);
+}

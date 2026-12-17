@@ -86,6 +86,7 @@ const NAV_GROUPS: NavGroup[] = [
     icon: Brain,
     info: "Define custom brand rules, prompt suites, and AI client connectors",
     items: [
+      { name: "Campaign Factory", href: "/factory", info: "Agentic bulk campaign builder with playbooks and human review" },
       { name: "Agent Skills & Rules", href: "/skills", info: "Custom business rules and system prompt memory" },
       { name: "Production Prompts", href: "/prompts", info: "Ready-to-use prompt templates for search, budget, and creatives" },
       { name: "AI Client Setup", href: "/setup", info: "Connect Claude, Cursor, ChatGPT, Windsurf, or Gemini CLI" },
@@ -125,6 +126,7 @@ function getBreadcrumb(path: string, searchStr?: string): { section: string; tit
   if (path.startsWith("/dashboard")) return { section: "Analytics", title: "Executive Dashboard" };
   if (path.startsWith("/onboarding")) return { section: "Ad Networks", title: "Onboarding Wizard" };
   if (path.startsWith("/connections")) return { section: "Ad Networks", title: "Connected Accounts" };
+  if (path.startsWith("/factory")) return { section: "Agent Intelligence", title: "Campaign Factory" };
   if (path.startsWith("/skills")) return { section: "Agent Intelligence", title: "Agent Skills & Rules" };
   if (path.startsWith("/prompts")) return { section: "Agent Intelligence", title: "Production Prompts" };
   if (path.startsWith("/setup")) return { section: "Agent Intelligence", title: "AI Client Setup" };
@@ -208,7 +210,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const getActiveGroupId = (path: string) => {
     if (path.startsWith("/admin")) return "admin-hub";
     if (path.startsWith("/onboarding") || path.startsWith("/connections")) return "ad-networks";
-    if (path.startsWith("/skills") || path.startsWith("/prompts") || path.startsWith("/setup")) return "intelligence";
+    if (path.startsWith("/factory") || path.startsWith("/skills") || path.startsWith("/prompts") || path.startsWith("/setup")) return "intelligence";
     if (path.startsWith("/billing") || path.startsWith("/settings") || path.startsWith("/docs")) return "workspace";
     return "analytics";
   };

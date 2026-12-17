@@ -13,6 +13,14 @@ pnpm monorepo (Node 22+, TypeScript):
 - `lib/api-spec`, `lib/api-zod`, `lib/api-client-react` — OpenAPI spec, zod types, React Query client
 - `scripts` — utility scripts
 
+## Agentic Campaign Engine (core product direction)
+- Goal: bulk, agent-driven Google + Meta campaign creation that follows trainer playbooks, never goes live without human review.
+- Design + decisions: `docs/AGENTIC_ENGINE.md`. Code: `artifacts/api-server/src/agentic/`, API `routes/agentic.ts`, UI `artifacts/adspirer/src/pages/factory.tsx`.
+- Invariants — do not break:
+  - LLM only produces validated JSON specs; the deterministic Builder executes playbook steps. Never let an LLM call tools freely or invent IDs.
+  - Everything is created PAUSED. Enable/activate tools are blocked by `toolBridge.ts` unless the job carries an approved `agent_approvals` row.
+  - Trainer process lives in playbooks (versioned in DB); prefer changing playbooks over hardcoding behaviour.
+
 ## Local setup
 1. `cp .env.example .env` and fill in values (`SESSION_SECRET`: `openssl rand -hex 32`; set `ADMIN_SEED_PASSWORD` to seed admin users).
 2. Postgres 16 running with database `digital_rubix` (see `DATABASE_URL`).

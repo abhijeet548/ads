@@ -1,4 +1,4 @@
-import type { ZodType } from "zod";
+import type { ZodType, ZodTypeDef } from "zod";
 import { db, llmKeys } from "@workspace/db";
 import { and, asc, eq, isNull, or, lt, sql } from "drizzle-orm";
 import { decryptToken } from "../../lib/tokenCrypto.js";
@@ -179,7 +179,7 @@ export async function generateJson<T>(opts: {
   tier: Tier;
   system: string;
   prompt: string;
-  schema: ZodType<T>;
+  schema: ZodType<T, ZodTypeDef, unknown>;
   validate?: (value: T) => string[];
   maxRepairs?: number;
   onAttempt?: (info: { attempt: number; errors: string[]; usage: LlmUsage }) => void | Promise<void>;

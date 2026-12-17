@@ -1,4 +1,4 @@
-import type { ZodType } from "zod";
+import type { ZodType, ZodTypeDef } from "zod";
 import { pool } from "@workspace/db";
 
 /**
@@ -28,7 +28,7 @@ interface TaskRow { id: number; status: string; result: unknown; errors: unknown
  * result passes; otherwise (re)parks the task and throws BrainParkedError.
  */
 export async function resolveViaBrain<T>(opts: BrainKey & {
-  system: string; prompt: string; outputGuide: string; schema: ZodType<T>; validate?: (v: T) => string[];
+  system: string; prompt: string; outputGuide: string; schema: ZodType<T, ZodTypeDef, unknown>; validate?: (v: T) => string[];
 }): Promise<T> {
   const { rows } = await pool.query<TaskRow>(
     `SELECT id, status, result, errors FROM brain_tasks

@@ -805,7 +805,7 @@ function Campaigns({ onOpen }: { onOpen: (id: string) => void }) {
                 <TableRow key={r.id}>
                   <TableCell className="cursor-pointer" onClick={() => onOpen(r.id)}>
                     <div className="font-medium">{r.brief?.businessName} — {r.brief?.product}</div>
-                    {editing?.id === r.id && (
+                    {editing && editing.id === r.id && (
                       <div className="mt-2 flex gap-2" onClick={(e) => e.stopPropagation()}>
                         <Input autoFocus placeholder="e.g. raise budget 20%, add negatives for rentals" value={editing.text} onChange={(e) => setEditing({ id: r.id, text: e.target.value })} />
                         <Button size="sm" onClick={() => act.mutate({ id: r.id, path: "edit", body: { instruction: editing.text } })} disabled={!editing.text.trim()}>Propose</Button>

@@ -124,7 +124,9 @@ if (isProd) {
   const staticDir = path.join(__dirname, "public");
   if (fs.existsSync(staticDir)) {
     app.use(express.static(staticDir, { maxAge: "1d", etag: true }));
-    app.get("*", (_req, res) => {
+    // SPA fallback. Express 5 needs a named wildcard ("*" throws at startup); API/MCP paths keep their JSON 404.
+    app.get("/{*splat}", (req, res, next) => {
+      if (req.path.startsWith("/api/") || req.path.startsWith("/mcp/")) return next();
       res.sendFile(path.join(staticDir, "index.html"));
     });
   }

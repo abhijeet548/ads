@@ -113,6 +113,9 @@ event immediately and pings every 2.5 s through nginx (no buffering).
 Connector attempt 1 (17 Dec 2026): `/authorize` returned `invalid_client: unknown client_id` because the owner's email
 was typed into the claude.ai connector's **OAuth Client ID** field. Leave Client ID / Secret EMPTY: claude.ai uses dynamic
 client registration (`POST /register`). Verified: register → `/authorize` → 302 to `/sign-in` (test client deleted).
+Connector attempt 2: **connected** (client "Claude" registered 14:20 UTC). In claude.ai the tools list loads (Google ~90,
+Meta, LinkedIn, TikTok, Amazon, Microsoft, ChatGPT ads, cross-platform, factory_*). No ad platform connected yet.
+A few POST /mcp/sse 400s right before the first successful calls are claude.ai's transport negotiation; harmless.
 
 ## Owner preferences for working style
 - Writes in Hinglish; wants autonomous "do needful" work with decisions taken and explained briefly.
@@ -122,7 +125,8 @@ client registration (`POST /register`). Verified: register → `/authorize` → 
 
 ## Open items / next steps
 1. Owner: change the admin password in Settings (it was shared in chat).
-2. Owner: Cloudflare proxy ON + SSL/TLS Full (strict).
+2. Connect Google Ads + Meta in the app (needs step 4 first), then a paused test build via the connector.
+3. Owner: Cloudflare proxy ON + SSL/TLS Full (strict).
 3. Google Cloud OAuth client (redirect `https://digitalrubix.co/api/oauth/google/callback`) and Meta app
    (redirect `https://digitalrubix.co/api/oauth/meta/callback`); secrets go in Admin → Integrations (or `.env`).
 4. Collect account IDs (Google customer/MCC IDs, Cloud project + OAuth client; Meta business ID, act_ IDs, Page/IG IDs,

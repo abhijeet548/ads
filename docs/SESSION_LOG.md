@@ -150,6 +150,12 @@ Meta connect failed: dialog says `Invalid Scopes: leads_retrieval` → the Meta 
 only allow permissions added under Use cases). Needed for listing lead forms (`{page}/leadgen_forms`) and reading leads, so
 the fix is in the Meta app dashboard, not the code. Fallback if it can't be added: drop it from SCOPES temporarily.
 
+**Meta connected (15:23 UTC)** after the owner added leads_retrieval in the app's Use cases. Real OAuth, user "Gaurav Chopra".
+Read-only check: all scopes granted (ads_management, ads_read, business_management, pages_show_list, pages_read_engagement,
+leads_retrieval, + catalog_management, email). Reach: 561 ad accounts (435 active; 541 INR, 17 AED, 1 each VND/NOK/USD),
+821 Pages, 15 businesses (incl. Digital Rubix, Star Estate, Property Rubix). Long-lived token **expires 15 Feb 2027**
+(no refresh token on Meta: reconnect before then). Connect saves only the user; ad account/Page are chosen per brief.
+
 ## Owner preferences for working style
 - Writes in Hinglish; wants autonomous "do needful" work with decisions taken and explained briefly.
 - Hard rule: nothing that spends money goes live without his review (everything built PAUSED).
@@ -158,10 +164,8 @@ the fix is in the Meta app dashboard, not the code. Fallback if it can't be adde
 
 ## Open items / next steps
 1. Owner: change the admin password in Settings (it was shared in chat).
-2. Google Cloud OAuth client (redirect `https://digitalrubix.co/api/oauth/google/callback`) and Meta app
-   (redirect `https://digitalrubix.co/api/oauth/meta/callback`); keys in Admin → Integrations; then connect both in /connections.
-   Google: request Basic API access for real accounts. Meta: verify the connect works with the `scope` param (see note above).
-3. Collect account IDs (Google customer/MCC IDs; Meta business ID, act_ IDs, Page/IG IDs, Pixel IDs, lead form IDs).
-4. First paused test build through the claude.ai connector (connected); fix what live APIs reject.
+2. First paused test builds (one Google Search, one Meta Leads) from a real brief; fix what live APIs reject.
+3. Google: request Basic API access if Cloud shows Test access only (real accounts need it).
+4. Meta token expires 15 Feb 2027 → reconnect Meta before then (consider an expiry reminder in the app).
 5. Answer: which states are the projects RERA-registered in.
 6. Later: PMax image linking, Demand Gen video ads, replace legacy YouTube tool.

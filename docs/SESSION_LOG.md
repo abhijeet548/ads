@@ -120,7 +120,7 @@ A few POST /mcp/sse 400s right before the first successful calls are claude.ai's
 Cloudflare check (after owner said done): Cloudflare's own nameservers still return the origin IP and responses have no
 `cf-ray` → both records were still DNS only (grey). Owner fixed it; re-check passed: DNS → Cloudflare IPs, `server: cloudflare`
 + `cf-ray`, all pages/redirects/MCP OK, real visitor IPs restored in nginx logs, `certbot renew --dry-run` succeeds through
-Cloudflare. (SSL mode is Full or Full (strict): Flexible would loop; strict vs non-strict can't be seen from outside.)
+Cloudflare. Owner set SSL/TLS to **Full (strict)**; site re-checked OK.
 
 Google/Meta setup facts (for the owner guide): keys go in Admin → Integrations (stored encrypted in `platform_settings`,
 loaded into env at startup, applied immediately). Redirect URIs: Ads connect `https://digitalrubix.co/api/oauth/google/callback`,

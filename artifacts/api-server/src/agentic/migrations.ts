@@ -155,4 +155,42 @@ export async function runAgenticMigrations(): Promise<void> {
       created_at TIMESTAMP NOT NULL DEFAULT NOW()
     );
   `);
+
+  // Panel assistant (chat) + team members — mirrors lib/db/src/schema/chat.ts and users.team_*.
+  await pool.query(`
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS team_owner_id VARCHAR(36);
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS team_role VARCHAR(20);
+
+    CREATE TABLE IF NOT EXISTS chat_sessions (
+      id VARCHAR(36) PRIMARY KEY,
+      user_id VARCHAR(36) NOT NULL,
+      title VARCHAR(200) NOT NULL DEFAULT 'New chat',
+      created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS chat_sessions_user_idx ON chat_sessions (user_id, updated_at);
+
+    CREATE TABLE IF NOT EXISTS chat_messages (
+      id SERIAL PRIMARY KEY,
+      session_id VARCHAR(36) NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
+      role VARCHAR(16) NOT NULL,
+      text TEXT NOT NULL DEFAULT '',
+      attachments JSON DEFAULT '[]',
+      api_messages JSON DEFAULT '[]',
+      meta JSON DEFAULT '{}',
+      created_at TIMESTAMP NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS chat_messages_session_idx ON chat_messages (session_id, id);
+
+    CREATE TABLE IF NOT EXISTS chat_files (
+      id VARCHAR(36) PRIMARY KEY,
+      user_id VARCHAR(36) NOT NULL,
+      name VARCHAR(255) NOT NULL,
+      mime VARCHAR(120) NOT NULL,
+      size INTEGER NOT NULL,
+      stored_name VARCHAR(80) NOT NULL,
+      public_url VARCHAR(500),
+      created_at TIMESTAMP NOT NULL DEFAULT NOW()
+    );
+  `);
 }

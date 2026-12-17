@@ -107,6 +107,12 @@ pnpm 12 note: build scripts are approved through `allowBuilds` in `pnpm-workspac
 
 ## 4. Then continue with sections 3-6 above (Google app, Meta app, connect accounts, connect Claude).
 
+## Notes for this server (17 Dec 2026)
+- `scripts/deploy-vps.sh` stops if `pnpm db:push` asks a question (rename/drop): run `pnpm db:push` by hand and answer
+  carefully. New tables are also created at app startup. The script ends with a health check.
+- Chat uploads live in `/opt/ads/uploads` (`public/` = images served at `/uploads/…`, `private/` = other files). Not in git;
+  include it in server backups. nginx allows 50 MB bodies.
+
 ## Claude Code on the VPS (optional)
 Install the Claude Code CLI on the server and sign in with your Claude subscription to update, debug and redeploy
 directly on the server. Day-to-day AI work (brain tasks) runs through the claude.ai connector as described above.

@@ -10,7 +10,7 @@ import { DEFAULT_PLAYBOOKS } from "../playbooks/defaults.js";
  * before anything runs. It never executes; the UI shows the draft with a Submit button.
  */
 
-const OpSchema = z.discriminatedUnion("type", [
+export const OpSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("create"), brief: z.record(z.unknown()) }),
   z.object({ type: z.literal("edit"), runId: z.string(), instruction: z.string().min(3) }),
   z.object({ type: z.literal("optimize"), runId: z.string() }),

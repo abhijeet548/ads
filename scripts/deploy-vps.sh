@@ -10,7 +10,14 @@ cd "$(dirname "$0")/.."
 
 pnpm install --frozen-lockfile
 pnpm typecheck
-pnpm db:push
+# db:push must never take a decision on its own (it asks about renames/drops). Without a terminal it would stop
+# silently; catch that and stop the deploy before anything is rebuilt. New tables are also created at startup.
+push_out=$(pnpm db:push < /dev/null 2>&1) || true
+echo "$push_out"
+if echo "$push_out" | grep -qiE "renamed from another|created or renamed|data loss|are you sure|truncate"; then
+  echo "db:push needs a human decision. Run 'pnpm db:push' by hand, answer carefully, then re-run this script." >&2
+  exit 1
+fi
 
 # Web first; the API build wipes artifacts/api-server/dist, so the web app is copied in after it.
 PORT=8080 BASE_PATH=/ NODE_ENV=production pnpm --filter @workspace/adspirer run build
@@ -25,3 +32,11 @@ else
   pm2 start "node --enable-source-maps artifacts/api-server/dist/index.mjs" --name rubix --cwd "$PWD" --time
 fi
 pm2 save
+
+# Health check: say clearly if the new build did not come up.
+for i in $(seq 1 15); do
+  if curl -fsS -o /dev/null "http://127.0.0.1:8080/api/healthz"; then echo "Deploy OK: API healthy"; exit 0; fi
+  sleep 2
+done
+echo "DEPLOY PROBLEM: API not healthy after restart. Check: pm2 logs rubix --lines 50" >&2
+exit 1

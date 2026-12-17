@@ -12,3 +12,4 @@ export * from "./oauth_clients";
 export * from "./user_skills";
 export * from "./sessions";
 export * from "./agentic";
+export * from "./chat";

@@ -8,6 +8,7 @@ import paymentsRouter from "./payments.js";
 import skillsRouter from "./skills.js";
 import lookerRouter from "./looker.js";
 import agenticRouter from "./agentic.js";
+import assistantRouter from "./assistant.js";
 import googleOAuthRouter from "./oauth/google.js";
 import metaOAuthRouter from "./oauth/meta.js";
 import linkedinOAuthRouter from "./oauth/linkedin.js";
@@ -27,6 +28,7 @@ router.use("/payments", paymentsRouter);
 router.use("/skills", skillsRouter);
 router.use("/looker", lookerRouter);
 router.use("/agentic", agenticRouter);
+router.use("/assistant", assistantRouter);
 
 // Demo "simulate-connect" routes create fake accounts (mock tokens, fake customer IDs). Never in production:
 // the UI falls back to them when OAuth keys are missing and would report a fake account as "connected".

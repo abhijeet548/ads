@@ -152,3 +152,22 @@ export type AgentRunEvent = typeof agentRunEvents.$inferSelect;
 export type AgentJob = typeof agentJobs.$inferSelect;
 export type AgentApproval = typeof agentApprovals.$inferSelect;
 export type LlmKey = typeof llmKeys.$inferSelect;
+
+/** Claude-brain tasks parked for the claude.ai connector (created at startup by agentic/migrations.ts; declared here so
+ *  `drizzle-kit push` knows the table and never proposes renaming or dropping it). */
+export const brainTasks = pgTable("brain_tasks", {
+  id: serial("id").primaryKey(),
+  userId: varchar("user_id", { length: 36 }).notNull(),
+  runId: varchar("run_id", { length: 36 }),
+  stage: varchar("stage", { length: 60 }).notNull(),
+  kind: varchar("kind", { length: 30 }).notNull(),
+  status: varchar("status", { length: 20 }).notNull().default("pending"),
+  system: text("system").notNull(),
+  prompt: text("prompt").notNull(),
+  outputGuide: text("output_guide").notNull(),
+  result: json("result"),
+  errors: json("errors"),
+  attempts: integer("attempts").notNull().default(0),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [index("brain_tasks_open_idx").on(t.userId, t.status, t.id)]);

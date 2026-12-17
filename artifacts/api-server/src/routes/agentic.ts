@@ -1,4 +1,5 @@
 import { runPreflight } from "../agentic/accountChecks.js";
+import { actorOf } from "../lib/team.js";
 import { Router, type Request, type Response } from "express";
 import { randomUUID } from "crypto";
 import { db, pool, agentBatches, agentRuns, agentRunEvents, agentApprovals, agentPlaybooks, llmKeys, type AgentRun } from "@workspace/db";
@@ -26,10 +27,13 @@ router.use(requireSession);
 
 const MAX_BATCH = Number(process.env.AGENTIC_MAX_BATCH ?? 5000);
 
+// Everything here works in the user's WORKSPACE (team members use the owner's): id = workspace id.
+// actorId/canApprove identify the person, for approvals and audit.
 async function userOr401(req: Request, res: Response) {
   const user = await getSessionUser(req);
   if (!user) { res.status(401).json({ error: "Unauthorized" }); return null; }
-  return user;
+  const a = await actorOf(user);
+  return { ...user, id: a.workspaceId, actorId: a.actorId, canApprove: a.canApprove, role: a.role };
 }
 
 async function ownRun(userId: string, runId: string): Promise<AgentRun | null> {
@@ -68,6 +72,7 @@ router.get("/playbooks/:key", async (req, res) => {
 
 router.put("/playbooks/:key", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
+  if (user.role === "member") { res.status(403).json({ error: "Only the owner or a reviewer can change trainer playbooks." }); return; }
   const definition = req.body?.definition as PlaybookDefinition;
   const errors = checkPlaybookDefinition(definition);
   if (errors.length) { res.status(400).json({ error: "Invalid playbook", details: errors }); return; }
@@ -174,8 +179,9 @@ router.post("/runs/:id/review", async (req, res) => {
   if (!run) { res.status(404).json({ error: "Run not found" }); return; }
   const decision = req.body?.decision as Decision;
   if (!["approve", "reject", "revise"].includes(decision)) { res.status(400).json({ error: "decision must be approve | reject | revise" }); return; }
+  if (decision === "approve" && !user.canApprove) { res.status(403).json({ error: "Only the account owner or a reviewer can approve go-live. Ask them to approve this run." }); return; }
   try {
-    res.json(await review(user.id, run, decision, req.body?.notes));
+    res.json(await review(user.actorId, run, decision, req.body?.notes));
   } catch (e) {
     res.status(409).json({ error: (e as Error).message });
   }
@@ -209,10 +215,11 @@ router.post("/runs/bulk-review", async (req, res) => {
   if (!ids.length || !["approve", "reject"].includes(decision)) {
     res.status(400).json({ error: "runIds[] and decision (approve | reject) required" }); return;
   }
+  if (decision === "approve" && !user.canApprove) { res.status(403).json({ error: "Only the account owner or a reviewer can approve go-live." }); return; }
   const runs = await db.select().from(agentRuns).where(and(eq(agentRuns.userId, user.id), inArray(agentRuns.id, ids)));
   const results = [];
   for (const run of runs) {
-    try { results.push({ id: run.id, ok: true, ...(await review(user.id, run, decision, req.body?.notes)) }); }
+    try { results.push({ id: run.id, ok: true, ...(await review(user.actorId, run, decision, req.body?.notes)) }); }
     catch (e) { results.push({ id: run.id, ok: false, error: (e as Error).message }); }
   }
   res.json({ results });
@@ -283,7 +290,7 @@ router.post("/runs/:id/recreate", async (req, res) => {
 
 router.get("/llm-keys", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
-  const admin = await isAdminUser(user.id);
+  const admin = await isAdminUser(user.actorId);
   const rows = await db.select({
     id: llmKeys.id, provider: llmKeys.provider, label: llmKeys.label, priority: llmKeys.priority, isActive: llmKeys.isActive,
     cooldownUntil: llmKeys.cooldownUntil, lastError: llmKeys.lastError, requestsTotal: llmKeys.requestsTotal,
@@ -299,10 +306,11 @@ router.get("/llm-keys", async (req, res) => {
 
 router.post("/llm-keys", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
+  if (user.role === "member") { res.status(403).json({ error: "Only the owner or a reviewer can manage AI keys." }); return; }
   const { provider, label, key, priority, shared } = req.body ?? {};
   if (!["anthropic", "openai"].includes(provider)) { res.status(400).json({ error: "provider must be anthropic or openai" }); return; }
   if (typeof key !== "string" || key.trim().length < 20) { res.status(400).json({ error: "A valid API key is required" }); return; }
-  const owner = shared && (await isAdminUser(user.id)) ? null : user.id;
+  const owner = shared && (await isAdminUser(user.actorId)) ? null : user.id;
   const [row] = await db.insert(llmKeys).values({
     ownerUserId: owner, provider, label: String(label || `${provider} key`).slice(0, 100),
     encryptedKey: encryptToken(key.trim())!, priority: Number(priority) || 100,
@@ -312,7 +320,8 @@ router.post("/llm-keys", async (req, res) => {
 
 router.patch("/llm-keys/:id", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
-  const admin = await isAdminUser(user.id);
+  if (user.role === "member") { res.status(403).json({ error: "Only the owner or a reviewer can manage AI keys." }); return; }
+  const admin = await isAdminUser(user.actorId);
   const id = Number(req.params.id);
   const patch: Partial<typeof llmKeys.$inferInsert> = {};
   if (typeof req.body?.isActive === "boolean") patch.isActive = req.body.isActive;
@@ -325,7 +334,8 @@ router.patch("/llm-keys/:id", async (req, res) => {
 
 router.delete("/llm-keys/:id", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
-  const admin = await isAdminUser(user.id);
+  if (user.role === "member") { res.status(403).json({ error: "Only the owner or a reviewer can manage AI keys." }); return; }
+  const admin = await isAdminUser(user.actorId);
   await db.delete(llmKeys).where(and(eq(llmKeys.id, Number(req.params.id)),
     admin ? or(isNull(llmKeys.ownerUserId), eq(llmKeys.ownerUserId, user.id)) : eq(llmKeys.ownerUserId, user.id)));
   res.json({ ok: true });
@@ -355,11 +365,12 @@ router.post("/knowledge", async (req, res) => {
 
 router.post("/knowledge/:id/decide", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
+  if (user.role === "member") { res.status(403).json({ error: "Only the owner or a reviewer can approve knowledge." }); return; }
   const decision = req.body?.decision;
   if (!["approved", "rejected", "retired"].includes(decision)) { res.status(400).json({ error: "decision must be approved | rejected | retired" }); return; }
   const id = Number(req.params.id);
   const [item] = await db.select().from(knowledgeItems).where(eq(knowledgeItems.id, id)).limit(1);
-  const admin = await isAdminUser(user.id);
+  const admin = await isAdminUser(user.actorId);
   if (!item || (item.ownerUserId !== user.id && !(item.ownerUserId === null && admin))) { res.status(404).json({ error: "Not found" }); return; }
   await decideKnowledge(id, user.id, decision, { title: req.body?.title, content: req.body?.content });
   res.json({ ok: true });

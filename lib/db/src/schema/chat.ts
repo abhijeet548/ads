@@ -1,0 +1,42 @@
+import { pgTable, serial, varchar, text, integer, json, timestamp, index } from "drizzle-orm/pg-core";
+
+/**
+ * Assistant chat in the panel (ChatGPT-style). Sessions belong to one user.
+ * The assistant reads data and drafts operations; anything that changes an ad account goes through
+ * the normal engine (operations -> PAUSED build -> review), never directly from chat.
+ */
+export const chatSessions = pgTable("chat_sessions", {
+  id: varchar("id", { length: 36 }).primaryKey(),
+  userId: varchar("user_id", { length: 36 }).notNull(),
+  title: varchar("title", { length: 200 }).notNull().default("New chat"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [index("chat_sessions_user_idx").on(t.userId, t.updatedAt)]);
+
+export const chatMessages = pgTable("chat_messages", {
+  id: serial("id").primaryKey(),
+  sessionId: varchar("session_id", { length: 36 }).notNull().references(() => chatSessions.id, { onDelete: "cascade" }),
+  role: varchar("role", { length: 16 }).notNull(),            // user | assistant
+  text: text("text").notNull().default(""),                   // what the panel shows
+  attachments: json("attachments").$type<ChatAttachment[]>().default([]),
+  // Exact API messages of this turn (user content as sent, assistant blocks, tool results), replayed unchanged.
+  apiMessages: json("api_messages").$type<unknown[]>().default([]),
+  meta: json("meta").$type<Record<string, unknown>>().default({}), // tool activity, draft operations, usage
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [index("chat_messages_session_idx").on(t.sessionId, t.id)]);
+
+export const chatFiles = pgTable("chat_files", {
+  id: varchar("id", { length: 36 }).primaryKey(),
+  userId: varchar("user_id", { length: 36 }).notNull(),
+  name: varchar("name", { length: 255 }).notNull(),
+  mime: varchar("mime", { length: 120 }).notNull(),
+  size: integer("size").notNull(),
+  storedName: varchar("stored_name", { length: 80 }).notNull(),
+  publicUrl: varchar("public_url", { length: 500 }),           // images only (usable as ad creatives)
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export interface ChatAttachment { fileId: string; name: string; mime: string; size: number; url?: string }
+export type ChatSession = typeof chatSessions.$inferSelect;
+export type ChatMessage = typeof chatMessages.$inferSelect;
+export type ChatFile = typeof chatFiles.$inferSelect;

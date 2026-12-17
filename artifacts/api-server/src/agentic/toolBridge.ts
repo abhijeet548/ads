@@ -93,3 +93,35 @@ export async function callTool(ctx: CallContext, name: string, rawArgs: Record<s
   try { json = JSON.parse(text); } catch { /* plain-text result */ }
   return { ok: !res.isError, text, json };
 }
+
+// ── Read-only tool catalogue (panel assistant) ──
+// Only names that read: the assistant can look at accounts, never change them (changes go through operations + review).
+const READ_TOOL = /^(google|meta)_(list_|get_|search_|analyze_|check_|detect_|keyword_suggestions$)/;
+export function isReadOnlyTool(name: string): boolean {
+  return READ_TOOL.test(name) && !GO_LIVE_TOOLS.has(name);
+}
+
+function zodInfo(s: any): { type: string; optional: boolean; description?: string } {
+  let optional = false; let cur = s; const description = s?.description;
+  while (cur?._def && ["ZodOptional", "ZodDefault", "ZodNullable"].includes(cur._def.typeName)) {
+    optional = true; cur = cur._def.innerType;
+  }
+  const t = cur?._def?.typeName ?? "unknown";
+  const type = t === "ZodEnum" ? `one of ${JSON.stringify(cur._def.values)}`
+    : t === "ZodArray" ? `array of ${zodInfo(cur._def.type).type}` : t.replace(/^Zod/, "").toLowerCase();
+  return { type, optional, description: description ?? cur?.description };
+}
+
+export function readToolCatalogue(userId: string): { name: string; summary: string }[] {
+  return [...toolsFor(userId).values()].filter((t) => isReadOnlyTool(t.name)).sort((a, b) => a.name.localeCompare(b.name))
+    .map((t) => ({ name: t.name, summary: t.description.split(/(?<=\.)\s/)[0].slice(0, 160) }));
+}
+
+export function describeTool(userId: string, name: string) {
+  const t = toolsFor(userId).get(name);
+  if (!t) return null;
+  return {
+    name: t.name, description: t.description,
+    params: Object.entries(t.shape).map(([k, v]) => ({ name: k, ...zodInfo(v) })),
+  };
+}

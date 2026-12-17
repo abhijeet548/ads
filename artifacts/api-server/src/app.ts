@@ -13,6 +13,7 @@ import oauthServerRouter from "./routes/oauth-server.js";
 import { logger } from "./lib/logger.js";
 import { handleMcpSse, handleMcpMessage, handleMcpPost } from "./mcp/server.js";
 import { csrfOriginCheck } from "./middlewares/csrf.js";
+import { PUBLIC_UPLOADS } from "./agentic/chat/assistant.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -119,6 +120,13 @@ app.use("/", oauthServerRouter);
 app.get("/mcp/sse", (req, res) => { handleMcpSse(req, res); });
 app.post("/mcp/sse", (req, res) => { handleMcpPost(req, res); });
 app.post("/mcp/message", (req, res) => { handleMcpMessage(req, res); });
+
+// Chat-uploaded IMAGES only (ad creatives need a public URL; names are random). Other files stay private.
+app.use("/uploads", express.static(PUBLIC_UPLOADS, {
+  maxAge: "7d", index: false, dotfiles: "deny",
+  setHeaders: (res) => { res.setHeader("Cross-Origin-Resource-Policy", "cross-origin"); res.setHeader("X-Content-Type-Options", "nosniff"); },
+}));
+app.use("/uploads", (_req, res) => { res.status(404).end(); });
 
 if (isProd) {
   const staticDir = path.join(__dirname, "public");

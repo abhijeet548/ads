@@ -1,0 +1,220 @@
+import express, { Router, type Request, type Response } from "express";
+import fs from "fs/promises";
+import path from "path";
+import { randomUUID } from "crypto";
+import { hash } from "bcryptjs";
+import { db, users, chatSessions, chatMessages, chatFiles } from "@workspace/db";
+import { and, asc, desc, eq } from "drizzle-orm";
+import { getSessionUser } from "../middlewares/sessionAuth.js";
+import { actorOf } from "../lib/team.js";
+import { createId } from "../lib/id.js";
+import { submitOperations, type Operation } from "../agentic/service.js";
+import { logger } from "../lib/logger.js";
+import { PRIVATE_UPLOADS, PUBLIC_UPLOADS, NoChatKeyError, buildUserContent, filePath, ownFiles, runTurn, type Progress } from "../agentic/chat/assistant.js";
+
+/** Panel assistant (chat sessions, uploads) + team management. Mounted at /api/assistant. */
+const router = Router();
+
+async function actorOr401(req: Request, res: Response) {
+  const user = await getSessionUser(req);
+  if (!user) { res.status(401).json({ error: "Unauthorized" }); return null; }
+  return { user, ...(await actorOf(user)) };
+}
+
+async function ownSession(userId: string, id: string) {
+  const [s] = await db.select().from(chatSessions).where(and(eq(chatSessions.id, id), eq(chatSessions.userId, userId))).limit(1);
+  return s ?? null;
+}
+
+// In-memory turn state (one API process). A session runs one turn at a time.
+const busy = new Map<string, Progress[]>();
+
+router.get("/me", async (req, res) => {
+  const a = await actorOr401(req, res); if (!a) return;
+  res.json({ email: a.email, name: a.name, role: a.role, canApprove: a.canApprove, isOwner: a.isOwner });
+});
+
+// ── Sessions (private to the person, not the workspace) ──
+router.get("/sessions", async (req, res) => {
+  const a = await actorOr401(req, res); if (!a) return;
+  const rows = await db.select().from(chatSessions).where(eq(chatSessions.userId, a.actorId)).orderBy(desc(chatSessions.updatedAt)).limit(200);
+  res.json({ sessions: rows.map((s) => ({ ...s, busy: busy.has(s.id) })) });
+});
+
+router.post("/sessions", async (req, res) => {
+  const a = await actorOr401(req, res); if (!a) return;
+  const [s] = await db.insert(chatSessions).values({ id: randomUUID(), userId: a.actorId, title: String(req.body?.title ?? "New chat").slice(0, 200) || "New chat" }).returning();
+  res.status(201).json({ session: s });
+});
+
+router.patch("/sessions/:id", async (req, res) => {
+  const a = await actorOr401(req, res); if (!a) return;
+  const title = String(req.body?.title ?? "").trim().slice(0, 200);
+  if (!title) { res.status(400).json({ error: "title required" }); return; }
+  const [s] = await db.update(chatSessions).set({ title }).where(and(eq(chatSessions.id, req.params.id), eq(chatSessions.userId, a.actorId))).returning();
+  if (!s) { res.status(404).json({ error: "Chat not found" }); return; }
+  res.json({ session: s });
+});
+
+router.delete("/sessions/:id", async (req, res) => {
+  const a = await actorOr401(req, res); if (!a) return;
+  if (busy.has(req.params.id)) { res.status(409).json({ error: "This chat is still working. Try again in a moment." }); return; }
+  await db.delete(chatSessions).where(and(eq(chatSessions.id, req.params.id), eq(chatSessions.userId, a.actorId)));
+  res.json({ ok: true });
+});
+
+router.get("/sessions/:id/messages", async (req, res) => {
+  const a = await actorOr401(req, res); if (!a) return;
+  const s = await ownSession(a.actorId, req.params.id);
+  if (!s) { res.status(404).json({ error: "Chat not found" }); return; }
+  const rows = await db.select({ id: chatMessages.id, role: chatMessages.role, text: chatMessages.text, attachments: chatMessages.attachments, meta: chatMessages.meta, createdAt: chatMessages.createdAt })
+    .from(chatMessages).where(eq(chatMessages.sessionId, s.id)).orderBy(asc(chatMessages.id));
+  res.json({ session: s, messages: rows, busy: busy.has(s.id), progress: busy.get(s.id) ?? [] });
+});
+
+// Send a message. The turn runs in the background (Cloudflare cuts requests at 100 s); the page polls /messages.
+router.post("/sessions/:id/messages", async (req, res) => {
+  const a = await actorOr401(req, res); if (!a) return;
+  const s = await ownSession(a.actorId, req.params.id);
+  if (!s) { res.status(404).json({ error: "Chat not found" }); return; }
+  if (busy.has(s.id)) { res.status(409).json({ error: "Still answering the last message." }); return; }
+  const text = String(req.body?.text ?? "").slice(0, 50_000);
+  const fileIds: string[] = Array.isArray(req.body?.fileIds) ? req.body.fileIds.map(String) : [];
+  if (!text.trim() && !fileIds.length) { res.status(400).json({ error: "Type a message or attach a file" }); return; }
+  const files = await ownFiles(a.actorId, fileIds);
+  const progress: Progress[] = [{ at: Date.now(), step: "Reading your message…" }];
+  busy.set(s.id, progress);
+  try {
+    const content = await buildUserContent(text, files);
+    const attachments = files.map((f) => ({ fileId: f.id, name: f.name, mime: f.mime, size: f.size, url: f.publicUrl ?? undefined }));
+    const [msg] = await db.insert(chatMessages).values({ sessionId: s.id, role: "user", text, attachments, apiMessages: [{ role: "user", content }] }).returning({ id: chatMessages.id });
+    const first = (await db.select({ id: chatMessages.id }).from(chatMessages).where(eq(chatMessages.sessionId, s.id)).limit(2)).length === 1;
+    await db.update(chatSessions).set({ updatedAt: new Date(), ...(first && s.title === "New chat" ? { title: (text.trim() || files[0]?.name || "New chat").replace(/\s+/g, " ").slice(0, 60) } : {}) }).where(eq(chatSessions.id, s.id));
+    res.status(202).json({ messageId: msg.id });
+  } catch (e) {
+    busy.delete(s.id);
+    res.status(500).json({ error: (e as Error).message }); return;
+  }
+
+  // Background turn. Tools run in the WORKSPACE (owner's ad accounts); the chat itself stays the person's.
+  void (async () => {
+    try {
+      const result = await runTurn({
+        userId: a.workspaceId, sessionId: s.id,
+        onProgress: (step) => { progress.push({ at: Date.now(), step }); if (progress.length > 50) progress.shift(); },
+      });
+      await db.insert(chatMessages).values({ sessionId: s.id, role: "assistant", text: result.text, apiMessages: result.apiMessages as unknown[], meta: result.meta as unknown as Record<string, unknown> });
+    } catch (e) {
+      const msg = e instanceof NoChatKeyError ? e.message : `Something went wrong: ${(e as Error).message}`.slice(0, 1000);
+      logger.warn({ sessionId: s.id, err: (e as Error).message }, "chat turn failed");
+      // No apiMessages: a failed turn is not replayed; the user's message stays and the next turn continues from it.
+      await db.insert(chatMessages).values({ sessionId: s.id, role: "assistant", text: msg, meta: { error: true } });
+    } finally {
+      busy.delete(s.id);
+      await db.update(chatSessions).set({ updatedAt: new Date() }).where(eq(chatSessions.id, s.id));
+    }
+  })();
+});
+
+// Submit the draft saved on an assistant message: exactly that draft, once. The engine then builds PAUSED for review.
+const submitting = new Set<number>();
+router.post("/sessions/:id/messages/:mid/submit", async (req, res) => {
+  const a = await actorOr401(req, res); if (!a) return;
+  const s = await ownSession(a.actorId, req.params.id);
+  if (!s) { res.status(404).json({ error: "Chat not found" }); return; }
+  const mid = Number(req.params.mid);
+  const [m] = await db.select().from(chatMessages).where(and(eq(chatMessages.id, mid), eq(chatMessages.sessionId, s.id))).limit(1);
+  const meta = (m?.meta ?? {}) as Record<string, any>;
+  if (!m || !meta.drafts?.operations?.length) { res.status(404).json({ error: "No draft on this message" }); return; }
+  if (meta.submitted || submitting.has(mid)) { res.status(409).json({ error: "Already submitted" }); return; }
+  submitting.add(mid);
+  try {
+    const results = await submitOperations(a.workspaceId, meta.drafts.operations as Operation[], `Chat: ${s.title}`.slice(0, 120));
+    const submitted = { at: new Date().toISOString(), by: a.email, results };
+    await db.update(chatMessages).set({ meta: { ...meta, submitted } }).where(eq(chatMessages.id, mid));
+    res.json({ submitted });
+  } catch (e) {
+    res.status(500).json({ error: (e as Error).message });
+  } finally { submitting.delete(mid); }
+});
+
+// ── Files ──
+const IMAGE = /^image\/(png|jpeg|webp|gif)$/;
+const EXT: Record<string, string> = { "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif" };
+
+router.post("/files", express.raw({ type: () => true, limit: "25mb" }), async (req, res) => {
+  const a = await actorOr401(req, res); if (!a) return;
+  const buf = req.body as Buffer;
+  if (!Buffer.isBuffer(buf) || !buf.length) { res.status(400).json({ error: "Empty file" }); return; }
+  const name = decodeURIComponent(String(req.header("x-file-name") ?? "file")).replace(/[\\/\r\n]/g, "_").slice(0, 200);
+  const mime = String(req.header("content-type") ?? "application/octet-stream").split(";")[0].trim().toLowerCase();
+  const id = randomUUID();
+  const isImage = IMAGE.test(mime);
+  const storedName = `${randomUUID().replace(/-/g, "")}${isImage ? EXT[mime] : path.extname(name).slice(0, 10).replace(/[^.\w]/g, "")}`;
+  await fs.mkdir(isImage ? PUBLIC_UPLOADS : PRIVATE_UPLOADS, { recursive: true });
+  await fs.writeFile(path.join(isImage ? PUBLIC_UPLOADS : PRIVATE_UPLOADS, storedName), buf);
+  const base = (process.env.PUBLIC_URL ?? "").replace(/\/$/, "");
+  const publicUrl = isImage ? `${base}/uploads/${storedName}` : null;
+  await db.insert(chatFiles).values({ id, userId: a.actorId, name, mime, size: buf.length, storedName, publicUrl });
+  res.status(201).json({ file: { fileId: id, name, mime, size: buf.length, url: publicUrl ?? undefined } });
+});
+
+router.get("/files/:id", async (req, res) => {
+  const a = await actorOr401(req, res); if (!a) return;
+  const [f] = await db.select().from(chatFiles).where(and(eq(chatFiles.id, req.params.id), eq(chatFiles.userId, a.actorId))).limit(1);
+  if (!f) { res.status(404).json({ error: "File not found" }); return; }
+  res.setHeader("Content-Type", f.mime);
+  res.setHeader("Content-Disposition", `inline; filename="${f.name.replace(/"/g, "")}"`);
+  res.sendFile(filePath(f));
+});
+
+// ── Team (agency employees) ──
+router.get("/team", async (req, res) => {
+  const a = await actorOr401(req, res); if (!a) return;
+  if (!a.isOwner) { res.json({ members: [], owner: false }); return; }
+  const rows = await db.select({ id: users.id, email: users.email, name: users.name, role: users.teamRole, createdAt: users.createdAt })
+    .from(users).where(eq(users.teamOwnerId, a.actorId)).orderBy(asc(users.createdAt));
+  res.json({ members: rows, owner: true });
+});
+
+router.post("/team", async (req, res) => {
+  const a = await actorOr401(req, res); if (!a) return;
+  if (!a.isOwner) { res.status(403).json({ error: "Only the account owner can add team members" }); return; }
+  const email = String(req.body?.email ?? "").trim().toLowerCase();
+  const password = String(req.body?.password ?? "");
+  const role = req.body?.role === "reviewer" ? "reviewer" : "member";
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { res.status(400).json({ error: "Valid email required" }); return; }
+  if (password.length < 10) { res.status(400).json({ error: "Temporary password must be at least 10 characters" }); return; }
+  const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
+  if (existing) { res.status(409).json({ error: "This email already has an account" }); return; }
+  const [u] = await db.insert(users).values({
+    id: createId(), email, name: String(req.body?.name ?? "").trim().slice(0, 200) || null,
+    passwordHash: await hash(password, 12), teamOwnerId: a.actorId, teamRole: role, plan: a.user.plan,
+  }).returning({ id: users.id, email: users.email, name: users.name, role: users.teamRole });
+  logger.info({ owner: a.actorId, member: u.id, role }, "team member added");
+  res.status(201).json({ member: u });
+});
+
+router.patch("/team/:id", async (req, res) => {
+  const a = await actorOr401(req, res); if (!a) return;
+  if (!a.isOwner) { res.status(403).json({ error: "Only the account owner can change roles" }); return; }
+  const set: Record<string, unknown> = { updatedAt: new Date() };
+  if (req.body?.role) set.teamRole = req.body.role === "reviewer" ? "reviewer" : "member";
+  if (req.body?.password) {
+    if (String(req.body.password).length < 10) { res.status(400).json({ error: "Password must be at least 10 characters" }); return; }
+    set.passwordHash = await hash(String(req.body.password), 12);
+  }
+  const [u] = await db.update(users).set(set).where(and(eq(users.id, req.params.id), eq(users.teamOwnerId, a.actorId))).returning({ id: users.id });
+  if (!u) { res.status(404).json({ error: "Team member not found" }); return; }
+  res.json({ ok: true });
+});
+
+router.delete("/team/:id", async (req, res) => {
+  const a = await actorOr401(req, res); if (!a) return;
+  if (!a.isOwner) { res.status(403).json({ error: "Only the account owner can remove team members" }); return; }
+  const [u] = await db.delete(users).where(and(eq(users.id, req.params.id), eq(users.teamOwnerId, a.actorId))).returning({ id: users.id });
+  if (!u) { res.status(404).json({ error: "Team member not found" }); return; }
+  res.json({ ok: true });
+});
+
+export default router;

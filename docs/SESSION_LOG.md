@@ -176,6 +176,14 @@ so reuse correctly does nothing until assets are named by project.
 code is on all images" (recorded with name + time); other states warn. Search campaigns skip it (no images).
 **Critical bug fixed: Google tokens never refreshed in the tools** (every Google call failed 1 h after connecting).
 
+**Panel Ads Assistant + Teams built and deployed** (owner: chat in the panel like ChatGPT, any input — text, images,
+files — so employees without Claude can create/update/optimize ads; "easy enough for a layman"; keep claude.ai connector too).
+`/chat`: sessions, uploads (images/PDF/Excel/CSV), reads accounts (read-only tools), drafts operations → Submit → PAUSED build
+→ approval. `/team`: owner adds employees (member / reviewer). Factory page simplified. Tested end-to-end with temporary users
+(deleted after): uploads, private files, no-key message, member cannot approve or read others' chats. **Needs a Claude API
+key to answer** (Factory → AI keys) — owner decision pending. Incident: one deploy went down ~3 min (missing runtime package
+@opentelemetry/api after adding the Claude SDK) → fixed; deploy script now health-checks and stops on db:push prompts.
+
 ## Owner preferences for working style
 - Writes in Hinglish; wants autonomous "do needful" work with decisions taken and explained briefly.
 - Hard rule: nothing that spends money goes live without his review (everything built PAUSED).
@@ -187,4 +195,5 @@ code is on all images" (recorded with name + time); other states warn. Search ca
 2. First paused test builds (one Google Search, one Meta Leads) from a real brief; fix what live APIs reject.
 3. Meta token expires 15 Feb 2027 → reconnect Meta before then (consider an expiry reminder in the app).
 4. ~~RERA states~~ decided 17 Dec 2026: QR code on all projects' creatives; MH + UP mandatory (blocks go-live until reviewer confirms). Built.
-5. Later: PMax image linking, Demand Gen video ads, replace legacy YouTube tool; token refresh for LinkedIn/TikTok/Amazon/Microsoft.
+5. Owner: decide on a Claude API key for the panel Ads Assistant (Factory → AI keys); then add team members in /team.
+6. Later: PMax image linking, Demand Gen video ads, replace legacy YouTube tool; token refresh for LinkedIn/TikTok/Amazon/Microsoft.

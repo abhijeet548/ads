@@ -17,6 +17,10 @@ export const users = pgTable("users", {
   toolCallsResetAt: timestamp("tool_calls_reset_at"),
   defaultAccountIds: json("default_account_ids"),
   metadata: json("metadata"),
+  // Team member of another user's workspace (agency employee): works on the owner's connected ad accounts and
+  // campaigns. role: "member" (create, edit, chat) | "reviewer" (also approves go-live).
+  teamOwnerId: varchar("team_owner_id", { length: 36 }),
+  teamRole: varchar("team_role", { length: 20 }),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });

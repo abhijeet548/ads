@@ -144,3 +144,29 @@ Found while testing: **Google access tokens were never refreshed** in the Google
 and the engine failed with 401 one hour after connecting. Fixed with `lib/googleToken.ts` (refresh 1 min before expiry,
 uses `expires_in`, one shared refresh per user). LinkedIn/TikTok/Amazon/Microsoft tools have the same pattern; fix when
 those platforms are connected.
+
+## Panel Ads Assistant + teams (17 Dec 2026)
+Two ways to work, both kept: **claude.ai + the Digitalrubix connector** (people with Claude) and the **panel Ads Assistant**
+at `/chat` (anyone with a panel login, e.g. agency employees without Claude).
+- ChatGPT-style: sessions (new / rename / delete, history kept), attachments: images (shown to the model and given a public
+  `/uploads/…` URL usable as ad creatives), PDF, Excel (converted to CSV), CSV/text. Drag-drop and paste work.
+- Brain: Claude API (`CHAT_MODEL`, default `claude-opus-5-5`, effort medium, server-side refusal fallback `"default"`), keys
+  from the existing AI-keys pool (Factory → AI keys or `ANTHROPIC_API_KEY`). This is the one feature that needs an API key
+  (billed per use); without one the chat says so.
+- Code: `agentic/chat/assistant.ts` (manual tool loop), routes `routes/assistant.ts` (`/api/assistant`), UI `pages/chat.tsx`.
+  Turns run in the background and the page polls (Cloudflare cuts requests at 100 s).
+- Tools: `read_ads_data` (only READ tools: `isReadOnlyTool` in toolBridge, 57 of 136), `describe_ads_tool`, `factory_runs`,
+  `draft_operations` (validated with the intake OpSchema + BriefSchema), server web search (max 5). **It cannot write to an ad
+  account.** A draft shows a Submit button; Submit runs server-side from the saved draft, once, into the normal engine
+  (PAUSED build → checklist → approval). Invariants unchanged.
+- Beginner mode in the system prompt: one question at a time with a suggested answer, looks things up instead of asking,
+  recommends platform/type, summary before drafting, plain-words results.
+- **Teams** (`/team`, `lib/team.ts`): the owner adds employees (email + temporary password). Members work in the owner's
+  workspace (owner's connected ad accounts, shared factory); chats stay private per person. Roles: member (create/change,
+  chat) and reviewer (also approves go-live, playbooks, knowledge, AI keys). Approvals record the real person
+  (`reviewerUserId` = actor). Admin checks use the person's own id, never the workspace's.
+- Tables: `chat_sessions`, `chat_messages` (exact API messages replayed unchanged), `chat_files`; `users.team_owner_id`,
+  `users.team_role`. Also created at startup (`agentic/migrations.ts`). `brain_tasks` is now declared in the Drizzle schema so
+  `db:push` never proposes renaming or dropping it.
+- Factory page: "how it works" strip, plain status names, opens on the Review queue when something waits, old Factory chat
+  replaced by a link to the Assistant, approve buttons disabled for members.

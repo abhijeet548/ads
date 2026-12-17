@@ -233,3 +233,9 @@ OUTPUT RULES:
   }
   throw new Error(`AI output failed validation after ${maxRepairs + 1} attempts`);
 }
+
+/** Anthropic keys from the pool (admin/user keys, then env), for features that call the Claude API directly (chat). */
+export async function anthropicKeys(userId: string): Promise<{ label: string; secret: string; cool: (sec: number, err: string) => Promise<void> }[]> {
+  const keys = (await poolFor(userId)).filter((k) => k.provider === "anthropic");
+  return keys.map((k) => ({ label: k.label, secret: k.secret, cool: (sec: number, err: string) => coolDown(k, sec, err) }));
+}

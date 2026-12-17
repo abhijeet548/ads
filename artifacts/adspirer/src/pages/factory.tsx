@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
+import { Link } from "wouter";
 import { Bot, CheckCircle2, XCircle, RotateCcw, Upload, KeyRound, BookOpen, Rocket, ListChecks, Factory, MessageSquare, FileText, Library, Megaphone, AlertTriangle, Send, Download } from "lucide-react";
 
 // ───────────── API ─────────────
@@ -46,8 +47,18 @@ const STATUS_COLOR: Record<string, string> = {
   rejected: "bg-zinc-200 text-zinc-700", failed: "bg-red-100 text-red-700", cancelled: "bg-zinc-100 text-zinc-500",
 };
 
+const STATUS_LABEL: Record<string, [string, string]> = {
+  queued: ["Waiting", "In line to start"], running: ["Working", "Agents are planning, writing or building"],
+  needs_input: ["Needs info", "Something is missing (e.g. images): open it to see what"],
+  awaiting_brain: ["Waiting for Claude", "An AI step is waiting for the claude.ai connector (or an API key)"],
+  awaiting_review: ["Ready to review", "Built PAUSED: check it and approve"], approved: ["Going live", "Approved: being switched on"],
+  live: ["Live", "Running in the ad account"], applied: ["Applied", "Changes are in the ad account"],
+  rejected: ["Rejected", "Not used"], failed: ["Failed", "Open it to see the error and retry"], cancelled: ["Cancelled", "Stopped"],
+};
+
 function StatusBadge({ status }: { status: string }) {
-  return <span className={`inline-flex rounded px-2 py-0.5 text-xs font-medium ${STATUS_COLOR[status] ?? "bg-slate-100"}`}>{status.replace("_", " ")}</span>;
+  const [label, help] = STATUS_LABEL[status] ?? [status.replace(/_/g, " "), ""];
+  return <span title={help} className={`inline-flex rounded px-2 py-0.5 text-xs font-medium ${STATUS_COLOR[status] ?? "bg-slate-100"}`}>{label}</span>;
 }
 
 // ───────────── CSV ─────────────
@@ -129,10 +140,18 @@ function useLiveUpdates() {
   return live;
 }
 
+function useMe() {
+  return useQuery({ queryKey: ["assistant-me"], queryFn: async () => (await fetch("/api/assistant/me", { credentials: "include" })).json(), staleTime: 300_000 });
+}
+const APPROVER_ONLY = "Only the account owner or a reviewer can approve go-live.";
+
 export default function FactoryPage() {
   const [openRun, setOpenRun] = useState<string | null>(null);
   const live = useLiveUpdates();
   const { data: stats } = useQuery({ queryKey: ["agentic-stats"], queryFn: () => api("/stats"), refetchInterval: 60000 });
+  // Open on the review queue when something is waiting; otherwise on "Create & change".
+  const [tab, setTab] = useState<string | null>(null);
+  useEffect(() => { if (tab === null && stats) setTab(stats?.runs?.awaiting_review ? "review" : "new"); }, [stats, tab]);
 
   return (
     <div className="space-y-6 p-6">
@@ -152,7 +171,16 @@ export default function FactoryPage() {
         </div>
       </div>
 
-      <Tabs defaultValue="new">
+      <div className="grid gap-2 rounded-lg border bg-slate-50 p-3 text-sm sm:grid-cols-4">
+        {[
+          ["1. Tell it", <>Chat in the <Link href="/chat" className="underline">Ads Assistant</Link>, fill the form, or upload a sheet.</>],
+          ["2. Built PAUSED", "Agents follow the trainer playbooks and build in your ad account. Nothing spends."],
+          ["3. Review", "Open it in the Review queue: ads, spend per month, and the go-live checklist."],
+          ["4. Approve", "Owner or reviewer approves. Only then it goes live. The optimizer keeps improving it (with approval)."],
+        ].map(([h, b], i) => <div key={i}><div className="font-medium">{h}</div><div className="text-xs text-muted-foreground">{b}</div></div>)}
+      </div>
+
+      <Tabs value={tab ?? "new"} onValueChange={setTab}>
         <TabsList>
           <TabsTrigger value="new"><Rocket className="mr-1 h-4 w-4" />Create & change</TabsTrigger>
           <TabsTrigger value="review"><ListChecks className="mr-1 h-4 w-4" />Review queue {stats?.runs?.awaiting_review ? `(${stats.runs.awaiting_review})` : ""}</TabsTrigger>
@@ -269,6 +297,7 @@ function NewBatch() {
 // ───────────── Runs table ─────────────
 
 function RunsTable({ status, selectable, onOpen }: { status?: string; selectable?: boolean; onOpen: (id: string) => void }) {
+  const { data: me } = useMe();
   const { toast } = useToast();
   const qc = useQueryClient();
   const [filter, setFilter] = useState<string>(status ?? "all");
@@ -300,7 +329,7 @@ function RunsTable({ status, selectable, onOpen }: { status?: string; selectable
         <div className="flex items-center gap-2">
           {selectable && selected.size > 0 && (
             <>
-              <Button size="sm" onClick={() => bulk.mutate("approve")} disabled={bulk.isPending}><CheckCircle2 className="mr-1 h-4 w-4" />Approve & go live ({selected.size})</Button>
+              <Button size="sm" onClick={() => bulk.mutate("approve")} disabled={bulk.isPending || me?.canApprove === false} title={me?.canApprove === false ? APPROVER_ONLY : undefined}><CheckCircle2 className="mr-1 h-4 w-4" />Approve & go live ({selected.size})</Button>
               <Button size="sm" variant="outline" onClick={() => bulk.mutate("reject")} disabled={bulk.isPending}><XCircle className="mr-1 h-4 w-4" />Reject</Button>
             </>
           )}
@@ -383,6 +412,7 @@ function Preflight({ run, onRecheck, onConfirmQr, pending }: { run: any; onReche
 }
 
 function RunSheet({ runId, onClose, onOpen }: { runId: string | null; onClose: () => void; onOpen: (id: string) => void }) {
+  const { data: me } = useMe();
   const { toast } = useToast();
   const qc = useQueryClient();
   const [notes, setNotes] = useState("");
@@ -427,9 +457,10 @@ function RunSheet({ runId, onClose, onOpen }: { runId: string | null; onClose: (
                   {run.validation?.warnings?.length > 0 && (
                     <div className="rounded bg-amber-50 p-2 text-xs"><b>Flags for reviewer:</b><ul className="list-disc pl-4">{run.validation.warnings.map((w: string, i: number) => <li key={i}>{w}</li>)}</ul></div>
                   )}
+                  {me?.canApprove === false && <div className="rounded bg-slate-50 p-2 text-xs">{APPROVER_ONLY} You can still request changes or reject.</div>}
                   <Textarea placeholder="Notes (required for 'Request changes')" value={notes} onChange={(e) => setNotes(e.target.value)} />
                   <div className="flex gap-2">
-                    <Button onClick={() => act.mutate({ path: "review", body: { decision: "approve", notes } })} disabled={act.isPending}><CheckCircle2 className="mr-1 h-4 w-4" />Approve & go live</Button>
+                    <Button onClick={() => act.mutate({ path: "review", body: { decision: "approve", notes } })} disabled={act.isPending || me?.canApprove === false} title={me?.canApprove === false ? APPROVER_ONLY : undefined}><CheckCircle2 className="mr-1 h-4 w-4" />Approve & go live</Button>
                     {!["optimize", "edit"].includes(run.kind) && <Button variant="outline" onClick={() => act.mutate({ path: "review", body: { decision: "revise", notes } })} disabled={act.isPending || !notes.trim()}><RotateCcw className="mr-1 h-4 w-4" />Request changes</Button>}
                     <Button variant="ghost" onClick={() => act.mutate({ path: "review", body: { decision: "reject", notes } })} disabled={act.isPending}><XCircle className="mr-1 h-4 w-4" />Reject</Button>
                   </div>
@@ -644,13 +675,28 @@ function CreateAndChange({ onOpen }: { onOpen: (id: string) => void }) {
         <TabsTrigger value="form"><FileText className="mr-1 h-4 w-4" />Form</TabsTrigger>
         <TabsTrigger value="upload"><Upload className="mr-1 h-4 w-4" />CSV / JSON upload</TabsTrigger>
       </TabsList>
-      <TabsContent value="chat"><ChatIntake onOpen={onOpen} /></TabsContent>
+      <TabsContent value="chat"><AssistantPointer /></TabsContent>
       <TabsContent value="form"><BriefForm /></TabsContent>
       <TabsContent value="upload"><NewBatch /></TabsContent>
     </Tabs>
   );
 }
 
+function AssistantPointer() {
+  return (
+    <Card>
+      <CardContent className="flex flex-col items-start gap-3 p-6 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <div className="font-medium">Chat with the Ads Assistant</div>
+          <p className="text-sm text-muted-foreground">Describe what you want in plain words (Hinglish is fine), attach images, PDFs or Excel. It checks your accounts, suggests the plan, and prepares the campaigns for you to submit. Your chats are saved.</p>
+        </div>
+        <Link href="/chat"><Button><MessageSquare className="mr-1 h-4 w-4" />Open Ads Assistant</Button></Link>
+      </CardContent>
+    </Card>
+  );
+}
+
+// Older one-shot intake (kept for reference; the Ads Assistant replaces it in the UI).
 function ChatIntake({ onOpen }: { onOpen: (id: string) => void }) {
   const { toast } = useToast();
   const qc = useQueryClient();

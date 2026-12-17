@@ -110,6 +110,10 @@ Logged-in tests over HTTPS passed: signin 200 (secure httpOnly cookie `dr.sid`),
 isAdmin true, `/api/agentic/playbooks` 13, `/api/agentic/runs` 200, live stream `/api/agentic/stream` sends the first
 event immediately and pings every 2.5 s through nginx (no buffering).
 
+Connector attempt 1 (17 Dec 2026): `/authorize` returned `invalid_client: unknown client_id` because the owner's email
+was typed into the claude.ai connector's **OAuth Client ID** field. Leave Client ID / Secret EMPTY: claude.ai uses dynamic
+client registration (`POST /register`). Verified: register → `/authorize` → 302 to `/sign-in` (test client deleted).
+
 ## Owner preferences for working style
 - Writes in Hinglish; wants autonomous "do needful" work with decisions taken and explained briefly.
 - Hard rule: nothing that spends money goes live without his review (everything built PAUSED).

@@ -143,6 +143,13 @@ No account connected yet: earlier "state mismatch" logs were callback URLs opene
 Google Connect clicks (14:54) never returned from Google (error on Google's consent page, owner to report the text);
 Meta Connect was clicked before its keys were saved and not retried.
 
+**Google Ads connected (15:18 UTC)** — real OAuth (refresh token stored, not simulated). Google user "Jai Shankar";
+manager account "MCC - Ganesh" 807-859-2946 (INR) with child accounts (INR + one AED), default customer 7134634570; GA4
+properties fetched. Next: read-only check + first paused test build.
+Meta connect failed: dialog says `Invalid Scopes: leads_retrieval` → the Meta app has not added that permission (newer apps
+only allow permissions added under Use cases). Needed for listing lead forms (`{page}/leadgen_forms`) and reading leads, so
+the fix is in the Meta app dashboard, not the code. Fallback if it can't be added: drop it from SCOPES temporarily.
+
 ## Owner preferences for working style
 - Writes in Hinglish; wants autonomous "do needful" work with decisions taken and explained briefly.
 - Hard rule: nothing that spends money goes live without his review (everything built PAUSED).

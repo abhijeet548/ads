@@ -300,6 +300,7 @@ router.get("/llm-keys", async (req, res) => {
   const env = {
     anthropic: (process.env.ANTHROPIC_API_KEY ?? "").split(",").filter((s) => s.trim()).length,
     openai: (process.env.OPENAI_API_KEY ?? "").split(",").filter((s) => s.trim()).length,
+    gemini: (process.env.GEMINI_API_KEY ?? "").split(",").filter((s) => s.trim()).length,
   };
   res.json({ keys: rows.map((r) => ({ ...r, shared: r.ownerUserId === null })), envKeys: env });
 });
@@ -308,7 +309,7 @@ router.post("/llm-keys", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
   if (user.role === "member") { res.status(403).json({ error: "Only the owner or a reviewer can manage AI keys." }); return; }
   const { provider, label, key, priority, shared } = req.body ?? {};
-  if (!["anthropic", "openai"].includes(provider)) { res.status(400).json({ error: "provider must be anthropic or openai" }); return; }
+  if (!["anthropic", "openai", "gemini"].includes(provider)) { res.status(400).json({ error: "provider must be anthropic, openai or gemini" }); return; }
   if (typeof key !== "string" || key.trim().length < 20) { res.status(400).json({ error: "A valid API key is required" }); return; }
   const owner = shared && (await isAdminUser(user.actorId)) ? null : user.id;
   const [row] = await db.insert(llmKeys).values({

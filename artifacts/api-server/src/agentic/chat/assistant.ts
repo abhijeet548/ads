@@ -5,7 +5,9 @@ import ExcelJS from "exceljs";
 import { z } from "zod";
 import { db, agentRuns, chatMessages, chatFiles, type ChatFile } from "@workspace/db";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
-import { anthropicKeys } from "../llm/gateway.js";
+import { chatKeys } from "../llm/gateway.js";
+import { fetchPublicPage } from "../../lib/safeFetch.js";
+import { runGeminiTurn } from "./gemini.js";
 import { callTool, describeTool, isReadOnlyTool, readToolCatalogue } from "../toolBridge.js";
 import { OpSchema } from "../agents/intake.js";
 import { BriefSchema } from "../types.js";
@@ -13,7 +15,7 @@ import { DEFAULT_PLAYBOOKS } from "../playbooks/defaults.js";
 import { logger } from "../../lib/logger.js";
 
 /**
- * Panel assistant (ChatGPT-style chat). Claude API, manual tool loop.
+ * Panel assistant (ChatGPT-style chat). Gemini (gemini.ts) or Claude API, manual tool loop, same tools.
  * It can READ (ad accounts via read-only tools, factory runs, web search, the user's files) and DRAFT operations.
  * It cannot change an ad account: drafts go to the user, who clicks Submit, and the normal engine builds everything
  * PAUSED for review. That keeps the engine invariants (validated specs, deterministic builder, go-live gate).
@@ -37,7 +39,7 @@ export interface Progress { at: number; step: string }
 export interface TurnResult {
   text: string;
   apiMessages: Anthropic.Beta.BetaMessageParam[];
-  meta: { tools: { name: string; detail?: string; ok: boolean }[]; drafts?: Draft; usage: { input: number; output: number; cacheRead: number }; stop?: string };
+  meta: { tools: { name: string; detail?: string; ok: boolean }[]; drafts?: Draft; usage: { input: number; output: number; cacheRead: number }; stop?: string; provider?: "claude" | "gemini"; model?: string };
 }
 export interface Draft { summary: string; operations: unknown[]; issues: { index: number; errors: string[] }[] }
 
@@ -119,16 +121,21 @@ const TOOLS: Anthropic.Beta.BetaToolUnion[] = [
       required: ["summary", "operations"],
     },
   },
+  {
+    name: "read_webpage",
+    description: "Read a public web page (e.g. the project's landing page) as text.",
+    input_schema: { type: "object", properties: { url: { type: "string" } }, required: ["url"] },
+  },
   { type: "web_search_20260318", name: "web_search", max_uses: 5 } as Anthropic.Beta.BetaToolUnion,
 ];
 
-function systemPrompt(userId: string): string {
+export function systemPrompt(userId: string): string {
   const types = DEFAULT_PLAYBOOKS.map((p) => `- ${p.key}: ${p.name}; required: ${p.definition.requiredBriefFields.join(", ")}`).join("\n");
   const catalogue = readToolCatalogue(userId).map((t) => `- ${t.name}: ${t.summary}`).join("\n");
   return `You are the Digital Rubix ads assistant inside the agency's panel. Users are the agency team running Google and Meta campaigns (mostly Indian real estate). Reply in the user's language (Hinglish is fine), short and practical, with numbered copy-paste steps when they must do something.
 
 What you can do:
-- Look at live ad accounts with read_ads_data (read-only tools only), check Campaign Factory runs with factory_runs, search the web, and read files the user attaches (images, PDFs, Excel, CSV, text).
+- Look at live ad accounts with read_ads_data (read-only tools only), check Campaign Factory runs with factory_runs, read web pages (web search when available, read_webpage for a link), and read files the user attaches (images, PDFs, Excel, CSV, text).
 - Prepare work with draft_operations. You cannot create, change, pause or enable anything yourself. The user clicks Submit on your draft; the engine then builds it PAUSED following the trainer playbooks, runs the go-live checklist, and a human approves before any money is spent. Say this plainly when relevant.
 
 Many users are beginners. Make good ads easy for them:
@@ -157,9 +164,20 @@ Read-only ads tools for read_ads_data:
 ${catalogue}`;
 }
 
-async function runTool(userId: string, block: Anthropic.Beta.BetaToolUseBlock, draftRef: { draft?: Draft }): Promise<{ content: string; isError?: boolean; detail?: string }> {
-  const input = (block.input ?? {}) as Record<string, any>;
+const asObj = (v: unknown) => { if (typeof v === "string") { try { return JSON.parse(v); } catch { return v; } } return v; };
+
+export async function runTool(userId: string, block: { name: string; input: unknown }, draftRef: { draft?: Draft }): Promise<{ content: string; isError?: boolean; detail?: string }> {
+  const input = { ...((block.input ?? {}) as Record<string, any>) };
+  // Some models send nested objects as JSON text.
+  if ("args" in input) input.args = asObj(input.args);
+  if ("operations" in input) input.operations = asObj(input.operations);
   switch (block.name) {
+    case "read_webpage": {
+      try {
+        const page = await fetchPublicPage(String(input.url ?? ""));
+        return { content: JSON.stringify(page), detail: page.url };
+      } catch (e) { return { content: `Could not read the page: ${(e as Error).message}`, isError: true, detail: String(input.url ?? "") }; }
+    }
     case "describe_ads_tool": {
       const name = String(input.tool ?? "");
       if (!isReadOnlyTool(name)) return { content: `"${name}" is not an available read-only tool.`, isError: true };
@@ -210,13 +228,17 @@ async function runTool(userId: string, block: Anthropic.Beta.BetaToolUseBlock, d
   }
 }
 
+export class AllKeysBusyError extends Error {}
+
 async function callClaude(userId: string, params: Anthropic.Beta.MessageCreateParamsNonStreaming) {
-  const keys = await anthropicKeys(userId);
-  if (!keys.length) throw new NoChatKeyError("No Claude API key yet. Admin: add one in Campaign Factory → AI Keys (or ANTHROPIC_API_KEY in .env).");
+  const keys = await chatKeys(userId, "anthropic");
+  if (!keys.length) throw new NoChatKeyError("No chat key yet. Owner: add a free Gemini key (or a Claude key) in Campaign Factory → AI keys.");
   let last: unknown;
   for (const k of keys) {
     try {
-      return await new Anthropic({ apiKey: k.secret, maxRetries: 2, timeout: 5 * 60_000 }).beta.messages.create(params);
+      const r = await new Anthropic({ apiKey: k.secret, maxRetries: 2, timeout: 5 * 60_000 }).beta.messages.create(params);
+      k.used();
+      return r;
     } catch (e) {
       last = e;
       if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) { await k.cool(6 * 3600, `auth: ${e.message}`); continue; }
@@ -225,11 +247,50 @@ async function callClaude(userId: string, params: Anthropic.Beta.MessageCreatePa
       throw e;
     }
   }
+  if (last instanceof Anthropic.BadRequestError && /credit|billing/i.test(last.message)) {
+    throw new AllKeysBusyError("The Claude key has no credit left. Owner: add credit at platform.claude.com/buy_credits, or add a free Gemini key in Campaign Factory → AI keys.");
+  }
+  if (last instanceof Anthropic.AuthenticationError || last instanceof Anthropic.PermissionDeniedError) {
+    throw new AllKeysBusyError("The Claude key is not valid any more. Owner: check it in Campaign Factory → AI keys.");
+  }
+  if (last instanceof Anthropic.RateLimitError || last instanceof Anthropic.InternalServerError) {
+    throw new AllKeysBusyError("Claude is busy right now. Please try again in a minute.");
+  }
   throw last instanceof Error ? last : new Error("All Claude keys failed");
 }
 
-/** One user turn: history + new user content → tool loop → final reply. */
-export async function runTurn(opts: {
+/**
+ * One user turn on the best available engine. Order (CHAT_PROVIDER): auto = Gemini keys first (free tier), then Claude;
+ * claude = Claude first, then Gemini; gemini = Gemini only. If every key of one engine is busy or out of quota, the next
+ * engine answers.
+ */
+export async function runTurn(opts: { userId: string; sessionId: string; onProgress: (step: string) => void }): Promise<TurnResult> {
+  const pref = (process.env.CHAT_PROVIDER ?? "auto").toLowerCase();
+  const order: ("gemini" | "claude")[] = pref === "claude" ? ["claude", "gemini"] : pref === "gemini" ? ["gemini"] : ["gemini", "claude"];
+  const available = await chatEngines(opts.userId);
+  const engines = order.filter((e) => available[e] > 0);
+  if (!engines.length) throw new NoChatKeyError("No chat key yet. Owner: add a free Gemini key (or a Claude key) in Campaign Factory → AI keys.");
+  let lastErr: unknown;
+  for (const e of engines) {
+    try {
+      return e === "gemini" ? await runGeminiTurn(opts) : await runClaudeTurn(opts);
+    } catch (err) {
+      lastErr = err;
+      if (err instanceof AllKeysBusyError || err instanceof NoChatKeyError) { logger.warn({ engine: e, err: (err as Error).message }, "chat engine unavailable, trying next"); continue; }
+      throw err;
+    }
+  }
+  throw lastErr;
+}
+
+/** How many usable panel-chat keys each engine has right now. */
+export async function chatEngines(userId: string): Promise<{ gemini: number; claude: number }> {
+  const [g, c] = await Promise.all([chatKeys(userId, "gemini"), chatKeys(userId, "anthropic")]);
+  return { gemini: g.length, claude: c.length };
+}
+
+/** Claude engine: history + new user content → tool loop → final reply. */
+export async function runClaudeTurn(opts: {
   userId: string; sessionId: string;
   onProgress: (step: string) => void;
 }): Promise<TurnResult> {
@@ -243,7 +304,7 @@ export async function runTurn(opts: {
   // The current user message is already stored (last row); history includes it.
   const messages: Anthropic.Beta.BetaMessageParam[] = [...history];
   const added: Anthropic.Beta.BetaMessageParam[] = [];
-  const meta: TurnResult["meta"] = { tools: [], usage: { input: 0, output: 0, cacheRead: 0 } };
+  const meta: TurnResult["meta"] = { tools: [], usage: { input: 0, output: 0, cacheRead: 0 }, provider: "claude", model: MODEL };
   const draftRef: { draft?: Draft } = {};
   const system = systemPrompt(opts.userId);
   const texts: string[] = [];

@@ -607,7 +607,7 @@ function Playbooks() {
 function AiKeys() {
   const { toast } = useToast();
   const qc = useQueryClient();
-  const [form, setForm] = useState({ provider: "anthropic", label: "", key: "", priority: "100" });
+  const [form, setForm] = useState({ provider: "gemini", label: "", key: "", priority: "100" });
   const { data } = useQuery<any>({ queryKey: ["llm-keys"], queryFn: () => api("/llm-keys"), refetchInterval: 10000 });
   const add = useMutation({
     mutationFn: () => api("/llm-keys", { method: "POST", body: JSON.stringify({ ...form, priority: Number(form.priority) }) }),
@@ -624,19 +624,25 @@ function AiKeys() {
   });
 
   return (
+    <div className="space-y-4">
+    <div className="grid gap-3 rounded-lg border bg-slate-50 p-3 text-sm md:grid-cols-3">
+      <div><div className="font-medium">Panel chat (Ads Assistant)</div><p className="text-muted-foreground">Uses <b>Gemini keys first</b> (free tier), then a Claude key if all Gemini keys are at their limit. Add one or more Gemini keys to switch the chat on.</p></div>
+      <div><div className="font-medium">Campaign Factory (AI work)</div><p className="text-muted-foreground">Runs on your <b>Claude subscription</b> through the connector: open Claude and say "Process factory tasks" when the Factory says it is waiting.</p></div>
+      <div><div className="font-medium">Free Gemini key (2 min)</div><p className="text-muted-foreground">Open <a className="underline" href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer">aistudio.google.com → Get API key</a> → Create API key → copy → paste here with provider "Google Gemini". Free tier: Google may use the chats to improve its products, so avoid personal data of customers in chat.</p></div>
+    </div>
     <div className="grid gap-4 lg:grid-cols-3">
       <Card>
         <CardHeader><CardTitle className="text-base">Add AI key</CardTitle><CardDescription>Optional. With no key, the agents run on your Claude subscription through the Digital Rubix connector (runs show "awaiting brain" until Claude picks them up). Keys are encrypted; when one hits a limit the next is used.</CardDescription></CardHeader>
         <CardContent className="space-y-2">
           <Select value={form.provider} onValueChange={(v) => setForm({ ...form, provider: v })}>
             <SelectTrigger><SelectValue /></SelectTrigger>
-            <SelectContent><SelectItem value="anthropic">Anthropic (Claude) — recommended</SelectItem><SelectItem value="openai">OpenAI</SelectItem></SelectContent>
+            <SelectContent><SelectItem value="gemini">Google Gemini — panel chat (free tier)</SelectItem><SelectItem value="anthropic">Anthropic (Claude) — chat backup / engine</SelectItem><SelectItem value="openai">OpenAI — engine only</SelectItem></SelectContent>
           </Select>
           <Input placeholder="Label (e.g. Main account)" value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} />
           <Input type="password" placeholder="API key" value={form.key} onChange={(e) => setForm({ ...form, key: e.target.value })} autoComplete="off" />
           <Input type="number" placeholder="Priority (lower = used first)" value={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.value })} />
           <Button className="w-full" onClick={() => add.mutate()} disabled={!form.key || add.isPending}>Add key</Button>
-          <p className="text-xs text-muted-foreground">Server env keys: Anthropic {data?.envKeys?.anthropic ?? 0}, OpenAI {data?.envKeys?.openai ?? 0}</p>
+          <p className="text-xs text-muted-foreground">Server env keys: Gemini {data?.envKeys?.gemini ?? 0}, Anthropic {data?.envKeys?.anthropic ?? 0}, OpenAI {data?.envKeys?.openai ?? 0}</p>
         </CardContent>
       </Card>
       <Card className="lg:col-span-2">
@@ -668,6 +674,7 @@ function AiKeys() {
           </Table>
         </CardContent>
       </Card>
+    </div>
     </div>
   );
 }

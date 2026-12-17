@@ -201,3 +201,17 @@ at `/chat` (anyone with a panel login, e.g. agency employees without Claude).
 - New connector tool `factory_list_uploads` (images uploaded in the panel, public URLs for briefs); connector instructions
   (18) beginner mode, (19) images, (20) team + keep processing brain tasks after submitting.
 - Factory page: violet "waiting for Claude" banner when runs are awaiting_brain.
+
+### Panel chat on Gemini (17 Dec 2026, owner: "chat in the panel; I have Claude Pro + several Gemini Pro accounts")
+- Subscriptions (Claude Pro, Gemini Pro) cannot power a chat inside our site; only API keys can. Gemini API keys from
+  Google AI Studio have a free tier, so the panel chat now runs on **Gemini first**, then Claude if all Gemini keys are
+  busy (`CHAT_PROVIDER` auto | claude | gemini). `agentic/chat/gemini.ts`: same tools, rules, drafts and Submit flow;
+  model = `GEMINI_MODEL` or the newest stable `gemini-X-flash` the key lists; keys rotate (429 → rest 65 s, daily
+  quota → 4 h, invalid → 6 h); falls back to plain `parameters` schema if `parametersJsonSchema` is refused.
+  History stays in Claude format (Gemini replies stored as text + a memo of tools/draft), so a chat can switch engines.
+- New tool for both engines: `read_webpage` (`lib/safeFetch.ts`: public IPs only, each redirect checked, 2 MB, 10 s).
+- Gemini keys are chat-only (`chatKeys()`); the engine still runs on the Claude subscription (`AGENTIC_BRAIN=claude`).
+- AI keys page explains the three parts in plain words; Gemini is the default provider in the form.
+- Owner's Claude key (no credit) set inactive; re-enable in AI keys after buying credit. `PANEL_CHAT=off` removed.
+- Free tier: Google may use prompts to improve products; using several accounts only to multiply free quota may break
+  Google's terms (owner informed).

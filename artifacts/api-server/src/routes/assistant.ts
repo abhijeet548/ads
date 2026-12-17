@@ -8,11 +8,10 @@ import { and, asc, desc, eq, gt, inArray, or } from "drizzle-orm";
 import { getSessionUser } from "../middlewares/sessionAuth.js";
 import { actorOf } from "../lib/team.js";
 import { createId } from "../lib/id.js";
-import { anthropicKeys } from "../agentic/llm/gateway.js";
 const PANEL_CHAT_OFF = process.env.PANEL_CHAT === "off";
 import { submitOperations, type Operation } from "../agentic/service.js";
 import { logger } from "../lib/logger.js";
-import { PRIVATE_UPLOADS, PUBLIC_UPLOADS, NoChatKeyError, ChatTooLongError, buildUserContent, filePath, ownFiles, runTurn, type Progress } from "../agentic/chat/assistant.js";
+import { PRIVATE_UPLOADS, PUBLIC_UPLOADS, NoChatKeyError, ChatTooLongError, AllKeysBusyError, chatEngines, buildUserContent, filePath, ownFiles, runTurn, type Progress } from "../agentic/chat/assistant.js";
 
 /** Panel assistant (chat sessions, uploads) + team management. Mounted at /api/assistant. */
 const router = Router();
@@ -42,9 +41,9 @@ router.get("/status", async (req, res) => {
   const a = await actorOr401(req, res); if (!a) return;
   // Panel chat is on when a Claude API key is saved (PANEL_CHAT=off disables it). Independent of the engine:
   // with AGENTIC_BRAIN=claude, Factory AI work still runs on the Claude subscription via the connector.
-  const keys = PANEL_CHAT_OFF ? [] : await anthropicKeys(a.workspaceId);
+  const engines = PANEL_CHAT_OFF ? { gemini: 0, claude: 0 } : await chatEngines(a.workspaceId);
   const { rows } = await pool.query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM brain_tasks WHERE user_id = $1 AND status IN ('pending','rejected')`, [a.workspaceId]);
-  res.json({ apiChat: keys.length > 0, connectorUrl: `${(process.env.PUBLIC_URL ?? "").replace(/\/$/, "")}/mcp/sse`, brainWaiting: rows[0]?.n ?? 0 });
+  res.json({ apiChat: engines.gemini + engines.claude > 0, engines, connectorUrl: `${(process.env.PUBLIC_URL ?? "").replace(/\/$/, "")}/mcp/sse`, brainWaiting: rows[0]?.n ?? 0 });
 });
 
 router.get("/files", async (req, res) => {
@@ -136,7 +135,7 @@ router.post("/sessions/:id/messages", async (req, res) => {
       });
       await db.insert(chatMessages).values({ sessionId: s.id, role: "assistant", text: result.text, apiMessages: result.apiMessages as unknown[], meta: result.meta as unknown as Record<string, unknown> });
     } catch (e) {
-      const msg = e instanceof NoChatKeyError || e instanceof ChatTooLongError ? e.message : `Something went wrong: ${(e as Error).message}`.slice(0, 1000);
+      const msg = e instanceof NoChatKeyError || e instanceof ChatTooLongError || e instanceof AllKeysBusyError ? e.message : `Something went wrong: ${(e as Error).message}`.slice(0, 1000);
       logger.warn({ sessionId: s.id, err: (e as Error).message }, "chat turn failed");
       // No apiMessages: a failed turn is not replayed; the user's message stays and the next turn continues from it.
       await db.insert(chatMessages).values({ sessionId: s.id, role: "assistant", text: msg, meta: { error: true } });

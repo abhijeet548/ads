@@ -239,3 +239,32 @@ export async function anthropicKeys(userId: string): Promise<{ label: string; se
   const keys = (await poolFor(userId)).filter((k) => k.provider === "anthropic");
   return keys.map((k) => ({ label: k.label, secret: k.secret, cool: (sec: number, err: string) => coolDown(k, sec, err) }));
 }
+
+/**
+ * Panel-chat keys of one provider: the workspace's (and shared) DB keys not cooling down, by priority, then env keys
+ * (ANTHROPIC_API_KEY / GEMINI_API_KEY, comma-separated). Gemini keys are chat-only: the engine never uses them.
+ */
+export async function chatKeys(userId: string, provider: "anthropic" | "gemini"): Promise<{ label: string; secret: string; cool: (sec: number, err: string) => Promise<void>; used: () => void }[]> {
+  const rows = await db.select().from(llmKeys).where(and(
+    eq(llmKeys.isActive, true), eq(llmKeys.provider, provider),
+    or(isNull(llmKeys.cooldownUntil), lt(llmKeys.cooldownUntil, new Date())),
+    or(isNull(llmKeys.ownerUserId), eq(llmKeys.ownerUserId, userId)),
+  )).orderBy(asc(llmKeys.priority), asc(llmKeys.id));
+  const out: { label: string; secret: string; cool: (sec: number, err: string) => Promise<void>; used: () => void }[] = [];
+  for (const r of rows) {
+    const secret = decryptToken(r.encryptedKey);
+    if (!secret) continue;
+    out.push({
+      label: r.label, secret,
+      cool: async (sec, err) => { await db.update(llmKeys).set({ cooldownUntil: new Date(Date.now() + sec * 1000), lastError: err.slice(0, 500) }).where(eq(llmKeys.id, r.id)); },
+      used: () => { db.update(llmKeys).set({ requestsTotal: sql`${llmKeys.requestsTotal} + 1` }).where(eq(llmKeys.id, r.id)).catch(() => {}); },
+    });
+  }
+  const env = provider === "anthropic" ? process.env.ANTHROPIC_API_KEY : process.env.GEMINI_API_KEY;
+  (env ?? "").split(",").map((s) => s.trim()).filter(Boolean).forEach((secret, i) => {
+    const label = `env:${provider}#${i + 1}`;
+    if ((envCooldown.get(label) ?? 0) > Date.now()) return;
+    out.push({ label, secret, cool: async (sec) => { envCooldown.set(label, Date.now() + sec * 1000); }, used: () => {} });
+  });
+  return out;
+}

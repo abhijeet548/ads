@@ -40,7 +40,8 @@ export default function ChatPage() {
   const [active, setActive] = useState<string | null>(null);
   const [listOpen, setListOpen] = useState(false); // phones: chat list as a slide-over
   const { data: me } = useQuery({ queryKey: ["assistant-me"], queryFn: () => api("/me") });
-  const { data: status } = useQuery({ queryKey: ["assistant-status"], queryFn: () => api<{ apiChat: boolean; connectorUrl: string; brainWaiting: number }>("/status"), refetchInterval: 60000 });
+  const { data: status } = useQuery({ queryKey: ["assistant-status"], queryFn: () => api<{ apiChat: boolean; engines?: { gemini: number; claude: number }; connectorUrl: string; brainWaiting: number }>("/status"), refetchInterval: 60000 });
+  const guide = typeof window !== "undefined" && new URLSearchParams(window.location.search).has("guide");
   const { data: list } = useQuery({ queryKey: ["chat-sessions"], queryFn: () => api<{ sessions: Session[] }>("/sessions"), refetchInterval: 15000 });
   const sessions = list?.sessions ?? [];
 
@@ -62,7 +63,7 @@ export default function ChatPage() {
 
   // No Claude API key: chat runs in the Claude app on the subscription; this page becomes the guide + uploads.
   if (!status) return null;
-  if (!status.apiChat) return <ClaudeMode connectorUrl={status.connectorUrl} brainWaiting={status.brainWaiting} />;
+  if (!status.apiChat || guide) return <ClaudeMode connectorUrl={status.connectorUrl} brainWaiting={status.brainWaiting} apiChat={status.apiChat} />;
 
   return (
     // Fill the layout's main area edge to edge (it has padding + its own scroll).
@@ -93,6 +94,7 @@ export default function ChatPage() {
           <div className="border-t p-3 text-xs text-muted-foreground">
             Signed in as <b>{me.name ?? me.email}</b> <Badge variant="secondary" className="ml-1">{me.role}</Badge>
             {!me.canApprove && <div className="mt-1">You can create and change campaigns; the owner or a reviewer approves go-live.</div>}
+            <a href="/chat?guide=1" className="mt-1 block underline">Use the Claude app instead · upload images</a>
           </div>
         )}
       </aside>
@@ -270,6 +272,7 @@ function MessageView({ m, sessionId, latestDraftId }: { m: Message; sessionId: s
             </ul>
           </details>
         )}
+        {meta.provider && <div className="text-[11px] text-muted-foreground">Answered by {meta.provider === "gemini" ? "Gemini" : "Claude"}</div>}
         <div className={`prose prose-sm max-w-none ${meta.error ? "text-red-700" : ""}`}>
           <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: (p) => <a {...p} target="_blank" rel="noreferrer" /> }}>{m.text}</ReactMarkdown>
         </div>
@@ -360,9 +363,14 @@ const CLAUDE_PROMPTS = [
 ];
 const PROJECT_INSTRUCTIONS = `You are our ads assistant. Always use the Digital Rubix connector tools. Create, edit and optimize campaigns only through the Campaign Factory (factory_submit_operations), then keep processing factory_next_brain_tasks until none remain. Everything is built PAUSED; the owner or a reviewer approves go-live in the panel. Ask one simple question at a time with a suggested answer. Use images uploaded in the panel (factory_list_uploads). Reply in Hinglish if I write Hinglish.`;
 
-export function ClaudeMode({ connectorUrl, brainWaiting }: { connectorUrl: string; brainWaiting: number }) {
+export function ClaudeMode({ connectorUrl, brainWaiting, apiChat }: { connectorUrl: string; brainWaiting: number; apiChat?: boolean }) {
   return (
     <div className="mx-auto max-w-4xl space-y-5">
+      <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm">
+        {apiChat
+          ? <>The chat inside this panel is on. <a className="font-medium underline" href="/chat">Back to the panel chat</a>. This page shows the other way: chatting from the Claude app.</>
+          : <><b>Want the chat inside this panel?</b> The owner adds a free Gemini key in <a className="underline" href="/factory">Campaign Factory → AI keys</a> (2 minutes, steps are there). Until then, use the Claude app as shown below.</>}
+      </div>
       <div>
         <h1 className="flex items-center gap-2 text-2xl font-semibold"><Bot className="h-6 w-6" /> Chat with Claude</h1>
         <p className="text-sm text-muted-foreground">

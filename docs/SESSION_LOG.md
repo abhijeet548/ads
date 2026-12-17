@@ -195,6 +195,11 @@ AGENTIC_ENGINE.md "Review pass".
 shows "waiting for Claude". Open item 5 (API key) is closed: no key. Remaining for owner: add team members, each connects
 Claude once, first test campaign.
 
+**Panel chat on Gemini**: owner wants the chat inside the panel without paying per message; has Claude Pro + Gemini Pro.
+Built Gemini engine with multi-key failover → Claude fallback; Factory stays on the Claude subscription. Waiting for the
+owner to add Gemini key(s) in Campaign Factory → AI keys, then test a real chat. Claude key (no credit) paused.
+Answered: running Claude Code with a Pro login as the panel's backend for a team is not allowed by Anthropic's terms.
+
 ## Owner preferences for working style
 - Writes in Hinglish; wants autonomous "do needful" work with decisions taken and explained briefly.
 - Hard rule: nothing that spends money goes live without his review (everything built PAUSED).

@@ -9,8 +9,10 @@ import { issueOAuthState, consumeOAuthState } from "../../lib/oauthState.js";
 
 const router = Router();
 
-const SCOPES = "ads_management,ads_read,business_management";
-const GRAPH_VERSION = "v21.0";
+// Pages + lead forms are needed to build lead ads and pick Pages; these need Meta App Review (Advanced Access) for non-admin users.
+const SCOPES = "ads_management,ads_read,business_management,pages_show_list,pages_read_engagement,leads_retrieval";
+// v21.0 is removed by Meta on 21 Jan 2027; keep in step with the tools (mcp/tools/meta.ts uses v25.0).
+const GRAPH_VERSION = process.env.META_GRAPH_VERSION ?? "v25.0";
 
 function getCreds() {
   const base = (process.env.PUBLIC_URL ?? "https://digitalrubix.co").replace(/\/$/, "");

@@ -6,6 +6,7 @@ import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { Copy, Menu, Bot, FileText, Image as ImageIcon, Loader2, Paperclip, Pencil, Plus, Send, Trash2, X, CheckCircle2, AlertTriangle, Wrench } from "lucide-react";
 
@@ -94,6 +95,7 @@ export default function ChatPage() {
           <div className="border-t p-3 text-xs text-muted-foreground">
             Signed in as <b>{me.name ?? me.email}</b> <Badge variant="secondary" className="ml-1">{me.role}</Badge>
             {!me.canApprove && <div className="mt-1">You can create and change campaigns; the owner or a reviewer approves go-live.</div>}
+            <MyClaude />
             <a href="/chat?guide=1" className="mt-1 block underline">Use the Claude app instead · upload images</a>
             <a href="https://claude.ai/code" target="_blank" rel="noreferrer" className="mt-1 block underline">Open my Claude Code workspace (Pro)</a>
           </div>
@@ -370,7 +372,7 @@ export function ClaudeMode({ connectorUrl, brainWaiting, apiChat }: { connectorU
       <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm">
         {apiChat
           ? <>The chat inside this panel is on. <a className="font-medium underline" href="/chat">Back to the panel chat</a>. This page shows the other way: chatting from the Claude app.</>
-          : <><b>Want the chat inside this panel?</b> The owner adds a free Gemini key in <a className="underline" href="/factory">Campaign Factory → AI keys</a> (2 minutes, steps are there). Until then, use the Claude app as shown below.</>}
+          : <><b>Want the chat inside this panel?</b> Connect your own Claude Pro/Max plan here: <MyClaude /> Or the owner adds a free Gemini key in <a className="underline" href="/factory">Campaign Factory → AI keys</a>. Until then, use the Claude app as shown below.</>}
       </div>
       <div>
         <h1 className="flex items-center gap-2 text-2xl font-semibold"><Bot className="h-6 w-6" /> Chat with Claude</h1>
@@ -472,5 +474,58 @@ function Uploads() {
         </div>
       )}
     </div>
+  );
+}
+
+// ───────────── My Claude: connect the person's OWN Claude subscription ─────────────
+
+export function MyClaude() {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const [open, setOpen] = useState(false);
+  const [token, setToken] = useState("");
+  const { data } = useQuery({ queryKey: ["claude-link"], queryFn: () => api<{ available: boolean; linked: boolean; hint?: string; serverLogin: boolean; lastError?: string }>("/claude-link") });
+  const save = useMutation({
+    mutationFn: () => api("/claude-link", { method: "PUT", body: JSON.stringify({ token }) }),
+    onSuccess: () => { setToken(""); setOpen(false); toast({ title: "Your Claude is connected", description: "Your chats now run on your own Claude plan." }); qc.invalidateQueries({ queryKey: ["claude-link"] }); qc.invalidateQueries({ queryKey: ["assistant-status"] }); },
+    onError: (e: Error) => toast({ title: "Not connected", description: e.message, variant: "destructive" }),
+  });
+  const del = useMutation({
+    mutationFn: () => api("/claude-link", { method: "DELETE" }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["claude-link"] }); qc.invalidateQueries({ queryKey: ["assistant-status"] }); },
+  });
+  if (!data?.available) return null;
+  return (
+    <>
+      <button className="mt-2 flex w-full items-center justify-between rounded border bg-white px-2 py-1.5 text-left text-xs hover:bg-slate-50" onClick={() => setOpen(true)}>
+        <span><Bot className="mr-1 inline h-3.5 w-3.5" />My Claude</span>
+        {data.linked ? <span className="text-emerald-700">connected {data.hint}</span> : data.serverLogin ? <span className="text-emerald-700">server login</span> : <span className="text-amber-700">not connected</span>}
+      </button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Connect your own Claude plan</DialogTitle>
+            <DialogDescription>Your chats here will run on <b>your</b> Claude Pro / Max subscription (no API bill). It is used only for you, never for teammates or other customers.</DialogDescription>
+          </DialogHeader>
+          {data.linked && (
+            <div className="flex items-center justify-between rounded border border-emerald-200 bg-emerald-50 p-2 text-sm">
+              <span>Connected ({data.hint})</span>
+              <Button size="sm" variant="ghost" className="text-red-600" onClick={() => del.mutate()}>Disconnect</Button>
+            </div>
+          )}
+          <ol className="list-decimal space-y-2 pl-5 text-sm">
+            <li>On your own computer, install Claude Code (one time): see <a className="underline" href="https://code.claude.com/docs/en/setup" target="_blank" rel="noreferrer">code.claude.com → Setup</a>.</li>
+            <li>Open a terminal and run: <CopyBox value="claude setup-token" label="Command" /></li>
+            <li>Log in with <b>your</b> Claude account in the browser window that opens.</li>
+            <li>Copy the token it prints (starts with <code>sk-ant-oat</code>) and paste it here:</li>
+          </ol>
+          <input type="password" autoComplete="off" className="w-full rounded border px-2 py-1.5 text-sm" placeholder="sk-ant-oat…" value={token} onChange={(e) => setToken(e.target.value)} />
+          <p className="text-xs text-muted-foreground">Kept encrypted. Checked with one tiny message before saving (takes ~20 s). Do not share your token with anyone, and do not paste it in a chat.</p>
+          <DialogFooter>
+            <Button onClick={() => save.mutate()} disabled={!token.trim() || save.isPending}>{save.isPending ? <><Loader2 className="mr-1 h-4 w-4 animate-spin" />Checking…</> : "Connect"}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }

@@ -231,3 +231,17 @@ at `/chat` (anyone with a panel login, e.g. agency employees without Claude).
 - Attachments are copied to `/opt/ads-assistant/files` (Excel → CSV). Pro usage limit → clear message, then Gemini.
 - Verified 17 Dec: account list + follow-up question answered from the panel on Pro. Remote Control service removed.
 - If the Claude login expires (`claude auth status`): run `claude` on the server, `/login`, no restart needed.
+
+### Every user connects their OWN Claude plan (17 Dec 2026, SaaS)
+- Owner's request was a shared pool of several Pro subscriptions for all panel users. Not built: a consumer
+  subscription is for its holder only; pooling/rotating breaks Anthropic's terms whatever email Claude sees, and puts
+  every linked account at risk of a ban. Built instead (works for any number of customers):
+- **My Claude** (chat sidebar): the person runs `claude setup-token` on their computer and pastes the token. Stored
+  encrypted in `claude_links` (per person), checked with one tiny request before saving, used ONLY for that person's
+  chats. Disconnect any time.
+- Engine per turn: own token → `CLAUDE_CODE_OAUTH_TOKEN`, own HOME (`/opt/ads-assistant/.homes/<id>`), own working
+  folder (`/opt/ads-assistant/users/<id>`, files staged there; Claude may read only inside it, so customers never see
+  each other's files; parent CLAUDE.md still applies), and a one-turn connector key created for THAT person (members
+  get member tools, workspace = their owner's), deleted after the turn.
+- `CHAT_CLAUDE_CODE_USERS` (server login) now empty: the server's Claude login is the maintainer's own and no longer
+  answers panel users. Order per person: own Claude → Gemini keys → Claude API key.

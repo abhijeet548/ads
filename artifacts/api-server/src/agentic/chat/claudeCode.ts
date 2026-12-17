@@ -1,8 +1,10 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { db, chatMessages, chatFiles } from "@workspace/db";
+import { createHash, randomBytes } from "node:crypto";
+import { db, chatMessages, chatFiles, apiKeys, claudeLinks } from "@workspace/db";
 import { asc, eq, inArray } from "drizzle-orm";
+import { decryptToken } from "../../lib/tokenCrypto.js";
 import { logger } from "../../lib/logger.js";
 import { AllKeysBusyError, filePath, type TurnResult } from "./assistant.js";
 import ExcelJS from "exceljs";
@@ -44,11 +46,21 @@ async function xlsxToCsv(buf: Buffer): Promise<string> {
   return out.join("\n");
 }
 
-/** Copies the message's attachments into the workspace (Excel → CSV) and describes them for the prompt. */
-async function stageFiles(fileIds: string[]): Promise<string[]> {
+/**
+ * Each person works in their own folder (users/<id>): Claude may only read inside it, so customers never see each
+ * other's files. CLAUDE.md in the parent folder still applies.
+ */
+async function personDir(actorId: string): Promise<string> {
+  const dir = path.join(CC_DIR, "users", actorId.replace(/[^\w-]/g, ""));
+  await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+  return dir;
+}
+
+/** Copies the message's attachments into the person's folder (Excel → CSV) and describes them for the prompt. */
+async function stageFiles(fileIds: string[], cwd: string): Promise<string[]> {
   if (!fileIds.length) return [];
   const files = await db.select().from(chatFiles).where(inArray(chatFiles.id, fileIds));
-  const dir = path.join(CC_DIR, "files");
+  const dir = path.join(cwd, "files");
   await fs.mkdir(dir, { recursive: true });
   const notes: string[] = [];
   for (const f of files) {
@@ -57,11 +69,11 @@ async function stageFiles(fileIds: string[]): Promise<string[]> {
       const buf = await fs.readFile(filePath(f));
       if (/spreadsheetml|ms-excel/.test(f.mime) || /\.xlsx$/i.test(f.name)) {
         const rel = `files/${f.id.slice(0, 8)}-${safe}.csv`;
-        await fs.writeFile(path.join(CC_DIR, rel), await xlsxToCsv(buf));
+        await fs.writeFile(path.join(cwd, rel), await xlsxToCsv(buf));
         notes.push(`- ${f.name}: Excel converted to CSV at ${rel} (Read it)`);
       } else {
         const rel = `files/${f.id.slice(0, 8)}-${safe}`;
-        await fs.writeFile(path.join(CC_DIR, rel), buf);
+        await fs.writeFile(path.join(cwd, rel), buf);
         notes.push(`- ${f.name} (${f.mime}) at ${rel} (Read it)${f.publicUrl ? `; public URL for ads: ${f.publicUrl}` : ""}`);
       }
     } catch (e) { notes.push(`- ${f.name}: could not be prepared (${(e as Error).message})`); }
@@ -69,19 +81,64 @@ async function stageFiles(fileIds: string[]): Promise<string[]> {
   return notes;
 }
 
-function run(args: string[], prompt: string, onEvent: (e: any) => void): Promise<void> {
+/**
+ * Whose Claude subscription answers for this person: their own linked token (claude setup-token), or the server's
+ * Claude Code login for the listed panel emails (the server login's own holder). Never someone else's subscription.
+ */
+export interface CcIdentity { actorId: string; token?: string; serverLogin: boolean }
+
+export async function ccIdentity(actor: { actorId: string; email: string }): Promise<CcIdentity | null> {
+  if (!claudeCodeEnabled()) return null;
+  const [link] = await db.select().from(claudeLinks).where(eq(claudeLinks.userId, actor.actorId)).limit(1);
+  const token = link ? decryptToken(link.encryptedToken) : null;
+  if (token) return { actorId: actor.actorId, token, serverLogin: false };
+  const listed = (process.env.CHAT_CLAUDE_CODE_USERS ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+  return listed.includes(actor.email.toLowerCase()) ? { actorId: actor.actorId, serverLogin: true } : null;
+}
+
+/** Child environment: only what Claude Code needs (no app secrets). Linked tokens get their own home folder. */
+async function childEnv(id: CcIdentity, mcpKey: string): Promise<NodeJS.ProcessEnv> {
+  const home = id.serverLogin ? (process.env.CLAUDE_CODE_HOME ?? "/root") : path.join(CC_DIR, ".homes", id.actorId.replace(/[^\w-]/g, ""));
+  if (!id.serverLogin) await fs.mkdir(home, { recursive: true, mode: 0o700 });
+  return {
+    PATH: process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin", HOME: home, LANG: "C.UTF-8",
+    // Keep big ad-account results (e.g. long account lists) in the reply instead of a side file it may not read.
+    MAX_MCP_OUTPUT_TOKENS: process.env.CLAUDE_CODE_MCP_OUTPUT_TOKENS ?? "60000",
+    DRX_MCP_KEY: mcpKey,
+    ...(id.token ? { CLAUDE_CODE_OAUTH_TOKEN: id.token } : {}),
+  };
+}
+
+/** A connector key for this one turn, as the PERSON (members get member tools), deleted afterwards. */
+async function turnMcpKey(actorId: string): Promise<{ raw: string; drop: () => Promise<void> }> {
+  const raw = `drx_${randomBytes(24).toString("hex")}`;
+  const [row] = await db.insert(apiKeys).values({ userId: actorId, keyHash: createHash("sha256").update(raw).digest("hex"), keyPrefix: raw.slice(0, 12), name: "Panel chat turn" }).returning({ id: apiKeys.id });
+  return { raw, drop: async () => { await db.delete(apiKeys).where(eq(apiKeys.id, row.id)).catch(() => {}); } };
+}
+
+/** Checks a pasted token with one tiny request. Returns null when it works, else the problem. */
+export async function testClaudeToken(actorId: string, token: string): Promise<string | null> {
+  const id: CcIdentity = { actorId, token, serverLogin: false };
+  let result: any = null;
+  try {
+    await run(["-p", "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--disallowedTools", "Bash,Edit,Write,NotebookEdit"],
+      "Reply with exactly: OK", (e) => { if (e.type === "result") result = e; }, await childEnv(id, ""), 120_000, await personDir(actorId));
+  } catch (e) {
+    logger.warn({ err: (e as Error).message.slice(0, 300) }, "claude token test failed");
+    return result?.result ? String(result.result).slice(0, 300) : "the token is not valid or has expired. Run claude setup-token again and paste the new token.";
+  }
+  return result && !result.is_error ? null : String(result?.result ?? "no answer").slice(0, 300);
+}
+
+function run(args: string[], prompt: string, onEvent: (e: any) => void, env: NodeJS.ProcessEnv, timeoutMs = TURN_TIMEOUT_MS, cwd = CC_DIR): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn(CC_BIN, args, {
-      cwd: CC_DIR,
-      // Minimal environment: the app's secrets (database, session, tokens) are not passed on.
-      env: { PATH: process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin", HOME: process.env.CLAUDE_CODE_HOME ?? "/root", LANG: "C.UTF-8",
-        // Keep big ad-account results (e.g. long account lists) in the reply instead of a side file it may not read.
-        MAX_MCP_OUTPUT_TOKENS: process.env.CLAUDE_CODE_MCP_OUTPUT_TOKENS ?? "60000",
-        DRX_MCP_KEY: process.env.DRX_MCP_KEY ?? "" },
+      cwd,
+      env,
       stdio: ["pipe", "pipe", "pipe"],
     });
     let buf = ""; let err = "";
-    const timer = setTimeout(() => { child.kill("SIGTERM"); reject(new Error("Claude took too long (15 min) and was stopped.")); }, TURN_TIMEOUT_MS);
+    const timer = setTimeout(() => { child.kill("SIGTERM"); reject(new Error("Claude took too long and was stopped.")); }, timeoutMs);
     child.stdout.on("data", (d) => {
       buf += d.toString();
       let i;
@@ -98,26 +155,28 @@ function run(args: string[], prompt: string, onEvent: (e: any) => void): Promise
   });
 }
 
-export async function runClaudeCodeTurn(opts: { userId: string; sessionId: string; onProgress: (step: string) => void }): Promise<TurnResult> {
+export async function runClaudeCodeTurn(opts: { userId: string; sessionId: string; onProgress: (step: string) => void; cc: CcIdentity }): Promise<TurnResult> {
   const rows = await db.select({ role: chatMessages.role, text: chatMessages.text, attachments: chatMessages.attachments, meta: chatMessages.meta })
     .from(chatMessages).where(eq(chatMessages.sessionId, opts.sessionId)).orderBy(asc(chatMessages.id));
   const last = rows[rows.length - 1];
   if (!last || last.role !== "user") throw new Error("No new message to answer");
   const resumeId = [...rows].reverse().map((r) => (r.meta as any)?.ccSession as string | undefined).find(Boolean);
-  const notes = await stageFiles(((last.attachments ?? []) as { fileId: string }[]).map((a) => a.fileId));
+  const cwd = await personDir(opts.cc.actorId);
+  const notes = await stageFiles(((last.attachments ?? []) as { fileId: string }[]).map((a) => a.fileId), cwd);
   const message = [last.text?.trim() || "(no text)", notes.length ? `\nAttached files:\n${notes.join("\n")}` : ""].join("");
   // Earlier messages of this chat, for a fresh start when the Claude session can't be resumed.
   const recap = rows.slice(-12, -1).filter((r) => !(r.meta as any)?.error)
     .map((r) => `${r.role === "user" ? "Owner" : "You"}: ${String(r.text ?? "").slice(0, 2000)}`).join("\n\n");
 
   const { allow, deny } = await permissionLists();
-  const extra = "You are answering inside the Digital Rubix panel chat (the owner reads your reply as Markdown). Files the owner attaches are copied to ./files. Before factory_submit_operations, show a short summary and wait for the owner's OK in the next message.";
-  if (!process.env.DRX_MCP_KEY) throw new Error("DRX_MCP_KEY is not set on the server (panel chat connection key).");
+  const extra = "You are answering inside the Digital Rubix panel chat (the user reads your reply as Markdown). Files the user attaches are copied to ./files. Before factory_submit_operations, show a short summary and wait for the user's OK in the next message. If a tool is not available to this user, say the owner or a reviewer of their workspace handles that step.";
   const base = ["-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "default",
     "--mcp-config", path.join(CC_DIR, ".mcp-panel.json"), "--strict-mcp-config",
     "--allowedTools", allow.join(","), "--disallowedTools", deny.join(","), "--append-system-prompt", extra];
 
   const meta: TurnResult["meta"] = { tools: [], usage: { input: 0, output: 0, cacheRead: 0 }, provider: "claude-code" as any };
+  const mcp = await turnMcpKey(opts.cc.actorId);
+  const env = await childEnv(opts.cc, mcp.raw);
   const attempt = async (args: string[], prompt: string) => {
     let result: any = null; let session: string | undefined;
     await run(args, prompt, (e) => {
@@ -129,26 +188,33 @@ export async function runClaudeCodeTurn(opts: { userId: string; sessionId: strin
       }
       if (e.type === "user") for (const b of e.message?.content ?? []) if (b.type === "tool_result" && b.is_error && meta.tools.length) meta.tools[meta.tools.length - 1].ok = false;
       if (e.type === "result") result = e;
-    });
+    }, env, TURN_TIMEOUT_MS, cwd);
     return { result, session: result?.session_id ?? session };
   };
 
   opts.onProgress("Thinking…");
   let out: { result: any; session?: string };
   try {
-    out = await attempt(resumeId ? [...base, "--resume", resumeId] : base, message);
-  } catch (e) {
-    if (!resumeId) throw e;
-    logger.warn({ err: (e as Error).message.slice(0, 300) }, "claude code resume failed, starting fresh");
-    out = await attempt(base, recap ? `Earlier in this chat:\n${recap}\n\nNew message from the owner:\n${message}` : message);
-  }
+    try {
+      out = await attempt(resumeId ? [...base, "--resume", resumeId] : base, message);
+    } catch (e) {
+      if (!resumeId) throw e;
+      logger.warn({ err: (e as Error).message.slice(0, 300) }, "claude code resume failed, starting fresh");
+      out = await attempt(base, recap ? `Earlier in this chat:\n${recap}\n\nNew message:\n${message}` : message);
+    }
+  } finally { await mcp.drop(); }
+  if (!opts.cc.serverLogin) db.update(claudeLinks).set({ lastUsedAt: new Date() }).where(eq(claudeLinks.userId, opts.cc.actorId)).catch(() => {});
   const r = out.result ?? {};
   const text = String(r.result ?? "").trim();
   if (r.is_error || !text) {
     if (/usage limit|rate limit|limit reached|out of usage|5-hour|weekly limit/i.test(text)) {
       throw new AllKeysBusyError(`Your Claude Pro usage limit is reached for now (${text.slice(0, 200)}). It resets in a few hours; a free Gemini key in Campaign Factory → AI keys can answer meanwhile.`);
     }
-    if (/not logged in|login|authenticat|OAuth/i.test(text)) throw new AllKeysBusyError("Claude Code on the server is logged out. On the server run: claude  then  /login  (one time).");
+    if (/not logged in|login|authenticat|OAuth|invalid.*token|expired/i.test(text)) {
+      throw new AllKeysBusyError(opts.cc.serverLogin
+        ? "Claude Code on the server is logged out. On the server run: claude  then  /login  (one time)."
+        : "Your Claude connection has expired. Connect it again: Ads Assistant → My Claude (bottom left).");
+    }
     throw new Error(text || `Claude Code stopped (${r.subtype ?? "no result"})`);
   }
   meta.usage.input = r.usage?.input_tokens ?? 0; meta.usage.output = r.usage?.output_tokens ?? 0; meta.usage.cacheRead = r.usage?.cache_read_input_tokens ?? 0;

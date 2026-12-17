@@ -119,5 +119,5 @@ directly on the server. Day-to-day AI work (brain tasks) runs through the claude
 
 ## Panel chat on the owner's Claude Pro (Claude Code headless)
 - Workspace `/opt/ads-assistant` (CLAUDE.md ads rules, `.claude/settings.json` tool allow/deny, `.mcp-panel.json`).
-- `.env`: `CHAT_CLAUDE_CODE=on`, `CHAT_CLAUDE_CODE_USERS=gaurav@digitalrubix.com`, `DRX_MCP_KEY` (never commit).
+- `.env`: `CHAT_CLAUDE_CODE=on`, `CHAT_CLAUDE_CODE_USERS=` (empty: users connect their own Claude in My Claude). `DRX_MCP_KEY` is no longer used (one-turn keys).
 - Uses the root Claude Code login. If it expires (`claude auth status`), run `claude` then `/login` on the server.

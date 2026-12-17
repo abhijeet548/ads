@@ -204,6 +204,11 @@ Answered: running Claude Code with a Pro login as the panel's backend for a team
 on Claude Code (headless) with the owner's Pro login, owner email only, locked tools, direct MCP connection. Tested live
 (account list + follow-up). Remote Control service dropped (not needed). Gemini key = optional backup.
 
+**My Claude (per-person subscription)**: owner asked to pool several Pro accounts for all users (SaaS: Gaurav =
+superadmin + user, more customers coming). Declined the pool (terms); built per-person linking instead (own token,
+own folder, own role). Server-login access removed. Next for owner: each person (incl. Abhijeet, on his own panel
+login) connects via Ads Assistant → My Claude.
+
 ## Owner preferences for working style
 - Writes in Hinglish; wants autonomous "do needful" work with decisions taken and explained briefly.
 - Hard rule: nothing that spends money goes live without his review (everything built PAUSED).

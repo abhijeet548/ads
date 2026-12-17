@@ -182,6 +182,15 @@ export async function runAgenticMigrations(): Promise<void> {
     );
     CREATE INDEX IF NOT EXISTS chat_messages_session_idx ON chat_messages (session_id, id);
 
+    CREATE TABLE IF NOT EXISTS claude_links (
+      user_id VARCHAR(36) PRIMARY KEY,
+      encrypted_token TEXT NOT NULL,
+      hint VARCHAR(40) NOT NULL DEFAULT '',
+      last_error VARCHAR(300),
+      last_used_at TIMESTAMP,
+      created_at TIMESTAMP NOT NULL DEFAULT NOW()
+    );
+
     CREATE TABLE IF NOT EXISTS login_events (
       id SERIAL PRIMARY KEY,
       user_id VARCHAR(36),

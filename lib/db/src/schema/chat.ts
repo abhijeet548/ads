@@ -53,3 +53,13 @@ export const loginEvents = pgTable("login_events", {
   detail: varchar("detail", { length: 200 }),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (t) => [index("login_events_user_idx").on(t.userId, t.id)]);
+
+/** A person's OWN Claude subscription for the panel chat (token from `claude setup-token`), used only for that person. */
+export const claudeLinks = pgTable("claude_links", {
+  userId: varchar("user_id", { length: 36 }).primaryKey(),
+  encryptedToken: text("encrypted_token").notNull(),
+  hint: varchar("hint", { length: 40 }).notNull().default(""),
+  lastError: varchar("last_error", { length: 300 }),
+  lastUsedAt: timestamp("last_used_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});

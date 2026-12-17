@@ -9,10 +9,11 @@ import { getSessionUser } from "../middlewares/sessionAuth.js";
 import { actorOf } from "../lib/team.js";
 import { createId } from "../lib/id.js";
 const PANEL_CHAT_OFF = process.env.PANEL_CHAT === "off";
-// Claude Code engine = the owner's personal Claude subscription: only the listed panel logins (never public sign-ups).
-const ccAllowed = (a: { isOwner: boolean; email: string }) => a.isOwner &&
-  (process.env.CHAT_CLAUDE_CODE_USERS ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean).includes(a.email.toLowerCase());
+
 import { submitOperations, type Operation } from "../agentic/service.js";
+import { ccIdentity, claudeCodeEnabled, testClaudeToken } from "../agentic/chat/claudeCode.js";
+import { claudeLinks } from "@workspace/db";
+import { encryptToken } from "../lib/tokenCrypto.js";
 import { logger } from "../lib/logger.js";
 import { PRIVATE_UPLOADS, PUBLIC_UPLOADS, NoChatKeyError, ChatTooLongError, AllKeysBusyError, chatEngines, buildUserContent, filePath, ownFiles, runTurn, type Progress } from "../agentic/chat/assistant.js";
 
@@ -44,7 +45,7 @@ router.get("/status", async (req, res) => {
   const a = await actorOr401(req, res); if (!a) return;
   // Panel chat is on when a Claude API key is saved (PANEL_CHAT=off disables it). Independent of the engine:
   // with AGENTIC_BRAIN=claude, Factory AI work still runs on the Claude subscription via the connector.
-  const engines = PANEL_CHAT_OFF ? { gemini: 0, claude: 0, claudeCode: 0 } : await chatEngines(a.workspaceId, ccAllowed(a));
+  const engines = PANEL_CHAT_OFF ? { gemini: 0, claude: 0, claudeCode: 0 } : await chatEngines(a.workspaceId, !!(await ccIdentity(a)));
   const { rows } = await pool.query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM brain_tasks WHERE user_id = $1 AND status IN ('pending','rejected')`, [a.workspaceId]);
   res.json({ apiChat: engines.gemini + engines.claude + engines.claudeCode > 0, engines, connectorUrl: `${(process.env.PUBLIC_URL ?? "").replace(/\/$/, "")}/mcp/sse`, brainWaiting: rows[0]?.n ?? 0 });
 });
@@ -63,6 +64,40 @@ router.delete("/files/:id", async (req, res) => {
   if (!f) { res.status(404).json({ error: "File not found (you can delete only your own uploads)" }); return; }
   await fs.rm(filePath(f), { force: true });
   await db.delete(chatFiles).where(eq(chatFiles.id, f.id));
+  res.json({ ok: true });
+});
+
+// ── My Claude: each person links THEIR OWN Claude subscription (token from `claude setup-token`). ──
+// Used only for that person's chats; never shared with teammates or other customers.
+router.get("/claude-link", async (req, res) => {
+  const a = await actorOr401(req, res); if (!a) return;
+  const [l] = await db.select({ hint: claudeLinks.hint, lastError: claudeLinks.lastError, lastUsedAt: claudeLinks.lastUsedAt, createdAt: claudeLinks.createdAt })
+    .from(claudeLinks).where(eq(claudeLinks.userId, a.actorId)).limit(1);
+  const id = await ccIdentity(a);
+  res.json({ available: claudeCodeEnabled(), linked: !!l, ...(l ?? {}), serverLogin: !!id?.serverLogin });
+});
+
+const linking = new Set<string>();
+router.put("/claude-link", async (req, res) => {
+  const a = await actorOr401(req, res); if (!a) return;
+  if (!claudeCodeEnabled()) { res.status(400).json({ error: "Claude connection is not enabled on this server." }); return; }
+  const token = String(req.body?.token ?? "").trim();
+  if (!/^sk-ant-oat[\w-]{20,}$/.test(token)) { res.status(400).json({ error: "That does not look like a Claude token. It starts with sk-ant-oat… (from: claude setup-token)." }); return; }
+  if (linking.has(a.actorId)) { res.status(409).json({ error: "Already checking a token, please wait." }); return; }
+  linking.add(a.actorId);
+  try {
+    const problem = await testClaudeToken(a.actorId, token);
+    if (problem) { res.status(400).json({ error: `Claude did not accept this token: ${problem}` }); return; }
+    const row = { encryptedToken: encryptToken(token)!, hint: `…${token.slice(-4)}`, lastError: null };
+    await db.insert(claudeLinks).values({ userId: a.actorId, ...row }).onConflictDoUpdate({ target: claudeLinks.userId, set: { ...row, createdAt: new Date() } });
+    logger.info({ actorId: a.actorId }, "claude subscription linked");
+    res.json({ ok: true });
+  } finally { linking.delete(a.actorId); }
+});
+
+router.delete("/claude-link", async (req, res) => {
+  const a = await actorOr401(req, res); if (!a) return;
+  await db.delete(claudeLinks).where(eq(claudeLinks.userId, a.actorId));
   res.json({ ok: true });
 });
 
@@ -133,7 +168,7 @@ router.post("/sessions/:id/messages", async (req, res) => {
   void (async () => {
     try {
       const result = await runTurn({
-        userId: a.workspaceId, sessionId: s.id, isOwner: ccAllowed(a),
+        userId: a.workspaceId, sessionId: s.id, cc: await ccIdentity(a),
         onProgress: (step) => { progress.push({ at: Date.now(), step }); if (progress.length > 50) progress.shift(); },
       });
       await db.insert(chatMessages).values({ sessionId: s.id, role: "assistant", text: result.text, apiMessages: result.apiMessages as unknown[], meta: result.meta as unknown as Record<string, unknown> });

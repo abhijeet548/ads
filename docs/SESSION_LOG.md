@@ -145,7 +145,7 @@ Meta Connect was clicked before its keys were saved and not retried.
 
 **Google Ads connected (15:18 UTC)** — real OAuth (refresh token stored, not simulated). Google user "Jai Shankar";
 manager account "MCC - Ganesh" 807-859-2946 (INR) with child accounts (INR + one AED), default customer 7134634570; GA4
-properties fetched. Next: read-only check + first paused test build.
+properties fetched. API returned real (non-test) accounts, so API access level is fine for production.
 Meta connect failed: dialog says `Invalid Scopes: leads_retrieval` → the Meta app has not added that permission (newer apps
 only allow permissions added under Use cases). Needed for listing lead forms (`{page}/leadgen_forms`) and reading leads, so
 the fix is in the Meta app dashboard, not the code. Fallback if it can't be added: drop it from SCOPES temporarily.
@@ -165,7 +165,6 @@ leads_retrieval, + catalog_management, email). Reach: 561 ad accounts (435 activ
 ## Open items / next steps
 1. Owner: change the admin password in Settings (it was shared in chat).
 2. First paused test builds (one Google Search, one Meta Leads) from a real brief; fix what live APIs reject.
-3. Google: request Basic API access if Cloud shows Test access only (real accounts need it).
-4. Meta token expires 15 Feb 2027 → reconnect Meta before then (consider an expiry reminder in the app).
-5. Answer: which states are the projects RERA-registered in.
-6. Later: PMax image linking, Demand Gen video ads, replace legacy YouTube tool.
+3. Meta token expires 15 Feb 2027 → reconnect Meta before then (consider an expiry reminder in the app).
+4. Answer: which states are the projects RERA-registered in.
+5. Later: PMax image linking, Demand Gen video ads, replace legacy YouTube tool.

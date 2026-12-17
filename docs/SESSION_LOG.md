@@ -118,7 +118,9 @@ Meta, LinkedIn, TikTok, Amazon, Microsoft, ChatGPT ads, cross-platform, factory_
 A few POST /mcp/sse 400s right before the first successful calls are claude.ai's transport negotiation; harmless.
 
 Cloudflare check (after owner said done): Cloudflare's own nameservers still return the origin IP and responses have no
-`cf-ray` → both records are still DNS only (grey). Site works fine; proxy + Full (strict) still to do.
+`cf-ray` → both records were still DNS only (grey). Owner fixed it; re-check passed: DNS → Cloudflare IPs, `server: cloudflare`
++ `cf-ray`, all pages/redirects/MCP OK, real visitor IPs restored in nginx logs, `certbot renew --dry-run` succeeds through
+Cloudflare. (SSL mode is Full or Full (strict): Flexible would loop; strict vs non-strict can't be seen from outside.)
 
 Google/Meta setup facts (for the owner guide): keys go in Admin → Integrations (stored encrypted in `platform_settings`,
 loaded into env at startup, applied immediately). Redirect URIs: Ads connect `https://digitalrubix.co/api/oauth/google/callback`,
@@ -137,7 +139,6 @@ Unverified: Meta "Facebook Login for Business" may need a `config_id` instead of
 ## Open items / next steps
 1. Owner: change the admin password in Settings (it was shared in chat).
 2. Connect Google Ads + Meta in the app (needs step 4 first), then a paused test build via the connector.
-3. Owner: Cloudflare proxy ON + SSL/TLS Full (strict).
 3. Google Cloud OAuth client (redirect `https://digitalrubix.co/api/oauth/google/callback`) and Meta app
    (redirect `https://digitalrubix.co/api/oauth/meta/callback`); secrets go in Admin → Integrations (or `.env`).
 4. Collect account IDs (Google customer/MCC IDs, Cloud project + OAuth client; Meta business ID, act_ IDs, Page/IG IDs,

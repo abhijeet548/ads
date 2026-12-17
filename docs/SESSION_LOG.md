@@ -12,8 +12,8 @@ has the full history. Read with `CLAUDE.md`, `docs/AGENTIC_ENGINE.md`, `docs/DEP
 
 ## Artifacts made in the chat
 - **Trainer Rules for Approval** (Claude Doc): https://claude.ai/artifact/Mqxzj34gEmd9wpxz95iUVX — all 88 rules marked Approve
-  on 17 Dec 2026. Repo copy: `docs/TRAINER_RULES.md`. Open comment on the doc: which states the projects are
-  RERA-registered in (decides where the QR-code rule applies) — still unanswered.
+  on 17 Dec 2026. Repo copy: `docs/TRAINER_RULES.md`. The RERA-states comment is settled: QR on all,
+  MH/UP mandatory (17 Dec 2026).
 
 ## What the owner asked for (in order)
 1. Set up the project; work in a new repo from now on.

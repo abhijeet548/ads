@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { db, pool, agentRuns, agentRunEvents, knowledgeItems } from "@workspace/db";
+import { db, pool, agentRuns, agentRunEvents, knowledgeItems, users, chatFiles } from "@workspace/db";
 import { and, asc, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import type { AuthContext } from "../server.js";
 import { BrainParkedError, countBrainTasks, getBrainTask, nextBrainTasks, submitBrainResult } from "../../agentic/llm/brain.js";
@@ -159,6 +159,24 @@ export function registerFactoryTools(server: McpServer, auth: AuthContext) {
         catch (e) { results.push({ runId: run.id, ok: false, error: (e as Error).message }); }
       }
       return text(results);
+    },
+  );
+
+  server.tool(
+    "factory_list_uploads",
+    "List images and files uploaded in the Digital Rubix panel (Ads Assistant page) by this team, newest first, with public image URLs to put in a brief's imageUrls / squareImageUrls / logoUrl. Use this when the user says they uploaded images (images attached in this chat cannot be used by the ad platforms directly). Filter by part of the file name, e.g. the project name.",
+    { search: z.string().max(100).optional(), imagesOnly: z.boolean().default(true), limit: z.number().int().min(1).max(200).default(50) },
+    async ({ search, imagesOnly, limit }) => {
+      const team = await db.select({ id: users.id }).from(users).where(eq(users.teamOwnerId, auth.userId));
+      const owners = [auth.userId, ...team.map((u) => u.id)];
+      const rows = await db.select().from(chatFiles).where(inArray(chatFiles.userId, owners)).orderBy(desc(chatFiles.createdAt)).limit(1000);
+      const q = (search ?? "").toLowerCase().trim();
+      const out = rows
+        .filter((f) => (!imagesOnly || f.publicUrl) && (!q || f.name.toLowerCase().includes(q)))
+        .slice(0, limit)
+        .map((f) => ({ name: f.name, type: f.mime, sizeKb: Math.round(f.size / 1024), url: f.publicUrl ?? undefined, uploadedAt: f.createdAt }));
+      if (!out.length) return text(`No uploads${q ? ` matching "${search}"` : ""}. Ask the user to upload images at ${(process.env.PUBLIC_URL ?? "").replace(/\/$/, "")}/chat (Upload images), named with the project name.`);
+      return text(out);
     },
   );
 

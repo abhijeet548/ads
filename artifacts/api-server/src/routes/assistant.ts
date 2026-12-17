@@ -3,11 +3,13 @@ import fs from "fs/promises";
 import path from "path";
 import { randomUUID } from "crypto";
 import { hash } from "bcryptjs";
-import { db, users, chatSessions, chatMessages, chatFiles, loginEvents } from "@workspace/db";
+import { db, pool, users, chatSessions, chatMessages, chatFiles, loginEvents } from "@workspace/db";
 import { and, asc, desc, eq, gt, inArray, or } from "drizzle-orm";
 import { getSessionUser } from "../middlewares/sessionAuth.js";
 import { actorOf } from "../lib/team.js";
 import { createId } from "../lib/id.js";
+import { anthropicKeys } from "../agentic/llm/gateway.js";
+import { BRAIN_MODE } from "../agentic/llm/brain.js";
 import { submitOperations, type Operation } from "../agentic/service.js";
 import { logger } from "../lib/logger.js";
 import { PRIVATE_UPLOADS, PUBLIC_UPLOADS, NoChatKeyError, ChatTooLongError, buildUserContent, filePath, ownFiles, runTurn, type Progress } from "../agentic/chat/assistant.js";
@@ -32,6 +34,33 @@ const busy = new Map<string, Progress[]>();
 router.get("/me", async (req, res) => {
   const a = await actorOr401(req, res); if (!a) return;
   res.json({ email: a.email, name: a.name, role: a.role, canApprove: a.canApprove, isOwner: a.isOwner });
+});
+
+// What the panel should offer: the in-panel chat needs a Claude API key; without one, chat happens in the Claude app
+// (subscription) through the connector, and the panel shows the guide + uploads.
+router.get("/status", async (req, res) => {
+  const a = await actorOr401(req, res); if (!a) return;
+  // AGENTIC_BRAIN=claude = subscription only: never bill per message, even if an API key is saved.
+  const keys = BRAIN_MODE === "claude" ? [] : await anthropicKeys(a.workspaceId);
+  const { rows } = await pool.query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM brain_tasks WHERE user_id = $1 AND status IN ('pending','rejected')`, [a.workspaceId]);
+  res.json({ apiChat: keys.length > 0, connectorUrl: `${(process.env.PUBLIC_URL ?? "").replace(/\/$/, "")}/mcp/sse`, brainWaiting: rows[0]?.n ?? 0 });
+});
+
+router.get("/files", async (req, res) => {
+  const a = await actorOr401(req, res); if (!a) return;
+  const team = await db.select({ id: users.id }).from(users).where(eq(users.teamOwnerId, a.workspaceId));
+  const ids = [a.workspaceId, ...team.map((u) => u.id)];
+  const rows = await db.select().from(chatFiles).where(inArray(chatFiles.userId, ids)).orderBy(desc(chatFiles.createdAt)).limit(300);
+  res.json({ files: rows.map((f) => ({ fileId: f.id, name: f.name, mime: f.mime, size: f.size, url: f.publicUrl ?? undefined, createdAt: f.createdAt, mine: f.userId === a.actorId })) });
+});
+
+router.delete("/files/:id", async (req, res) => {
+  const a = await actorOr401(req, res); if (!a) return;
+  const [f] = await db.select().from(chatFiles).where(and(eq(chatFiles.id, req.params.id), eq(chatFiles.userId, a.actorId))).limit(1);
+  if (!f) { res.status(404).json({ error: "File not found (you can delete only your own uploads)" }); return; }
+  await fs.rm(filePath(f), { force: true });
+  await db.delete(chatFiles).where(eq(chatFiles.id, f.id));
+  res.json({ ok: true });
 });
 
 // ── Sessions (private to the person, not the workspace) ──
@@ -78,6 +107,7 @@ router.post("/sessions/:id/messages", async (req, res) => {
   const s = await ownSession(a.actorId, req.params.id);
   if (!s) { res.status(404).json({ error: "Chat not found" }); return; }
   if (busy.has(s.id)) { res.status(409).json({ error: "Still answering the last message." }); return; }
+  if (BRAIN_MODE === "claude") { res.status(409).json({ error: "This workspace uses the Claude app (subscription) for chat. Open claude.ai with the Digital Rubix connector." }); return; }
   const text = String(req.body?.text ?? "").slice(0, 50_000);
   const fileIds: string[] = Array.isArray(req.body?.fileIds) ? req.body.fileIds.map(String) : [];
   if (!text.trim() && !fileIds.length) { res.status(400).json({ error: "Type a message or attach a file" }); return; }

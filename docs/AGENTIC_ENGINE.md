@@ -191,3 +191,13 @@ at `/chat` (anyone with a panel login, e.g. agency employees without Claude).
   horizontal overflow.
 - Chat logic: only the newest draft in a chat can be submitted (older shows "Replaced"); Submit disabled when every brief is
   incomplete; chats over ~24 MB of replayed files ask for a new chat; plain-words run statuses in the prompt.
+
+### Subscription-only mode (17 Dec 2026, owner decision: "use Claude subscription / MCP for chat and factory, not key")
+- `.env` `AGENTIC_BRAIN=claude`: engine AI steps always park as brain tasks for Claude (claude.ai connector); the panel chat
+  never calls the API (`/api/assistant/status` → `apiChat:false`, send → 409) even if a key is saved. To allow API billing
+  later, set `AGENTIC_BRAIN=auto` and restart.
+- `/chat` without API chat = "Chat with Claude" guide: connector URL + steps, Claude Project instructions, ready prompts,
+  "N AI steps waiting" banner, and the image uploader (team-shared list, delete own files).
+- New connector tool `factory_list_uploads` (images uploaded in the panel, public URLs for briefs); connector instructions
+  (18) beginner mode, (19) images, (20) team + keep processing brain tasks after submitting.
+- Factory page: violet "waiting for Claude" banner when runs are awaiting_brain.

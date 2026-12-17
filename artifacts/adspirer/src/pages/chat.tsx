@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
-import { Menu, Bot, FileText, Image as ImageIcon, Loader2, Paperclip, Pencil, Plus, Send, Trash2, X, CheckCircle2, AlertTriangle, Wrench } from "lucide-react";
+import { Copy, Menu, Bot, FileText, Image as ImageIcon, Loader2, Paperclip, Pencil, Plus, Send, Trash2, X, CheckCircle2, AlertTriangle, Wrench } from "lucide-react";
 
 // ───────────── API ─────────────
 async function api<T = any>(url: string, options?: RequestInit): Promise<T> {
@@ -40,6 +40,7 @@ export default function ChatPage() {
   const [active, setActive] = useState<string | null>(null);
   const [listOpen, setListOpen] = useState(false); // phones: chat list as a slide-over
   const { data: me } = useQuery({ queryKey: ["assistant-me"], queryFn: () => api("/me") });
+  const { data: status } = useQuery({ queryKey: ["assistant-status"], queryFn: () => api<{ apiChat: boolean; connectorUrl: string; brainWaiting: number }>("/status"), refetchInterval: 60000 });
   const { data: list } = useQuery({ queryKey: ["chat-sessions"], queryFn: () => api<{ sessions: Session[] }>("/sessions"), refetchInterval: 15000 });
   const sessions = list?.sessions ?? [];
 
@@ -58,6 +59,10 @@ export default function ChatPage() {
     onSuccess: (_r, id) => { if (active === id) setActive(null); qc.invalidateQueries({ queryKey: ["chat-sessions"] }); },
     onError: (e: Error) => toast({ title: "Not deleted", description: e.message, variant: "destructive" }),
   });
+
+  // No Claude API key: chat runs in the Claude app on the subscription; this page becomes the guide + uploads.
+  if (!status) return null;
+  if (!status.apiChat) return <ClaudeMode connectorUrl={status.connectorUrl} brainWaiting={status.brainWaiting} />;
 
   return (
     // Fill the layout's main area edge to edge (it has padding + its own scroll).
@@ -328,6 +333,130 @@ function DraftCard({ draft, submitted, sessionId, messageId, replaced }: { draft
             {submit.isPending ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : null} Submit
           </Button>
           {issues.length > 0 && <span className="text-xs text-red-700">Some briefs are incomplete. Answer the questions above first, or submit the complete ones.</span>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ───────────── Subscription mode (no API key): chat happens in the Claude app ─────────────
+
+function CopyBox({ value, label }: { value: string; label?: string }) {
+  const { toast } = useToast();
+  return (
+    <div className="flex items-stretch gap-2">
+      <code className="flex-1 truncate rounded border bg-slate-50 px-2 py-1.5 text-xs">{value}</code>
+      <Button size="sm" variant="outline" onClick={() => { navigator.clipboard?.writeText(value); toast({ title: `${label ?? "Text"} copied` }); }}><Copy className="mr-1 h-3.5 w-3.5" />Copy</Button>
+    </div>
+  );
+}
+
+const CLAUDE_PROMPTS = [
+  "Create a Google Search campaign for <project> in <city>, ₹1500/day. Use my uploaded <project> images.",
+  "I'm attaching an Excel of projects: create one Meta Leads campaign per row.",
+  "How are my campaigns doing in the last 7 days? Give me a simple summary.",
+  "Optimize my live campaign <name>.",
+  "Process factory tasks.",
+];
+const PROJECT_INSTRUCTIONS = `You are our ads assistant. Always use the Digital Rubix connector tools. Create, edit and optimize campaigns only through the Campaign Factory (factory_submit_operations), then keep processing factory_next_brain_tasks until none remain. Everything is built PAUSED; the owner or a reviewer approves go-live in the panel. Ask one simple question at a time with a suggested answer. Use images uploaded in the panel (factory_list_uploads). Reply in Hinglish if I write Hinglish.`;
+
+export function ClaudeMode({ connectorUrl, brainWaiting }: { connectorUrl: string; brainWaiting: number }) {
+  return (
+    <div className="mx-auto max-w-4xl space-y-5">
+      <div>
+        <h1 className="flex items-center gap-2 text-2xl font-semibold"><Bot className="h-6 w-6" /> Chat with Claude</h1>
+        <p className="text-sm text-muted-foreground">
+          Your team chats in the <b>Claude app</b> (claude.ai, desktop or phone) on your Claude subscription, with our connector.
+          Claude can see your ad accounts, plan campaigns and send them to the Campaign Factory. Everything is built PAUSED and approved in this panel.
+        </p>
+      </div>
+
+      {brainWaiting > 0 && (
+        <div className="flex flex-col gap-2 rounded-lg border border-violet-300 bg-violet-50 p-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+          <span><b>{brainWaiting} AI step(s)</b> are waiting for Claude. Open Claude and say: <i>"Process factory tasks"</i>.</span>
+          <a href="https://claude.ai/new" target="_blank" rel="noreferrer"><Button size="sm">Open Claude</Button></a>
+        </div>
+      )}
+
+      <div className="grid gap-4 md:grid-cols-2">
+        <div className="space-y-2 rounded-lg border bg-white p-4">
+          <div className="font-medium">1. Connect Claude (once per person)</div>
+          <ol className="list-decimal space-y-1 pl-5 text-sm">
+            <li>Open <a className="underline" href="https://claude.ai/settings/connectors" target="_blank" rel="noreferrer">claude.ai → Settings → Connectors</a>.</li>
+            <li>Click <b>Add custom connector</b>. Name: <b>Digital Rubix</b>. URL:</li>
+          </ol>
+          <CopyBox value={connectorUrl} label="Connector URL" />
+          <ol start={3} className="list-decimal space-y-1 pl-5 text-sm">
+            <li>Leave the advanced fields empty. Click <b>Connect</b>, then log in with your <b>panel email and password</b>.</li>
+            <li>In a chat, turn the connector on (the tools / + menu).</li>
+          </ol>
+          <p className="text-xs text-muted-foreground">Claude Team plan: the owner can add the connector once for everyone (Admin settings → Connectors); each person still logs in. Works in the Claude phone and desktop apps too.</p>
+        </div>
+
+        <div className="space-y-2 rounded-lg border bg-white p-4">
+          <div className="font-medium">2. Optional: a Claude Project for the team</div>
+          <p className="text-sm">In Claude, create a Project <b>"Digital Rubix Ads"</b> and paste these instructions, so every chat starts right:</p>
+          <CopyBox value={PROJECT_INSTRUCTIONS} label="Instructions" />
+          <div className="pt-2 font-medium">3. Things you can say</div>
+          <ul className="space-y-1">
+            {CLAUDE_PROMPTS.map((p) => <li key={p}><CopyBox value={p} label="Prompt" /></li>)}
+          </ul>
+          <a href="https://claude.ai/new" target="_blank" rel="noreferrer" className="inline-block pt-1"><Button><Bot className="mr-1 h-4 w-4" />Open Claude</Button></a>
+        </div>
+      </div>
+
+      <Uploads />
+    </div>
+  );
+}
+
+function Uploads() {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const [busy, setBusy] = useState(0);
+  const [drag, setDrag] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const { data } = useQuery({ queryKey: ["uploads"], queryFn: () => api<{ files: (Attachment & { createdAt: string; mine: boolean })[] }>("/files") });
+  const del = useMutation({ mutationFn: (id: string) => api(`/files/${id}`, { method: "DELETE" }), onSuccess: () => qc.invalidateQueries({ queryKey: ["uploads"] }), onError: (e: Error) => toast({ title: "Not deleted", description: e.message, variant: "destructive" }) });
+
+  async function upload(files: FileList | File[] | null) {
+    for (const f of Array.from(files ?? [])) {
+      if (f.size > 25 * 1024 * 1024) { toast({ title: `${f.name} is over 25 MB`, variant: "destructive" }); continue; }
+      setBusy((n) => n + 1);
+      try {
+        const res = await fetch("/api/assistant/files", { method: "POST", credentials: "include", headers: { "Content-Type": f.type || "application/octet-stream", "X-File-Name": encodeURIComponent(f.name) }, body: f });
+        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? res.statusText);
+      } catch (e) { toast({ title: `${f.name} failed`, description: (e as Error).message, variant: "destructive" }); }
+      finally { setBusy((n) => n - 1); }
+    }
+    qc.invalidateQueries({ queryKey: ["uploads"] });
+  }
+  const files = data?.files ?? [];
+  return (
+    <div className="space-y-3 rounded-lg border bg-white p-4"
+      onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
+      onDrop={(e) => { e.preventDefault(); setDrag(false); upload(e.dataTransfer.files); }}>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <div className="font-medium">4. Upload ad images</div>
+          <p className="text-sm text-muted-foreground">Ad platforms need image links. Upload here and <b>put the project name in the file name</b> (e.g. "Skyline Heights square 1.jpg"). Then tell Claude "use my uploaded Skyline Heights images".</p>
+        </div>
+        <Button onClick={() => input.current?.click()} disabled={busy > 0}>{busy > 0 ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Paperclip className="mr-1 h-4 w-4" />}Upload images</Button>
+        <input ref={input} type="file" multiple accept="image/png,image/jpeg,image/webp,image/gif" className="hidden" onChange={(e) => { upload(e.target.files); e.target.value = ""; }} />
+      </div>
+      <div className={`rounded border-2 border-dashed p-3 text-center text-xs ${drag ? "border-blue-400 bg-blue-50" : "border-slate-200 text-muted-foreground"}`}>Drop images here</div>
+      {files.length > 0 && (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+          {files.map((f) => (
+            <div key={f.fileId} className="space-y-1 rounded border p-2 text-xs">
+              {f.url ? <img src={f.url} alt={f.name} className="h-28 w-full rounded object-cover" loading="lazy" /> : <div className="flex h-28 items-center justify-center rounded bg-slate-50"><FileText className="h-6 w-6" /></div>}
+              <div className="truncate" title={f.name}>{f.name}</div>
+              <div className="flex gap-1">
+                {f.url && <Button size="sm" variant="outline" className="h-7 flex-1 px-2" onClick={() => { navigator.clipboard?.writeText(f.url!); toast({ title: "Image link copied" }); }}><Copy className="mr-1 h-3 w-3" />Link</Button>}
+                {f.mine && <Button size="sm" variant="ghost" className="h-7 px-2 text-red-600" onClick={() => { if (confirm(`Delete ${f.name}? Ads already using it may break.`)) del.mutate(f.fileId); }}><Trash2 className="h-3 w-3" /></Button>}
+              </div>
+            </div>
+          ))}
         </div>
       )}
     </div>

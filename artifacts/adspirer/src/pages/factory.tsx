@@ -171,9 +171,16 @@ export default function FactoryPage() {
         </div>
       </div>
 
+      {(stats?.runs?.awaiting_brain ?? 0) > 0 && (
+        <div className="flex flex-col gap-2 rounded-lg border border-violet-300 bg-violet-50 p-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+          <span><b>{stats.runs.awaiting_brain} campaign(s)</b> are waiting for Claude to do the AI work (strategy, ad copy). Open Claude (with the Digital Rubix connector) and say: <i>"Process factory tasks"</i>.</span>
+          <a href="https://claude.ai/new" target="_blank" rel="noreferrer"><Button size="sm">Open Claude</Button></a>
+        </div>
+      )}
+
       <div className="grid gap-2 rounded-lg border bg-slate-50 p-3 text-sm sm:grid-cols-4">
         {[
-          ["1. Tell it", <>Chat in the <Link href="/chat" className="underline">Ads Assistant</Link>, fill the form, or upload a sheet.</>],
+          ["1. Tell it", <>Chat in Claude (see <Link href="/chat" className="underline">Ads Assistant</Link>), fill the form, or upload a sheet.</>],
           ["2. Built PAUSED", "Agents follow the trainer playbooks and build in your ad account. Nothing spends."],
           ["3. Review", "Open it in the Review queue: ads, spend per month, and the go-live checklist."],
           ["4. Approve", "Owner or reviewer approves. Only then it goes live. The optimizer keeps improving it (with approval)."],
@@ -687,8 +694,8 @@ function AssistantPointer() {
     <Card>
       <CardContent className="flex flex-col items-start gap-3 p-6 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <div className="font-medium">Chat with the Ads Assistant</div>
-          <p className="text-sm text-muted-foreground">Describe what you want in plain words (Hinglish is fine), attach images, PDFs or Excel. It checks your accounts, suggests the plan, and prepares the campaigns for you to submit. Your chats are saved.</p>
+          <div className="font-medium">Chat with Claude</div>
+          <p className="text-sm text-muted-foreground">Describe what you want in plain words (Hinglish is fine) in the Claude app with the Digital Rubix connector, on your Claude subscription. It checks your accounts, suggests the plan and sends the campaigns here. The Ads Assistant page has the 2-minute setup, image uploads and ready-made prompts.</p>
         </div>
         <Link href="/chat"><Button><MessageSquare className="mr-1 h-4 w-4" />Open Ads Assistant</Button></Link>
       </CardContent>

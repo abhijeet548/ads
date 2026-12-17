@@ -190,6 +190,11 @@ limits per person (old per-IP limit would have locked out an office), AGENTIC_BR
 verified with screenshots, chat draft logic. Gaurav has already opened the Assistant (one chat "hey"; no key yet). Details:
 AGENTIC_ENGINE.md "Review pass".
 
+**Subscription-only** (owner: "use Claude subscription or MCP for chat and factory, not key"): AGENTIC_BRAIN=claude; panel
+/chat became the Claude-app guide + image uploads; connector got factory_list_uploads + beginner/team instructions; Factory
+shows "waiting for Claude". Open item 5 (API key) is closed: no key. Remaining for owner: add team members, each connects
+Claude once, first test campaign.
+
 ## Owner preferences for working style
 - Writes in Hinglish; wants autonomous "do needful" work with decisions taken and explained briefly.
 - Hard rule: nothing that spends money goes live without his review (everything built PAUSED).

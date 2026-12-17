@@ -138,11 +138,10 @@ Unverified: Meta "Facebook Login for Business" may need a `config_id` instead of
 
 ## Open items / next steps
 1. Owner: change the admin password in Settings (it was shared in chat).
-2. Connect Google Ads + Meta in the app (needs step 4 first), then a paused test build via the connector.
-3. Google Cloud OAuth client (redirect `https://digitalrubix.co/api/oauth/google/callback`) and Meta app
-   (redirect `https://digitalrubix.co/api/oauth/meta/callback`); secrets go in Admin → Integrations (or `.env`).
-4. Collect account IDs (Google customer/MCC IDs, Cloud project + OAuth client; Meta business ID, act_ IDs, Page/IG IDs,
-   Pixel IDs, lead form IDs, app ID).
-5. claude.ai custom connector `https://digitalrubix.co/mcp/sse`; run first paused test builds; fix what live APIs reject.
-6. Answer: which states are the projects RERA-registered in.
-7. Later: PMax image linking, Demand Gen video ads, replace legacy YouTube tool.
+2. Google Cloud OAuth client (redirect `https://digitalrubix.co/api/oauth/google/callback`) and Meta app
+   (redirect `https://digitalrubix.co/api/oauth/meta/callback`); keys in Admin → Integrations; then connect both in /connections.
+   Google: request Basic API access for real accounts. Meta: verify the connect works with the `scope` param (see note above).
+3. Collect account IDs (Google customer/MCC IDs; Meta business ID, act_ IDs, Page/IG IDs, Pixel IDs, lead form IDs).
+4. First paused test build through the claude.ai connector (connected); fix what live APIs reject.
+5. Answer: which states are the projects RERA-registered in.
+6. Later: PMax image linking, Demand Gen video ads, replace legacy YouTube tool.

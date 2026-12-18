@@ -441,3 +441,4 @@ broad scopes) with a new classic token with only "repo".
     hides it), any time from the new "?" button in the top bar (dialog; chat uses only the dialog). Pages: chat,
     campaigns (all tabs + settings sub-tabs), library, performance, ad accounts, onboarding, AI rules, team, my
     account, prompt library, setup, administration (all tabs). Tested desktop light + iPhone dark: no overflow.
+  - Ad accounts (18 Dec): notice "<Platform> uses <name>'s login, not yours" with a "Switch to my login" button when a connection's login name differs from the signed-in person (Google: Jai Shankar vs Gaurav).

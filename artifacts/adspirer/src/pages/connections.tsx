@@ -990,6 +990,27 @@ export default function ConnectionsPage() {
         </div>
       </div>
 
+      {/* A platform connected with someone else's login: offer to switch to the signed-in person's own login. */}
+      {(data?.connectedAccounts ?? []).filter((a: any) => {
+        const mine = String(data?.user?.name ?? "").toLowerCase().split(/\s+/).filter((w: string) => w.length > 1);
+        const theirs = String(a.accountName ?? "").toLowerCase().split(/\s+/).filter((w: string) => w.length > 1);
+        return mine.length > 0 && theirs.length > 0 && !theirs.some((w: string) => mine.includes(w));
+      }).map((a: any) => {
+        const p = PLATFORMS.find((x) => x.id === a.platform);
+        return (
+          <div key={`other-${a.platform}`} className="flex flex-col gap-3 rounded-xl border border-primary/40 bg-primary/5 p-4 text-sm sm:flex-row sm:items-center">
+            <div className="flex-1">
+              <div className="font-semibold text-foreground">{p?.name ?? a.platform} uses {a.accountName}'s login, not yours</div>
+              <p className="mt-0.5 text-muted-foreground">
+                To use your own login: first check that your Google / Meta login can see your ad accounts, then click the button and choose <b>your</b> account.
+                {" "}{a.accountName}'s login keeps working until your sign-in succeeds.
+              </p>
+            </div>
+            {p && <Button className="shrink-0" onClick={() => handleConnect(p.connectPath, p.name)}>Switch to my login</Button>}
+          </div>
+        );
+      })}
+
       {(data?.connectedAccounts ?? []).filter((a: any) => a.switchedOff).map((a: any) => (
         <div key={a.platform} className="flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
           <span className="font-semibold">{PLATFORMS.find((p) => p.id === a.platform)?.name ?? a.platform} is switched off.</span>

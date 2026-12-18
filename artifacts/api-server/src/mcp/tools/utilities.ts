@@ -1,4 +1,5 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { skillConflicts } from "../../agentic/skills.js";
 import { z } from "zod";
 import { db } from "@workspace/db";
 import { connectedAccounts, users, toolCalls, userSkills } from "@workspace/db";
@@ -623,10 +624,10 @@ export function registerUtilityTools(server: McpServer, auth: AuthContext) {
 
   server.tool(
     "save_skill",
-    "Save a new custom skill or preference for the user. Use this when the user says 'remember to always...', 'save this as a rule', or 'add this to my defaults'. Skills are stored and automatically loaded in future sessions.",
+    "Save a business rule to the team's AI rules & memory: brand voice, words to use or avoid, true claims/USPs, audience, client preferences. Use when the user says 'remember to always...' or 'save this as a rule'. Campaign PROCESS (structure, naming, match types, bidding, CPC, settings) belongs in the playbook instead; the playbook wins if they disagree.",
     {
       name: z.string().describe("Short name for this skill (e.g. 'Real Estate Budget Defaults')"),
-      content: z.string().describe("The full instruction text to remember (e.g. 'Always set daily budget to ₹1500 for real estate clients and use MAXIMIZE_CLICKS bidding strategy')"),
+      content: z.string().describe("The full instruction text to remember (e.g. 'For Bollineni projects always mention the Vastu-compliant layouts and never use the word cheap')"),
       description: z.string().optional().describe("Optional one-line summary of what this skill does"),
       category: z.enum(["general", "google_ads", "meta_ads", "linkedin_ads", "tiktok_ads"]).optional().default("general").describe("Which platform this skill applies to"),
     },
@@ -640,7 +641,7 @@ export function registerUtilityTools(server: McpServer, auth: AuthContext) {
           category: category ?? "general",
           isActive: true,
         }).returning();
-        return { content: [{ type: "text" as const, text: JSON.stringify({ message: `Skill "${skill.name}" saved. It will be loaded automatically in future sessions.`, skill_id: skill.id }) }] };
+        return { content: [{ type: "text" as const, text: JSON.stringify({ message: `Rule "${skill.name}" saved. The AI follows it in chat and when building campaigns.`, skill_id: skill.id, warnings: skillConflicts(`${name} ${content}`) }) }] };
       } catch (e: any) {
         return { content: [{ type: "text" as const, text: `Error saving skill: ${e?.message}` }], isError: true };
       }

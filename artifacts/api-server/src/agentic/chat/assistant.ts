@@ -1,4 +1,5 @@
 import fs from "fs/promises";
+import { skillsBlock } from "../skills.js";
 import { scopeContext } from "./scopeContext.js";
 import path from "path";
 import Anthropic from "@anthropic-ai/sdk";
@@ -354,7 +355,8 @@ export async function runClaudeTurn(opts: {
   const meta: TurnResult["meta"] = { tools: [], usage: { input: 0, output: 0, cacheRead: 0 }, provider: "claude", model: MODEL };
   const draftRef: { draft?: Draft } = {};
   const scope = await sessionScope(opts.sessionId);
-  const system = systemPrompt(opts.userId) + await scopeContext(opts.userId, scope);
+  const rules = await skillsBlock(opts.userId);
+  const system = systemPrompt(opts.userId) + await scopeContext(opts.userId, scope) + (rules ? `\n\n${rules}` : "");
   const texts: string[] = [];
 
   for (let step = 0; step < MAX_STEPS; step++) {

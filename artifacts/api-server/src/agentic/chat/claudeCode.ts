@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { skillsBlock } from "../skills.js";
 import { scopeContext } from "./scopeContext.js";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -179,7 +180,8 @@ export async function runClaudeCodeTurn(opts: { userId: string; sessionId: strin
 
   const { allow, deny } = await permissionLists();
   const scope = await sessionScope(opts.sessionId);
-  const extra = (await scopeContext(opts.userId, scope)).trim() + "\n\nYou are answering inside the Digital Rubix panel chat (the user reads your reply as Markdown). Files the user attaches are copied to ./files. Before factory_submit_operations, show a short summary and wait for the user's OK in the next message. If a tool is not available to this user, say the owner or a reviewer of their workspace handles that step.";
+  const rules = await skillsBlock(opts.userId);
+  const extra = (await scopeContext(opts.userId, scope)).trim() + (rules ? `\n\n${rules}` : "") + "\n\nYou are answering inside the Digital Rubix panel chat (the user reads your reply as Markdown). Files the user attaches are copied to ./files. Before factory_submit_operations, show a short summary and wait for the user's OK in the next message. If a tool is not available to this user, say the owner or a reviewer of their workspace handles that step.";
   const base = ["-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "default",
     "--mcp-config", path.join(CC_DIR, ".mcp-panel.json"), "--strict-mcp-config",
     "--allowedTools", allow.join(","), "--disallowedTools", deny.join(","), "--append-system-prompt", extra];

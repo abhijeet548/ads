@@ -16,7 +16,7 @@ export const StrategySchema = z.object({
 export type Strategy = z.infer<typeof StrategySchema>;
 
 export function trainerRulesBlock(def: PlaybookDefinition): string {
-  return def.rules.length ? `TRAINER PROCESS RULES (mandatory, override your defaults):\n${def.rules.map((r, i) => `${i + 1}. ${r}`).join("\n")}` : "";
+  return def.rules.length ? `TRAINER PROCESS RULES from the campaign playbook (mandatory; they win over business rules and your defaults):\n${def.rules.map((r, i) => `${i + 1}. ${r}`).join("\n")}` : "";
 }
 
 export async function runStrategist(userId: string, brief: Brief, def: PlaybookDefinition, campaignType: string, knowledge?: string, runId?: string)

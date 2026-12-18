@@ -1,4 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
+import { skillsBlock } from "../skills.js";
 import { scopeContext } from "./scopeContext.js";
 import { scopePrompt, sessionScope } from "./scope.js";
 import { db, chatMessages } from "@workspace/db";
@@ -126,7 +127,8 @@ export async function runGeminiTurn(opts: { userId: string; sessionId: string; o
   const meta: TurnResult["meta"] = { tools: [], usage: { input: 0, output: 0, cacheRead: 0 }, provider: "gemini" };
   const draftRef: { draft?: Draft } = {};
   const scope = await sessionScope(opts.sessionId);
-  const system = systemPrompt(opts.userId) + await scopeContext(opts.userId, scope) + "\n\nWeb search is not available in this chat: use read_webpage for a link the user gives (or the project website).";
+  const rules = await skillsBlock(opts.userId);
+  const system = systemPrompt(opts.userId) + await scopeContext(opts.userId, scope) + (rules ? `\n\n${rules}` : "") + "\n\nWeb search is not available in this chat: use read_webpage for a link the user gives (or the project website).";
   const texts: string[] = [];
 
   for (let step = 0; step < MAX_STEPS; step++) {

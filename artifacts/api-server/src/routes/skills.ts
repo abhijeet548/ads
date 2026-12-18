@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { skillConflicts } from "../agentic/skills.js";
 import { db } from "@workspace/db";
 import { userSkills } from "@workspace/db";
 import { eq, and } from "drizzle-orm";
@@ -10,7 +11,7 @@ router.get("/", requireSession, async (req, res) => {
   const user = await getSessionUser(req);
   if (!user) { res.status(401).json({ error: "Unauthorized" }); return; }
   const skills = await db.select().from(userSkills).where(eq(userSkills.userId, user.id));
-  res.json({ skills });
+  res.json({ skills: skills.map((s) => ({ ...s, warnings: skillConflicts(`${s.name} ${s.content}`) })) });
 });
 
 router.post("/", requireSession, async (req, res) => {
@@ -33,7 +34,7 @@ router.post("/", requireSession, async (req, res) => {
     category: cat,
     isActive: true,
   }).returning();
-  res.json({ skill });
+  res.json({ skill, warnings: skillConflicts(`${skill.name} ${skill.content}`) });
 });
 
 router.patch("/:id", requireSession, async (req, res) => {
@@ -54,7 +55,7 @@ router.patch("/:id", requireSession, async (req, res) => {
     .where(and(eq(userSkills.id, id), eq(userSkills.userId, user.id)))
     .returning();
   if (!updated) { res.status(404).json({ error: "Skill not found" }); return; }
-  res.json({ skill: updated });
+  res.json({ skill: updated, warnings: skillConflicts(`${updated.name} ${updated.content}`) });
 });
 
 router.delete("/:id", requireSession, async (req, res) => {

@@ -710,22 +710,30 @@ function PlatformCard({ platform, isConnected, account, onConnect, onDisconnect,
                 )}
               </div>
               <p className="text-xs text-muted-foreground mt-0.5 line-clamp-1 leading-tight">
-                {isConnected && account?.switchedOff ? "Off: app keys removed in Admin → Integrations. Login kept." : platform.description}
+                {isConnected && account?.switchedOff ? "Off: app keys removed in Admin → Integrations. Login kept."
+                  : isConnected && account?.accountName ? `Signed in as ${account.accountName}` : platform.description}
               </p>
             </div>
           </div>
 
           {/* Header Action Button */}
           {isConnected ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              className="h-8 text-xs text-muted-foreground hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg shrink-0"
-              onClick={onDisconnect}
-              disabled={isDisconnecting}
-            >
-              Disconnect
-            </Button>
+            <div className="flex shrink-0 items-center gap-1">
+              {/* Sign in with another login: replaces the current one only when the new sign-in succeeds. */}
+              <Button size="sm" variant="outline" className="h-8 text-xs rounded-lg" onClick={onConnect}
+                title="Sign in with a different login. The current one keeps working until the new sign-in succeeds.">
+                Switch login
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-8 text-xs text-muted-foreground hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg"
+                onClick={onDisconnect}
+                disabled={isDisconnecting}
+              >
+                Disconnect
+              </Button>
+            </div>
           ) : isComingSoon(platform.id) ? (
             <span className="inline-flex h-8 items-center rounded-lg border border-dashed border-border px-3 text-xs font-semibold text-muted-foreground shrink-0" title="Not connected to this platform's API yet">Coming soon</span>
           ) : (

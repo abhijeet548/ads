@@ -1,4 +1,5 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { RULE_ORDER, skillConflicts } from "../agentic/skills.js";
 import { checkToolMedia } from "../agentic/mediaGuard.js";
 import { notConnectedPlatform, tagCurrency } from "./currency.js";
 import { checkToolScope, type ChatScope } from "../agentic/chat/scope.js";
@@ -243,12 +244,12 @@ export async function createMcpServerForSession(auth: AuthContext) {
       .where(and(eq(userSkills.userId, auth.userId), eq(userSkills.isActive, true)));
 
     if (activeSkills.length > 0) {
-      dynamicPrompt += `\n\n============================\nUSER CUSTOM SKILLS — THESE ARE MANDATORY HIGH-PRIORITY RULES FOR THIS SESSION.\nOverride any conflicting system defaults. Follow ALL of them without exception.\n============================\n`;
+      dynamicPrompt += `\n\n============================\nTEAM BUSINESS RULES ("AI rules & memory") — follow them for facts, wording, tone, audience and preferences.\n${RULE_ORDER}\nCampaign creation goes through the Campaign Factory, whose playbook (team process) sets structure, naming, match types and bidding.\n============================\n`;
       activeSkills.forEach((skill, i) => {
         const platformTag = skill.category !== "general" ? ` [${skill.category}]` : "";
         dynamicPrompt += `\nSKILL ${i + 1}: ${skill.name}${platformTag}\n${skill.content}\n`;
       });
-      dynamicPrompt += `\n============================\nEnd of user custom skills. The ${activeSkills.length} skill(s) above MUST be followed for every task in this session.\n============================`;
+      dynamicPrompt += `\n============================\nEnd of team business rules (${activeSkills.length}). If one conflicts with safety or the campaign playbook, follow those and tell the user.\n============================`;
       logger.info({ userId: auth.userId, skillCount: activeSkills.length, skillNames: activeSkills.map(s => s.name) }, "Custom skills injected into MCP session prompt");
     } else {
       logger.info({ userId: auth.userId }, "No active custom skills for this user — using system defaults only");

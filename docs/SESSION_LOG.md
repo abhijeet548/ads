@@ -426,3 +426,12 @@ broad scopes) with a new classic token with only "repo".
     own, a photo/video (not a document), tagged with a project, and in builds tagged for the run's project
     (CallContext.brief). Brief check also covers youtubeVideoUrl. Tested: google_upload_asset with a foreign upload
     link refused before reaching Google.
+  - Playbooks vs AI rules (skills), 18 Dec: kept as two layers with one order — safety > playbook (process:
+    structure, naming, match types, bidding/CPC, settings, steps) > AI rules & memory (business: facts, voice, words,
+    audience, preferences) > AI defaults. agentic/skills.ts: skills now reach the Factory (strategist/composer/change
+    via knowledge) and every chat engine (Claude API, Gemini, Claude Code) besides the MCP session prompt; a skill
+    about bidding/match type/naming/CPC/switch-on gets a warning (API + Skills page) pointing to Playbooks. Fake
+    "System Defaults" list removed from the Skills page (they were never loaded and contradicted the playbooks);
+    starter examples are business rules now. Tested: bidding rule warned, brand-voice rule not.
+  - Ad accounts: "Switch login" button (OAuth with account chooser; replaces the login only when the new sign-in
+    succeeds); card shows "Signed in as <name>". Google reconnect now updates the stored name.

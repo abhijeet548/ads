@@ -164,7 +164,7 @@ router.get("/connect", requireSession, (req, res) => {
   url.searchParams.set("response_type", "code");
   url.searchParams.set("scope", SCOPES);
   url.searchParams.set("access_type", "offline");
-  url.searchParams.set("prompt", "consent");
+  url.searchParams.set("prompt", "consent select_account"); // always show the account chooser (switching logins)
   url.searchParams.set("state", state);
   res.json({ url: url.toString() });
 });

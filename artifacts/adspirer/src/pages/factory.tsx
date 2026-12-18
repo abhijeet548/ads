@@ -784,7 +784,7 @@ function Playbooks() {
   return (
     <div className="grid gap-4 lg:grid-cols-3">
       <Card>
-        <CardHeader><CardTitle className="text-base">Playbooks</CardTitle><CardDescription>Your process per campaign type. Agents must follow it.</CardDescription></CardHeader>
+        <CardHeader><CardTitle className="text-base">Playbooks</CardTitle><CardDescription>The <b>process</b> per campaign type: structure, naming, match types, bidding and CPC, settings and build steps. Code enforces it. Business facts, brand voice and words to avoid go in <a href="/skills" className="font-medium text-primary underline">AI rules &amp; memory</a>; if the two disagree, the playbook wins.</CardDescription></CardHeader>
         <CardContent className="space-y-1">
           {(data?.playbooks ?? []).map((p) => (
             <button key={p.key} onClick={() => setKey(p.key)} className={`w-full rounded border p-2 text-left text-sm ${key === p.key ? "border-primary bg-muted" : ""}`}>

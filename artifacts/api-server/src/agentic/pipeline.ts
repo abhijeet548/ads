@@ -1,4 +1,5 @@
 import { platformEnabled, platformOffMessage } from "../lib/platformKeys.js";
+import { skillsBlock } from "./skills.js";
 import { db, agentRuns, agentApprovals, type AgentRun } from "@workspace/db";
 import { and, eq } from "drizzle-orm";
 import { randomUUID } from "crypto";
@@ -89,7 +90,8 @@ export async function processJob(job: Job): Promise<void> {
   }
   const brief = (parsedBrief.success ? parsedBrief.data : run.brief) as Brief;
   const log = (type: Parameters<typeof logEvent>[2], msg: string, data?: unknown) => logEvent(run.id, job.stage, type, msg, data);
-  const knowledge = () => knowledgeFor(run.userId, run.platform, brief.vertical);
+  // Approved knowledge + the team's AI rules & memory (business rules; the playbook still wins on process).
+  const knowledge = async () => [await knowledgeFor(run.userId, run.platform, brief.vertical), await skillsBlock(run.userId, run.platform)].filter(Boolean).join("\n\n");
 
   if (job.stage !== "sync") await updateRun(run.id, { status: "running", stage: job.stage, error: null });
 

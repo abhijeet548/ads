@@ -24,6 +24,7 @@ interface Skill {
   category: string;
   isActive: boolean;
   createdAt: string;
+  warnings?: string[];
 }
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -48,104 +49,25 @@ const CATEGORY_COLORS: Record<string, string> = {
   microsoft_ads: "bg-cyan-100 text-cyan-800 dark:bg-cyan-950/40 dark:text-cyan-400",
 };
 
-const DEFAULT_SKILLS = [
-  {
-    id: "d1",
-    name: "Account Context First",
-    description: "Always understand account state before creating anything",
-    content: "Call meta_get_account_info, google_list_campaigns, or get_connections_status first to understand account state and available budgets before creating or modifying ads.",
-    category: "general",
-  },
-  {
-    id: "d2",
-    name: "Confirm Before Creating",
-    description: "Confirm budget, location, objective and assets before execution",
-    content: "Never create a live campaign without confirming: daily/lifetime budget, target locations, campaign objective, and at least one creative asset or landing page URL.",
-    category: "general",
-  },
-  {
-    id: "d3",
-    name: "Currency & Region Guard",
-    description: "Always confirm currency using account metadata",
-    content: "For budget inputs, always check the account's native currency (e.g., INR for Indian ad accounts, USD for US accounts) returned by platform info tools before submitting budget changes.",
-    category: "general",
-  },
-  {
-    id: "d4",
-    name: "Google Search Campaign Flow",
-    description: "Correct step-by-step order for Google Search campaigns",
-    content: "Google Search Campaign Flow: google_keyword_suggestions → google_create_search_campaign → google_set_location_targeting → google_create_ad_group → google_add_keywords → google_create_rsa → google_add_sitelinks.",
-    category: "google_ads",
-  },
-  {
-    id: "d5",
-    name: "Google Bidding Strategy Rules",
-    description: "Use MAXIMIZE_CLICKS for new accounts without conversion history",
-    content: "For new accounts or campaigns without at least 30 conversions in the last 30 days, default to MAXIMIZE_CLICKS. Only use MAXIMIZE_CONVERSIONS or TARGET_CPA when the user explicitly requests it or conversion history exists.",
-    category: "google_ads",
-  },
-  {
-    id: "d6",
-    name: "Meta Campaign Creation Flow",
-    description: "Correct step-by-step order for Meta campaigns",
-    content: "Meta Campaign Flow: meta_get_account_info → meta_create_campaign → meta_upload_asset → meta_create_ad_set → meta_create_ad_creative → meta_create_ad.",
-    category: "meta_ads",
-  },
-  {
-    id: "d7",
-    name: "Creative Fatigue Detection",
-    description: "Monitor ad frequency and CTR correlation",
-    content: "When frequency exceeds 3.0 and CTR drops over 20% week-over-week on Meta or TikTok, flag creative fatigue and recommend fresh ad creatives.",
-    category: "meta_ads",
-  },
-  {
-    id: "d8",
-    name: "Amazon Sponsored Products ACOS Target",
-    description: "Target 20-25% ACOS for mature product listings",
-    content: "Amazon Ads Rule: For established product listings, maintain a target ACOS of 20-25%. If ACOS exceeds 35%, reduce keyword bids on low-converting search terms and add them as negative exact keywords.",
-    category: "amazon_ads",
-  },
-  {
-    id: "d9",
-    name: "ChatGPT Native Ad Disclosure & Compliance",
-    description: "Ensure transparency and sponsored context in conversational prompts",
-    content: "ChatGPT Ads Rule: Ensure sponsored product placements include clear transparent branding, accurate direct purchase URLs, and concise benefit summaries tailored to conversational queries.",
-    category: "chatgpt_ads",
-  },
-  {
-    id: "d10",
-    name: "Microsoft Ads Bing & LinkedIn Integration",
-    description: "Leverage B2B LinkedIn profile targeting on Bing search",
-    content: "Microsoft Ads Flow: Pair Bing search queries with LinkedIn Profile Targeting (Industry, Job Function, and Company) for high-intent B2B conversion campaigns.",
-    category: "microsoft_ads",
-  },
-  {
-    id: "d11",
-    name: "Load Custom Skills Session Hook",
-    description: "Always load user skills at the start of every session",
-    content: "At the start of every session, call get_user_skills to load the user's custom brand standards, compliance rules, and campaign preferences before executing any tool actions.",
-    category: "general",
-  },
-];
-
+// Examples of BUSINESS rules (the campaign process itself lives in Playbooks).
 const QUICK_STARTER_RULES = [
   {
-    name: "Target ROAS Guard",
-    description: "Pause underperforming search campaigns automatically",
-    category: "google_ads",
-    content: "If a search campaign spends more than $100 in the last 7 days with ROAS < 2.0x, automatically pause the lowest performing ad groups and notify the team.",
-  },
-  {
-    name: "Creative Fatigue Alert",
-    description: "Monitor Meta & TikTok ad frequency spikes",
-    category: "meta_ads",
-    content: "When frequency exceeds 3.2 and CTR drops over 15% week-over-week on Meta or TikTok, flag creative fatigue and recommend fresh ad creatives.",
-  },
-  {
-    name: "Daily Budget Safety Ceiling",
-    description: "Prevent accidental overspending spikes",
+    name: "Brand voice",
+    description: "How every ad and reply should sound",
     category: "general",
-    content: "Never increase a campaign's daily or lifetime budget by more than 20% in a single day without requiring explicit confirmation.",
+    content: "Write in a warm, premium and trustworthy tone. Never use the words cheap, best or guaranteed. Prefer 'Book a site visit' and 'Get brochure' as calls to action.",
+  },
+  {
+    name: "Client facts: <project name>",
+    description: "True facts the AI may use for one project",
+    category: "general",
+    content: "For <project name> by <builder>: 2 & 3 BHK, near <landmark>, clubhouse and pool, RERA <number>. Do not mention prices unless the brief has them.",
+  },
+  {
+    name: "How to talk to me",
+    description: "Language and style of the chat",
+    category: "general",
+    content: "Reply in simple English (I may write in Hinglish). Give short step-by-step answers and always show money in the account currency (₹).",
   },
 ];
 
@@ -276,10 +198,12 @@ export default function SkillsPage() {
         body: JSON.stringify(body),
         headers: { "Content-Type": "application/json" },
       }),
-    onSuccess: () => {
+    onSuccess: (r: { warnings?: string[] }) => {
       queryClient.invalidateQueries({ queryKey: ["skills"] });
       setCreateOpen(false);
-      toast({ title: "Skill saved", description: "Your AI agent will follow this rule automatically in every session." });
+      toast(r?.warnings?.length
+        ? { title: "Rule saved — please check", description: r.warnings[0] }
+        : { title: "Rule saved", description: "The AI follows it in chat and when writing campaigns." });
     },
     onError: (e: any) => toast({ title: "Failed to save", description: e.message, variant: "destructive" }),
   });
@@ -291,10 +215,10 @@ export default function SkillsPage() {
         body: JSON.stringify(body),
         headers: { "Content-Type": "application/json" },
       }),
-    onSuccess: () => {
+    onSuccess: (r: { warnings?: string[] }) => {
       queryClient.invalidateQueries({ queryKey: ["skills"] });
       setEditSkill(null);
-      toast({ title: "Skill updated", description: "Updated instructions have been saved." });
+      toast(r?.warnings?.length ? { title: "Rule updated — please check", description: r.warnings[0] } : { title: "Rule updated" });
     },
     onError: (e: any) => toast({ title: "Failed to update", description: e.message, variant: "destructive" }),
   });
@@ -350,17 +274,6 @@ export default function SkillsPage() {
     });
   }, [skills, selectedCategory, searchQuery]);
 
-  const filteredDefaultSkills = useMemo(() => {
-    return DEFAULT_SKILLS.filter((s) => {
-      const matchCat = selectedCategory === "all" || s.category === selectedCategory;
-      const matchQuery =
-        !searchQuery ||
-        s.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        s.content.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        s.description.toLowerCase().includes(searchQuery.toLowerCase());
-      return matchCat && matchQuery;
-    });
-  }, [selectedCategory, searchQuery]);
 
   return (
     <div className="w-full space-y-6 pb-16 min-w-0">
@@ -379,7 +292,8 @@ export default function SkillsPage() {
             </Badge>
           </div>
           <p className="text-xs sm:text-sm text-muted-foreground mt-1 max-w-2xl leading-relaxed">
-            Write your business rules once &mdash; brand words, budget limits, naming, what never to say. The AI reads them before every chat and campaign.
+            Your <b>business</b> rules: brand voice, true facts about a client or project, words to use or avoid, audience, how the AI should talk to you.
+            The AI reads them in every chat and when it writes campaigns.
           </p>
         </div>
         <Button
@@ -390,31 +304,25 @@ export default function SkillsPage() {
           className="shrink-0 self-start bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs h-9 px-4 rounded-xl shadow-xs"
         >
           <Plus className="w-4 h-4 mr-1.5" />
-          Create Skill
+          Add rule
         </Button>
       </div>
 
-      {/* Active Status Banner */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-3.5 sm:p-4 rounded-2xl bg-gradient-to-r from-blue-50/80 via-cyan-50/50 to-white dark:from-blue-950/30 dark:via-zinc-900 dark:to-zinc-900 border border-blue-200/70 dark:border-blue-900/50 text-xs sm:text-sm shadow-2xs">
-        <div className="flex items-center gap-2.5 text-foreground">
-          <div className="w-8 h-8 rounded-xl bg-blue-600 flex items-center justify-center text-white shrink-0 shadow-2xs">
-            <Sparkles className="w-4 h-4" />
-          </div>
-          <div>
-            <span className="font-bold text-foreground">
-              {activeCount} Custom Rule{activeCount !== 1 ? "s" : ""}
-            </span>{" "}
-            +{" "}
-            <span className="font-bold text-foreground">
-              {DEFAULT_SKILLS.length} System Defaults
-            </span>{" "}
-            active in AI agent session memory.
-          </div>
+      {/* Two kinds of rules, one order */}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="rounded-2xl border border-primary/30 bg-primary/5 p-4 text-xs sm:text-sm">
+          <div className="flex items-center gap-2 font-semibold text-foreground"><Brain className="h-4 w-4 text-primary" />AI rules &amp; memory (this page)</div>
+          <p className="mt-1 text-muted-foreground">The <b>business</b>: brand voice, project facts, words to avoid, audience, client preferences, chat style. {activeCount} active.</p>
         </div>
-        <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/60 dark:border-emerald-800 rounded-full px-2.5 py-0.5 shrink-0">
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-          Runtime Hook Active
-        </span>
+        <div className="rounded-2xl border border-border bg-card p-4 text-xs sm:text-sm">
+          <div className="flex items-center gap-2 font-semibold text-foreground"><SlidersHorizontal className="h-4 w-4 text-primary" />Playbooks (campaign process)</div>
+          <p className="mt-1 text-muted-foreground">The <b>process</b> per campaign type: structure, naming, match types, bidding and CPC, settings, build steps.
+            {" "}<a href="/factory?tab=settings" className="font-medium text-primary underline">Campaigns → Settings → Playbooks</a></p>
+        </div>
+        <p className="sm:col-span-2 flex items-start gap-1.5 text-[11px] text-muted-foreground">
+          <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          If they ever disagree: safety first (everything built PAUSED, RERA, ad policy), then the playbook, then these rules. A rule here that talks about bidding, match types or naming is marked so you can move it to the playbook.
+        </p>
       </div>
 
       {/* Search & Platform Filter Bar */}
@@ -434,7 +342,7 @@ export default function SkillsPage() {
             <SelectValue placeholder="All Platforms" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Platforms ({skills.length + DEFAULT_SKILLS.length})</SelectItem>
+            <SelectItem value="all">All Platforms ({skills.length})</SelectItem>
             {Object.entries(CATEGORY_LABELS).map(([key, label]) => (
               <SelectItem key={key} value={key}>
                 {label}
@@ -455,15 +363,6 @@ export default function SkillsPage() {
               Custom Rules
               <Badge className="ml-2 text-[10px] px-1.5 py-0 font-bold bg-muted text-foreground/85 border-0">
                 {skills.length}
-              </Badge>
-            </TabsTrigger>
-            <TabsTrigger
-              value="defaults"
-              className="rounded-lg text-xs font-semibold px-4 py-1.5 data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-xs transition-all"
-            >
-              System Defaults
-              <Badge className="ml-2 text-[10px] px-1.5 py-0 font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border-0">
-                {DEFAULT_SKILLS.length} Active
               </Badge>
             </TabsTrigger>
           </TabsList>
@@ -488,14 +387,14 @@ export default function SkillsPage() {
               <p className="text-xs sm:text-sm text-muted-foreground mt-1 max-w-md mx-auto mb-6">
                 {searchQuery || selectedCategory !== "all"
                   ? "Try resetting your search query or platform filter."
-                  : "Teach your AI agent your business standards, naming conventions, target margins, or preferred bidding rules."}
+                  : "Teach the AI your brand voice, project facts, words to avoid and how to talk to you. (Bidding, naming and structure are set in Playbooks.)"}
               </p>
 
               {/* Quick Starter Templates Grid */}
               {!searchQuery && selectedCategory === "all" && (
                 <div className="w-full max-w-5xl mb-6">
                   <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-3 text-left">
-                    Quick-Start Rule Templates (1-Click Setup)
+                    Examples to start from
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-left">
                     {QUICK_STARTER_RULES.map((rule) => (
@@ -539,7 +438,7 @@ export default function SkillsPage() {
                 }}
               >
                 <Plus className="w-4 h-4 mr-1.5" />
-                Create Custom Skill
+                Add rule
               </Button>
             </div>
           ) : (
@@ -630,6 +529,11 @@ export default function SkillsPage() {
                   <div className="rounded-lg bg-muted/50 p-3 border border-border font-mono text-xs text-foreground/85 leading-relaxed whitespace-pre-wrap">
                     {skill.content}
                   </div>
+                  {(skill.warnings ?? []).map((w) => (
+                    <p key={w} className="mt-2 flex items-start gap-1.5 rounded-lg border border-amber-300 bg-amber-50 p-2 text-[11px] text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-300">
+                      <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />{w}
+                    </p>
+                  ))}
                 </CardContent>
               </Card>
             ))
@@ -648,66 +552,6 @@ export default function SkillsPage() {
         </TabsContent>
 
         {/* Tab 2: System Defaults */}
-        <TabsContent value="defaults" className="mt-4 space-y-3">
-          <div className="flex items-start gap-2.5 p-3.5 rounded-xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200/60 dark:border-amber-900/40 text-xs text-amber-900 dark:text-amber-200">
-            <Info className="w-4 h-4 mt-0.5 shrink-0 text-amber-600 dark:text-amber-400" />
-            <span>
-              These system defaults are active across all user sessions to prevent accidental ad spend mistakes and enforce cross-platform best practices. You can override any rule by creating a custom skill in the Custom Rules tab.
-            </span>
-          </div>
-
-          {filteredDefaultSkills.map((skill) => (
-            <Card
-              key={skill.id}
-              className="border-dashed border-border bg-card"
-            >
-              <CardHeader className="pb-2.5">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <CardTitle className="text-base font-semibold">{skill.name}</CardTitle>
-                      <Badge
-                        className={cn(
-                          "text-[10px] font-medium px-2 py-0.5 border-0 rounded-md",
-                          CATEGORY_COLORS[skill.category] ?? CATEGORY_COLORS.general
-                        )}
-                      >
-                        {CATEGORY_LABELS[skill.category] ?? skill.category}
-                      </Badge>
-                    </div>
-                    {skill.description && (
-                      <CardDescription className="mt-1 text-xs">{skill.description}</CardDescription>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8 text-muted-foreground hover:text-foreground"
-                      title="Copy instructions"
-                      onClick={() => handleCopy(skill.id, skill.content)}
-                    >
-                      {copiedId === skill.id ? (
-                        <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-300" />
-                      ) : (
-                        <Copy className="w-3.5 h-3.5" />
-                      )}
-                    </Button>
-                    <Badge className="text-[10px] bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800">
-                      <CheckCircle className="w-3 h-3 mr-1 text-emerald-600 dark:text-emerald-300" />
-                      Always Active
-                    </Badge>
-                  </div>
-                </div>
-              </CardHeader>
-              <CardContent className="pt-0">
-                <div className="rounded-lg bg-muted/50 p-3 border border-border font-mono text-xs text-foreground/85 leading-relaxed whitespace-pre-wrap">
-                  {skill.content}
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </TabsContent>
       </Tabs>
 
       {/* Dialog: Create Skill */}

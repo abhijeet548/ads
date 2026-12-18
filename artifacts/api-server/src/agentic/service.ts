@@ -1,6 +1,6 @@
 import { getAccountFacts, isAssetField, runPreflight } from "./accountChecks.js";
 import { randomUUID } from "crypto";
-import { db, agentBatches, agentRuns, agentApprovals, type AgentRun } from "@workspace/db";
+import { db, pool, agentBatches, agentRuns, agentApprovals, type AgentRun } from "@workspace/db";
 import { and, eq, inArray, notInArray } from "drizzle-orm";
 import { listWorkspaceAccounts, normId } from "./chat/scope.js";
 import { BriefSchema, type Brief, type PlaybookDefinition } from "./types.js";
@@ -10,6 +10,7 @@ import { missingBriefFields } from "./agents/validator.js";
 import { accountGroupKey } from "./pipeline.js";
 import { callTool } from "./toolBridge.js";
 import { logEvent } from "./events.js";
+import { withWorkspaceLock } from "./workspaceLock.js";
 
 /**
  * One service layer for every input mode (chat, form, CSV/JSON upload, API):
@@ -106,6 +107,9 @@ export async function prepareBriefs(userId: string, briefs: unknown[]) {
 }
 
 export async function createBatch(userId: string, name: string, briefs: unknown[]) {
+  return withWorkspaceLock(userId, () => createBatchUnlocked(userId, name, briefs));
+}
+async function createBatchUnlocked(userId: string, name: string, briefs: unknown[]) {
   const { accepted, rejected } = await prepareBriefs(userId, briefs);
   if (accepted.length === 0) return { batchId: null, accepted: 0, rejected, runIds: [] as { index: number; runId: string }[] };
 
@@ -137,6 +141,9 @@ async function noPendingChange(userId: string, campaignRunId: string) {
 
 /** An edit is its own run (kind "edit") pointing at the campaign's run; it ends awaiting review. */
 export async function createEdit(userId: string, runId: string, instruction: string): Promise<string> {
+  return withWorkspaceLock(userId, () => createEditUnlocked(userId, runId, instruction));
+}
+async function createEditUnlocked(userId: string, runId: string, instruction: string): Promise<string> {
   const parent = await ownRun(userId, runId);
   if (!parent) throw new Error("Campaign not found");
   if (!["live", "applied"].includes(parent.status) && parent.kind !== "import") throw new Error(`Campaign is ${parent.status}; only live or imported campaigns can be edited (use "Request changes" during review)`);
@@ -154,14 +161,22 @@ export async function createEdit(userId: string, runId: string, instruction: str
 }
 
 export async function triggerOptimize(userId: string, runId: string) {
+  return withWorkspaceLock(userId, () => triggerOptimizeUnlocked(userId, runId));
+}
+async function triggerOptimizeUnlocked(userId: string, runId: string) {
   const run = await ownRun(userId, runId);
   if (!run || run.status !== "live") throw new Error("Only live campaigns can be optimized");
   await noPendingChange(userId, run.id);
+  const { rows } = await pool.query(`SELECT 1 FROM agent_jobs WHERE run_id = $1 AND stage = 'optimize' AND status IN ('pending', 'running') LIMIT 1`, [run.id]);
+  if (rows.length) throw new Error("An optimisation of this campaign is already running. Wait for its proposal in Campaign Factory → Review queue.");
   await enqueue({ runId: run.id, stage: "optimize", groupKey: accountGroupKey(run), priority: 80 });
 }
 
 /** Bring campaigns that already exist in the ad account under the engine (sync, edit, optimize). */
 export async function importCampaigns(userId: string, platform: "google_ads" | "meta_ads", adAccountId?: string): Promise<number> {
+  return withWorkspaceLock(userId, () => importCampaignsUnlocked(userId, platform, adAccountId));
+}
+async function importCampaignsUnlocked(userId: string, platform: "google_ads" | "meta_ads", adAccountId?: string): Promise<number> {
   const ctx = { userId, allowGoLive: false };
   const list = platform === "google_ads"
     ? await callTool(ctx, "google_list_campaigns", { customerId: adAccountId })
@@ -193,6 +208,9 @@ export async function importCampaigns(userId: string, platform: "google_ads" | "
 }
 
 export async function submitOperations(userId: string, ops: Operation[], batchName: string): Promise<OperationResult[]> {
+  return withWorkspaceLock(userId, () => submitOperationsUnlocked(userId, ops, batchName));
+}
+async function submitOperationsUnlocked(userId: string, ops: Operation[], batchName: string): Promise<OperationResult[]> {
   const results: OperationResult[] = [];
   const creates = ops.map((o, i) => ({ o, i })).filter((x) => x.o.type === "create");
   if (creates.length) {
@@ -220,6 +238,13 @@ export async function submitOperations(userId: string, ops: Operation[], batchNa
 export type Decision = "approve" | "reject" | "revise";
 
 export async function review(userId: string, run: AgentRun, decision: Decision, notes: string | undefined) {
+  return withWorkspaceLock(run.userId, async () => {
+    // Re-read inside the lock: another reviewer may have decided a moment ago.
+    const [fresh] = await db.select().from(agentRuns).where(eq(agentRuns.id, run.id)).limit(1);
+    return reviewUnlocked(userId, fresh ?? run, decision, notes);
+  });
+}
+async function reviewUnlocked(userId: string, run: AgentRun, decision: Decision, notes: string | undefined) {
   if (run.status !== "awaiting_review") throw new Error(`Run is ${run.status}, not awaiting review`);
   if (decision === "revise" && !notes?.trim()) throw new Error("Notes are required to request changes");
 

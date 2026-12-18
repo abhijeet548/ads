@@ -313,6 +313,9 @@ broad scopes) with a new classic token with only "repo".
   - Tested live: 13 lock checks, 9-row sheet (all error kinds), double submit, cancel → ready again, real Claude turn
     on 2 accounts (explicit customerIds, refused a non-chat account), desktop + iPhone screens, no overflow/errors.
   - Meta accounts list fails until Meta permission is fixed; the picker shows that warning.
+  - Team concurrency: `agentic/workspaceLock.ts` (Postgres advisory lock per workspace, re-entrant) around every
+    check-then-save step (createBatch, edit, optimize, import, submitOperations, review — review re-reads the run).
+    Tested: 2 chats submitting the same campaign at the same instant → exactly 1 run. Duplicate optimize jobs refused.
 
 ## Open items / next steps (updated 18 Dec 2026 night)
 1. Owner: change the admin password (gaurav@) — still the one shared in chat (verified it still works).

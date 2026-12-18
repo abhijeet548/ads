@@ -45,7 +45,7 @@ export async function takeSnapshot(userId: string, platform: string, adAccountId
   const state: Record<string, unknown> = {};
 
   if (platform === "google_ads") {
-    const list = await callTool(ctx, "google_list_campaigns", { customerId: adAccountId ?? undefined });
+    const list = await callTool(ctx, "google_list_campaigns", { customerId: adAccountId ?? undefined, limit: 2000 });
     const camp = Array.isArray(list.json) ? (list.json as any[]).find((c) => String(c.id) === campaignId) : null;
     if (!list.ok) throw new Error(`Sync failed: ${list.text.slice(0, 300)}`);
     state.campaign = camp ?? { missing: true };
@@ -53,7 +53,7 @@ export async function takeSnapshot(userId: string, platform: string, adAccountId
     if (st.ok) state.structure = st.json;
   } else {
     if (!adAccountId) return null;
-    const list = await callTool(ctx, "meta_list_campaigns", { accountId: adAccountId });
+    const list = await callTool(ctx, "meta_list_campaigns", { accountId: adAccountId, limit: 500 });
     if (!list.ok) throw new Error(`Sync failed: ${list.text.slice(0, 300)}`);
     state.campaign = (Array.isArray(list.json) ? (list.json as any[]).find((c) => String(c.id) === campaignId) : null) ?? { missing: true };
     const sets = await callTool(ctx, "meta_list_ad_sets", { accountId: adAccountId, campaignId });

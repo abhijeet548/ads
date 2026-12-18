@@ -316,6 +316,18 @@ broad scopes) with a new classic token with only "repo".
   - Team concurrency: `agentic/workspaceLock.ts` (Postgres advisory lock per workspace, re-entrant) around every
     check-then-save step (createBatch, edit, optimize, import, submitOperations, review — review re-reads the run).
     Tested: 2 chats submitting the same campaign at the same instant → exactly 1 run. Duplicate optimize jobs refused.
+  - Campaigns made outside the panel are managed too: `service.importCampaigns` now lists ALL campaigns (google_list_campaigns
+    `limit` up to 2000 + channelType; meta_list_campaigns `limit`), maps type (SEARCH/PMAX/DEMAND_GEN/… , Meta objective),
+    stores importedName/liveStatus, closes imports removed in the platform. `autoImport` (10-min cache) runs when a chat's
+    accounts are chosen and before every submit; lookalike check (same type + project words in the campaign name) refuses
+    a new copy of an outside campaign unless allowDuplicate. Tested: 31 campaigns of 2 accounts imported with right types;
+    "Taj Sky View Residences" correctly flagged.
+  - Fresh live check right before applying an approved edit/optimise: if the campaign changed in the platform after the
+    proposal (snapshot hash differs) or was removed, nothing is applied and the proposal is closed. sync.ts snapshots now see
+    every campaign (was top-50 by spend → small campaigns looked "missing").
+  - Sheets: one server reader for chat bulk and Factory upload (`POST /api/agentic/sheet/check`, CSV + Excel, 5,000 rows in
+    Factory). Smarter header guessing ("Client Name", "City 1/2", "Daily Spend Rs", "RERA site"…), manual column mapping
+    editor (`components/sheet-mapping.tsx`, saved per chat in scope.bulk.mapping), row preview, only ready rows submitted.
 
 ## Open items / next steps (updated 18 Dec 2026 night)
 1. Owner: change the admin password (gaurav@) — still the one shared in chat (verified it still works).

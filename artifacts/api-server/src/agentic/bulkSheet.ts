@@ -38,6 +38,58 @@ const ALIASES: Record<string, string> = {
 };
 const keyOf = (h: string) => ALIASES[h.toLowerCase().replace(/[\s_\-.]/g, "")] ?? h.trim();
 
+/** Fields a column can be mapped to (manual mapping in the UI). "" = ignore the column. */
+export const SHEET_FIELDS: { key: string; label: string }[] = [
+  { key: "operation", label: "Operation (create / edit / optimize / import)" }, { key: "runId", label: "Run ID (edit, optimize)" },
+  { key: "instruction", label: "Change to make (edit)" }, { key: "platform", label: "Platform (import)" },
+  { key: "campaignType", label: "Campaign type" }, { key: "adAccountId", label: "Ad account ID" },
+  { key: "businessName", label: "Business / developer" }, { key: "product", label: "Project / product" },
+  { key: "landingPageUrl", label: "Landing page URL" }, { key: "dailyBudget", label: "Daily budget" },
+  { key: "monthlyBudget", label: "Monthly budget" }, { key: "currency", label: "Currency" },
+  { key: "locations", label: "Locations (| between)" }, { key: "language", label: "Language" },
+  { key: "vertical", label: "Vertical" }, { key: "reraNumber", label: "RERA number" }, { key: "reraWebsite", label: "RERA website" },
+  { key: "reraExempt", label: "RERA exempt reason" }, { key: "reraQrOnImages", label: "RERA QR on images (yes/no)" },
+  { key: "audience", label: "Audience" }, { key: "usps", label: "USPs (| between)" }, { key: "offers", label: "Offers" },
+  { key: "phone", label: "Phone" }, { key: "imageUrls", label: "Landscape image URLs" }, { key: "squareImageUrls", label: "Square image URLs" },
+  { key: "logoUrl", label: "Logo URL" }, { key: "videoUrls", label: "Video URLs" }, { key: "youtubeVideoUrl", label: "YouTube video URL" },
+  { key: "metaPageId", label: "Facebook Page ID" }, { key: "leadFormId", label: "Lead form ID" }, { key: "pixelId", label: "Pixel ID" },
+  { key: "objective", label: "Objective" }, { key: "competitors", label: "Competitors (| between)" },
+  { key: "conversionTracking", label: "Conversion tracking (yes/no)" }, { key: "startDate", label: "Start date" }, { key: "endDate", label: "End date" },
+  { key: "allowDuplicate", label: "Allow duplicate (yes/no)" }, { key: "notes", label: "Notes" },
+];
+const FIELD_KEYS = new Set(SHEET_FIELDS.map((f) => f.key));
+/** Best guess for each column; unknown columns are ignored (shown so the user can map them). */
+/** Everyday header words → field, tried in order after exact names (e.g. "RERA site" before "site"). */
+const GUESS: [RegExp, string][] = [
+  [/^(operation|action|op)$/, "operation"], [/run ?id/, "runId"], [/instruction|what to change|change request/, "instruction"],
+  [/rera.*(site|web|url|link|portal)/, "reraWebsite"], [/rera.*(qr)/, "reraQrOnImages"], [/rera.*(exempt)/, "reraExempt"], [/rera/, "reraNumber"],
+  [/campaign ?type|camp ?type|ad ?type|channel|^type$/, "campaignType"],
+  [/(ad ?)?account|customer ?id|^cid$|act ?id/, "adAccountId"],
+  [/month/, "monthlyBudget"], [/budget|spend|daily|per day|amount/, "dailyBudget"], [/currency|^curr$/, "currency"],
+  [/client|business|developer|builder|brand|company|advertiser/, "businessName"],
+  [/project|product|property|society|scheme|launch name/, "product"],
+  [/logo/, "logoUrl"], [/square/, "squareImageUrls"], [/youtube/, "youtubeVideoUrl"], [/video/, "videoUrls"], [/image|creative|banner|landscape/, "imageUrls"],
+  [/url|link|website|landing|^site$|web ?page/, "landingPageUrl"],
+  [/city|cities|location|geo|area|region|state|pincode|pin code/, "locations"],
+  [/phone|mobile|contact|whatsapp/, "phone"], [/usp|highlight|feature|amenit/, "usps"], [/offer|discount|scheme offer/, "offers"],
+  [/audience|target|persona/, "audience"], [/lead ?form/, "leadFormId"], [/page ?id|fb ?page|facebook ?page/, "metaPageId"], [/pixel/, "pixelId"],
+  [/language|^lang$/, "language"], [/objective|goal/, "objective"], [/competitor/, "competitors"], [/tracking/, "conversionTracking"],
+  [/start/, "startDate"], [/end/, "endDate"], [/duplicate/, "allowDuplicate"], [/vertical|industry|category/, "vertical"],
+  [/note|remark|comment/, "notes"],
+];
+export function guessMapping(headers: string[]): string[] {
+  const used = new Set<string>();
+  return headers.map((h) => {
+    let k = keyOf(h);
+    if (!FIELD_KEYS.has(k)) {
+      const n = h.toLowerCase().replace(/[_\-.]+/g, " ").replace(/\s+/g, " ").trim();
+      k = GUESS.find(([re]) => re.test(n))?.[1] ?? "";
+    }
+    if (!k || (used.has(k) && !ARRAY_FIELDS.has(k))) return "";
+    used.add(k); return k;
+  });
+}
+
 export function parseCsv(text: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [], cell = "", q = false;
@@ -105,17 +157,35 @@ const plain = (e: string) => e
   .replace(/^locations: Array must contain at least 1 element\(s\)/i, "locations is missing (e.g. Pune|Mumbai)");
 
 /** Reads the file, maps every row to an operation and checks it like a real submit would (dry run). */
-export async function checkSheet(userId: string, buf: Buffer, fileName: string, mime: string): Promise<{ rows: SheetRow[]; accounts: ScopeAccount[]; error?: string }> {
+export interface SheetCheck { rows: SheetRow[]; accounts: ScopeAccount[]; headers: string[]; mapping: string[]; error?: string }
+
+export async function checkSheet(userId: string, buf: Buffer, fileName: string, mime: string, opts: { mapping?: string[]; maxRows?: number } = {}): Promise<SheetCheck> {
+  const r = await checkSheetInner(userId, buf, fileName, mime, opts);
+  return { headers: [], mapping: [], ...r };
+}
+
+async function checkSheetInner(userId: string, buf: Buffer, fileName: string, mime: string, opts: { mapping?: string[]; maxRows?: number }): Promise<Partial<SheetCheck> & { rows: SheetRow[]; accounts: ScopeAccount[] }> {
+  const maxRows = opts.maxRows ?? MAX_SHEET_ROWS;
   const isXlsx = /spreadsheetml|ms-excel/.test(mime) || /\.xlsx$/i.test(fileName);
-  if (!isXlsx && !/csv|text\/plain/.test(mime) && !/\.csv$/i.test(fileName)) return { rows: [], accounts: [], error: "Upload a CSV or Excel (.xlsx) file." };
+  if (!isXlsx && !/csv|text\/plain|octet-stream/.test(mime) && !/\.(csv|txt)$/i.test(fileName)) return { rows: [], accounts: [], error: "Upload a CSV or Excel (.xlsx) file." };
   let grid: string[][];
   try { grid = isXlsx ? await xlsxRows(buf) : parseCsv(buf.toString("utf8")); }
   catch (e) { return { rows: [], accounts: [], error: `Could not read the file: ${(e as Error).message}` }; }
   const [header, ...data] = grid;
   if (!header || !data.length) return { rows: [], accounts: [], error: "The sheet is empty: the first row must be the column names, then one row per campaign." };
-  if (data.length > MAX_SHEET_ROWS) return { rows: [], accounts: [], error: `The sheet has ${data.length} rows; the limit is ${MAX_SHEET_ROWS} per sheet. Split it into smaller sheets.` };
-  const keys = header.map(keyOf);
-  const records = data.map((r) => Object.fromEntries(keys.map((k, i) => [k, String(r[i] ?? "").trim()])));
+  const headers = header.map((h) => String(h ?? "").trim());
+  if (data.length > maxRows) return { rows: [], accounts: [], headers, mapping: guessMapping(headers), error: `The sheet has ${data.length} rows; the limit is ${maxRows} per sheet. Split it into smaller sheets.` };
+  // Manual mapping (from the UI) wins; otherwise the best guess. "" = ignored column.
+  const guessed = guessMapping(headers);
+  const mapping = headers.map((_, i) => {
+    const m = opts.mapping?.[i];
+    return m === undefined || m === null ? guessed[i] : (m === "" || FIELD_KEYS.has(m) ? m : guessed[i]);
+  });
+  const records = data.map((r) => {
+    const rec: Record<string, string> = {};
+    mapping.forEach((k, i) => { if (!k) return; const v = String(r[i] ?? "").trim(); if (!v) return; rec[k] = rec[k] ? (ARRAY_FIELDS.has(k) ? `${rec[k]}|${v}` : rec[k]) : v; });
+    return rec;
+  });
   const ops = records.map(toOperation);
 
   const rows: SheetRow[] = ops.map((op, i) => ({ row: i + 2, op, ok: true, errors: [], summary: "" }));
@@ -166,7 +236,7 @@ export async function checkSheet(userId: string, buf: Buffer, fileName: string, 
     const k = known.find((x) => x.platform === plat && x.id === r.account);
     accounts.push({ platform: plat, id: r.account, name: k?.name, currency: k?.currency });
   }
-  return { rows, accounts };
+  return { rows, accounts, headers, mapping };
 }
 
 function summarize(op: Operation): string {

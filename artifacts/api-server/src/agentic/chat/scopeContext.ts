@@ -13,7 +13,7 @@ export async function scopeContext(userId: string, scope: ChatScope | null): Pro
     const [f] = await db.select().from(chatFiles).where(eq(chatFiles.id, scope.bulk.fileId)).limit(1);
     const buf = f ? await fs.readFile(filePath(f)) : null;
     if (!f || !buf) return out;
-    const { rows, error } = await checkSheet(userId, buf, f.name, f.mime);
+    const { rows, error } = await checkSheet(userId, buf, f.name, f.mime, { mapping: scope.bulk.mapping });
     if (error) return `${out}\nSheet check: ${error}`;
     const lines = rows.slice(0, 150).map((r) => `Row ${r.row} ${r.ok ? "READY" : "NEEDS FIX"}: ${r.summary}${r.errors.length ? ` — ${r.errors.join("; ")}` : ""}`);
     out += `\n\nSHEET CHECK RIGHT NOW (${rows.filter((r) => r.ok).length} ready, ${rows.filter((r) => !r.ok).length} need a fix):\n${lines.join("\n")}${rows.length > 150 ? `\n… ${rows.length - 150} more rows` : ""}

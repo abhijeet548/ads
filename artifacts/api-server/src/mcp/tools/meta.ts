@@ -64,13 +64,14 @@ export function registerMetaAdsTools(server: McpServer, auth: AuthContext) {
     {
       accountId: z.string().describe("Meta Ads account ID (act_XXXXXXXXX format)"),
       status: z.enum(["ACTIVE", "PAUSED", "ARCHIVED"]).optional(),
+      limit: z.number().int().min(1).max(500).optional().describe("How many campaigns (default 100, up to 500)"),
     },
-    async ({ accountId, status }) => {
+    async ({ accountId, status, limit }) => {
       const account = await getMetaAccount(auth.userId);
       if (!account) return noAccount();
       try {
         const fields = "id,name,status,objective,daily_budget,lifetime_budget,insights{impressions,clicks,spend,cpc,ctr}";
-        const params: Record<string, string> = { fields };
+        const params: Record<string, string> = { fields, limit: String(limit ?? 100) };
         if (status) params.effective_status = JSON.stringify([status]);
         const data = await callMetaApi(account.accessToken, `${accountId}/campaigns`, params);
         return { content: [{ type: "text" as const, text: JSON.stringify(data.data ?? [], null, 2) }] };

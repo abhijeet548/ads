@@ -279,6 +279,25 @@ export async function processJob(job: Job): Promise<void> {
       if (!approval || approval.decision !== "approved") throw new FatalRunError("Approval missing or not approved");
 
       const isChange = CHANGE_KINDS.has(run.kind);
+      // Look at the live campaign once more right before changing it: if someone changed it in Google/Meta after
+      // this proposal was made, applying it would overwrite their work. Stop and ask for a fresh proposal instead.
+      if (isChange) {
+        const base = ((run.createdEntities as Entities) ?? {}).__snapshot as Snapshot | undefined;
+        let now: Snapshot | null = null;
+        try { now = await takeSnapshot(run.userId, run.platform, run.adAccountId, (run.createdEntities as Entities) ?? {}); }
+        catch (err) { throw new Error(`Could not read the live campaign before applying (will retry): ${(err as Error).message}`); }
+        const missing = (now?.state as any)?.campaign?.missing;
+        const changes = base && now && base.hash !== now.hash ? diffSnapshots(base, now) : [];
+        if (missing || changes.length) {
+          const msg = missing
+            ? "The campaign no longer exists in the ad account, so nothing was applied."
+            : `The campaign was changed in the ad platform after this proposal was made (${changes.length} difference(s): ${changes.slice(0, 4).join("; ")}). Nothing was applied, so their change is kept. Ask for a fresh ${run.kind === "edit" ? "edit" : "optimisation"} that starts from the current state.`;
+          // Stale proposal: closed (not applied). A new edit/optimise starts from the live state.
+          await updateRun(run.id, { status: "rejected", stage: "done", error: msg, reviewNotes: msg });
+          await log("drift", msg, changes);
+          return;
+        }
+      }
       const steps = (isChange ? proposalToSteps(run.spec as Proposal, run.adAccountId) : def.goLiveSteps)
         .map((s) => ({ ...s, id: `live:${s.id}` }));
       const entities = await executeSteps({

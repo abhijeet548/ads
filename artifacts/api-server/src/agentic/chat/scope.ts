@@ -11,7 +11,7 @@ import { logger } from "../../lib/logger.js";
 
 export type ScopePlatform = "google_ads" | "meta_ads";
 export interface ScopeAccount { platform: ScopePlatform; id: string; name?: string; currency?: string }
-export interface ChatScope { mode: "accounts" | "bulk"; accounts: ScopeAccount[]; bulk?: { fileId: string; name: string; rows: number } }
+export interface ChatScope { mode: "accounts" | "bulk"; accounts: ScopeAccount[]; bulk?: { fileId: string; name: string; rows: number; mapping?: string[] } }
 
 export const MAX_SCOPE_ACCOUNTS = 50;
 
@@ -101,6 +101,7 @@ ${lines.join("\n")}
 - Always pass the account explicitly: Google tools customerId (10 digits), Meta tools accountId (act_…), and adAccountId in every create brief. Never use google_switch_account.
 - Work only on these accounts. If the user asks about another account, tell them to change the chat's accounts (Accounts button at the top).
 - Before proposing a new campaign, list the account's existing campaigns (google_list_campaigns / meta_list_campaigns) and check Campaign Factory runs: if a similar campaign already exists (same project/product, type and location), say so and propose an edit or optimize of it instead. Only create a second one when the user clearly confirms; then set brief.allowDuplicate=true.
+- Every campaign in these accounts is managed, however it was made (by hand in Google/Meta, another agency tool, or this panel): they are imported into Campaign Factory automatically (factory runs with kind "import"). To change or optimise one of them, find its runId with factory_runs / factory_list_runs and draft an edit or optimize — never build a new copy.
 - For several accounts, prepare one operation per account and campaign, each with its own adAccountId and that account's currency.${scope.mode === "bulk" ? `\n- This is a BULK SHEET chat (${scope.bulk?.name ?? "sheet"}, ${scope.bulk?.rows ?? "?"} rows). The sheet was checked by the system; help the user fix red rows. Rows are submitted from the sheet preview, not retyped.` : ""}`;
 }
 

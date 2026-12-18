@@ -10,9 +10,9 @@ import { actorOf } from "../lib/team.js";
 import { createId } from "../lib/id.js";
 const PANEL_CHAT_OFF = process.env.PANEL_CHAT === "off";
 
-import { submitOperations, type Operation } from "../agentic/service.js";
+import { autoImport, submitOperations, type Operation } from "../agentic/service.js";
 import { accountWarnings, checkOperationsScope, listWorkspaceAccounts, validateScope, type ChatScope } from "../agentic/chat/scope.js";
-import { checkSheet } from "../agentic/bulkSheet.js";
+import { checkSheet, SHEET_FIELDS } from "../agentic/bulkSheet.js";
 import { ccIdentity, claudeCodeEnabled, testClaudeToken } from "../agentic/chat/claudeCode.js";
 import { claudeLinks } from "@workspace/db";
 import { encryptToken } from "../lib/tokenCrypto.js";
@@ -252,6 +252,8 @@ router.put("/sessions/:id/scope", async (req, res) => {
   const v = await validateScope(a.workspaceId, { mode: "accounts", accounts: req.body?.accounts });
   if (!v.scope) { res.status(400).json({ error: v.error }); return; }
   const [u] = await db.update(chatSessions).set({ scope: v.scope, updatedAt: new Date() }).where(eq(chatSessions.id, s.id)).returning();
+  // Campaigns made outside the panel become Factory campaigns too (edit, optimise, duplicate checks). Background.
+  void autoImport(a.workspaceId, v.scope.accounts);
   const prev = (s.scope as ChatScope | null)?.accounts ?? [];
   if (prev.length) {
     const names = v.scope.accounts.map((x) => x.name ? `${x.name} (${x.id})` : x.id).join(", ");
@@ -261,12 +263,12 @@ router.put("/sessions/:id/scope", async (req, res) => {
 });
 
 // Bulk sheet: checked by code (accounts, currency, required fields, duplicates) before anything is built.
-async function sheetFor(a: { actorId: string; workspaceId: string }, fileId: string) {
+async function sheetFor(a: { actorId: string; workspaceId: string }, fileId: string, mapping?: string[]) {
   const [f] = await ownFiles(a.actorId, [fileId]);
   if (!f) return { error: "File not found. Upload the sheet again." } as const;
   const buf = await fs.readFile(filePath(f)).catch(() => null);
   if (!buf) return { error: "The file could not be read. Upload it again." } as const;
-  return { f, check: await checkSheet(a.workspaceId, buf, f.name, f.mime) } as const;
+  return { f, check: await checkSheet(a.workspaceId, buf, f.name, f.mime, { mapping }) } as const;
 }
 
 router.post("/sessions/:id/bulk", async (req, res) => {
@@ -274,12 +276,17 @@ router.post("/sessions/:id/bulk", async (req, res) => {
   const s = await ownSession(a.actorId, req.params.id);
   if (!s) { res.status(404).json({ error: "Chat not found" }); return; }
   if (busy.has(s.id)) { res.status(409).json({ error: "This chat is still working." }); return; }
-  const r = await sheetFor(a, String(req.body?.fileId ?? ""));
+  // Same sheet with a manual column mapping, or a new sheet (best-guess mapping).
+  const prevBulk = (s.scope as ChatScope | null)?.bulk;
+  const fileId = String(req.body?.fileId ?? prevBulk?.fileId ?? "");
+  const mapping = Array.isArray(req.body?.mapping) ? (req.body.mapping as unknown[]).map((x) => String(x ?? "")) : undefined;
+  const r = await sheetFor(a, fileId, mapping);
   if ("error" in r) { res.status(400).json({ error: r.error }); return; }
-  if (r.check.error) { res.status(400).json({ error: r.check.error }); return; }
-  const scope: ChatScope = { mode: "bulk", accounts: r.check.accounts, bulk: { fileId: r.f.id, name: r.f.name, rows: r.check.rows.length } };
+  if (r.check.error) { res.status(400).json({ error: r.check.error, headers: r.check.headers, mapping: r.check.mapping, fields: SHEET_FIELDS }); return; }
+  const scope: ChatScope = { mode: "bulk", accounts: r.check.accounts, bulk: { fileId: r.f.id, name: r.f.name, rows: r.check.rows.length, ...(mapping ? { mapping } : {}) } };
+  void autoImport(a.workspaceId, r.check.accounts);
   await db.update(chatSessions).set({ scope, updatedAt: new Date(), ...(s.title === "New chat" ? { title: `Bulk: ${r.f.name}`.slice(0, 60) } : {}) }).where(eq(chatSessions.id, s.id));
-  res.json({ scope, rows: r.check.rows });
+  res.json({ scope, rows: r.check.rows, headers: r.check.headers, mapping: r.check.mapping, fields: SHEET_FIELDS });
 });
 
 router.get("/sessions/:id/bulk", async (req, res) => {
@@ -287,9 +294,9 @@ router.get("/sessions/:id/bulk", async (req, res) => {
   const s = await ownSession(a.actorId, req.params.id);
   const sc = s?.scope as ChatScope | null;
   if (!s || sc?.mode !== "bulk" || !sc.bulk) { res.status(404).json({ error: "No sheet in this chat" }); return; }
-  const r = await sheetFor(a, sc.bulk.fileId);
+  const r = await sheetFor(a, sc.bulk.fileId, sc.bulk.mapping);
   if ("error" in r) { res.status(400).json({ error: r.error }); return; }
-  res.json({ scope: sc, rows: r.check.rows, error: r.check.error });
+  res.json({ scope: sc, rows: r.check.rows, error: r.check.error, headers: r.check.headers, mapping: r.check.mapping, fields: SHEET_FIELDS });
 });
 
 const bulkSubmitting = new Set<string>();
@@ -302,7 +309,7 @@ router.post("/sessions/:id/bulk/submit", async (req, res) => {
   bulkSubmitting.add(s.id);
   try {
     // Checked again right now: the Factory or the accounts may have changed since the preview.
-    const r = await sheetFor(a, sc.bulk.fileId);
+    const r = await sheetFor(a, sc.bulk.fileId, sc.bulk.mapping);
     if ("error" in r) { res.status(400).json({ error: r.error }); return; }
     if (r.check.error) { res.status(400).json({ error: r.check.error }); return; }
     const pick = Array.isArray(req.body?.rows) ? new Set((req.body.rows as unknown[]).map(Number)) : null;

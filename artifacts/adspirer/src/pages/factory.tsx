@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { FriendlyError, type PlainError } from "@/components/friendly-error";
+import { MappingEditor, SheetRows, type SheetField, type SheetRowView } from "@/components/sheet-mapping";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
@@ -72,57 +73,9 @@ function StatusBadge({ status }: { status: string }) {
 
 // ───────────── CSV ─────────────
 
-const ARRAY_FIELDS = new Set(["locations", "usps", "imageUrls", "squareImageUrls", "videoUrls", "competitors"]);
-const NUMBER_FIELDS = new Set(["dailyBudget", "monthlyBudget"]);
+const NUMBER_FIELDS = new Set(["dailyBudget", "monthlyBudget"]); // the single-campaign form
 
-function parseCsv(text: string): Record<string, string>[] {
-  const rows: string[][] = [];
-  let row: string[] = [], cell = "", q = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (q) {
-      if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; }
-      else if (c === '"') q = false;
-      else cell += c;
-    } else if (c === '"') q = true;
-    else if (c === ",") { row.push(cell); cell = ""; }
-    else if (c === "\n" || c === "\r") {
-      if (c === "\r" && text[i + 1] === "\n") i++;
-      row.push(cell); cell = "";
-      if (row.some((x) => x.trim())) rows.push(row);
-      row = [];
-    } else cell += c;
-  }
-  row.push(cell);
-  if (row.some((x) => x.trim())) rows.push(row);
-  const [header, ...data] = rows;
-  if (!header) return [];
-  return data.map((r) => Object.fromEntries(header.map((h, i) => [h.trim(), (r[i] ?? "").trim()])));
-}
-
-const OP_COLUMNS = new Set(["operation", "runId", "instruction", "platform"]);
-
-/** A CSV row becomes an operation: create (default), edit, optimize or import. */
-function csvRowToOperation(r: Record<string, string>) {
-  const op = (r.operation || "create").toLowerCase();
-  if (op === "edit") return { type: "edit", runId: r.runId, instruction: r.instruction };
-  if (op === "optimize") return { type: "optimize", runId: r.runId };
-  if (op === "import") return { type: "import", platform: r.platform || "google_ads", adAccountId: r.adAccountId || undefined };
-  return { type: "create", brief: csvRowToBrief(r) };
-}
-
-function csvRowToBrief(r: Record<string, string>) {
-  const b: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(r)) {
-    if (OP_COLUMNS.has(k)) continue;
-    if (!v) continue;
-    if (ARRAY_FIELDS.has(k)) b[k] = v.split("|").map((s) => s.trim()).filter(Boolean);
-    else if (NUMBER_FIELDS.has(k)) b[k] = Number(v);
-    else if (k === "conversionTracking") b[k] = /^(true|yes|1)$/i.test(v);
-    else b[k] = v;
-  }
-  return b;
-}
+// CSV / Excel rows are read and checked on the server (POST /api/agentic/sheet/check), same as the chat's bulk sheet.
 
 const CSV_TEMPLATE = `operation,runId,instruction,campaignType,adAccountId,businessName,product,landingPageUrl,dailyBudget,currency,locations,vertical,reraNumber,reraWebsite,audience,usps,offers,phone,imageUrls,squareImageUrls,logoUrl,metaPageId,leadFormId,pixelId,notes
 create,,,google_search,1234567890,Acme Realty,3BHK apartments in Baner Pune,https://acme.example/baner,2000,INR,Pune,real_estate,P52100012345,https://maharera.maharashtra.gov.in,Families upgrading homes,Near metro|Clubhouse,Zero brokerage,+919800000000,,,,,,,
@@ -222,71 +175,119 @@ export default function FactoryPage() {
 
 // ───────────── New batch ─────────────
 
+interface SheetCheckResult { headers: string[]; mapping: string[]; fields: SheetField[]; rows: (SheetRowView & { op: any })[]; error?: string }
+
 function NewBatch() {
   const { toast } = useToast();
   const qc = useQueryClient();
   const [name, setName] = useState("");
   const [raw, setRaw] = useState("");
+  const [file, setFile] = useState<File | null>(null);       // uploaded CSV / Excel (checked on the server)
+  const [mapping, setMapping] = useState<string[] | undefined>(undefined);
+  const [check, setCheck] = useState<SheetCheckResult | null>(null);
+  const [checking, setChecking] = useState(false);
   const [result, setResult] = useState<any>(null);
   const { data: pb } = useQuery<{ playbooks: Playbook[] }>({ queryKey: ["playbooks"], queryFn: () => api("/playbooks") });
 
-  const operations = useMemo(() => {
-    const t = raw.trim();
-    if (!t) return [];
+  const isJson = /^\s*[[{]/.test(raw);
+  // JSON stays as typed; CSV text and files go through the same server check as the chat's bulk sheet.
+  const jsonOps = useMemo(() => {
+    if (!isJson) return [];
     try {
-      if (t.startsWith("[") || t.startsWith("{")) {
-        const j = JSON.parse(t);
-        const arr = Array.isArray(j) ? j : [j];
-        return arr.map((x: any) => (x && typeof x.type === "string" ? x : { type: "create", brief: x }));
-      }
-      return parseCsv(t).map(csvRowToOperation);
+      const j = JSON.parse(raw.trim());
+      const arr = Array.isArray(j) ? j : [j];
+      return arr.map((x: any) => (x && typeof x.type === "string" ? x : { type: "create", brief: x }));
     } catch { return []; }
-  }, [raw]);
-  const briefs = operations;
+  }, [raw, isJson]);
+
+  useEffect(() => {
+    const body: Blob | null = file ?? (!isJson && raw.trim() ? new Blob([raw], { type: "text/csv" }) : null);
+    if (!body) { setCheck(null); return; }
+    let stop = false;
+    const t = setTimeout(async () => {
+      setChecking(true);
+      try {
+        const res = await fetch("/api/agentic/sheet/check", {
+          method: "POST", credentials: "include", body,
+          headers: { "Content-Type": file?.type || "text/csv", "X-File-Name": encodeURIComponent(file?.name ?? "pasted.csv"), ...(mapping ? { "X-Mapping": encodeURIComponent(JSON.stringify(mapping)) } : {}) },
+        });
+        const j = await res.json().catch(() => ({}));
+        if (!stop) setCheck(res.ok ? j : { headers: [], mapping: [], fields: [], rows: [], error: j.error ?? res.statusText });
+      } catch (e) { if (!stop) setCheck({ headers: [], mapping: [], fields: [], rows: [], error: (e as Error).message }); }
+      finally { if (!stop) setChecking(false); }
+    }, file ? 0 : 700);
+    return () => { stop = true; clearTimeout(t); };
+  }, [raw, file, mapping, isJson]);
+
+  const readyOps = isJson ? jsonOps : (check?.rows ?? []).filter((r) => r.ok).map((r) => r.op);
+  const badRows = isJson ? 0 : (check?.rows ?? []).filter((r) => !r.ok).length;
 
   const submit = useMutation({
-    mutationFn: () => api("/operations", { method: "POST", body: JSON.stringify({ name, operations }) }),
+    mutationFn: () => api("/operations", { method: "POST", body: JSON.stringify({ name, operations: readyOps }) }),
     onSuccess: (r) => {
       const failed = r.results.filter((x: any) => !x.ok);
       setResult({ rejected: failed.map((x: any) => ({ index: x.index, errors: x.errors ?? [] })) });
       qc.invalidateQueries({ queryKey: ["agentic-runs"] });
-      toast({ title: `${r.results.length - failed.length} operation(s) started`, description: failed.length ? `${failed.length} rejected — see below` : undefined });
+      toast({ title: `${r.results.length - failed.length} operation(s) started`, description: failed.length ? `${failed.length} stopped at the last check — see below` : "Everything is built PAUSED for review." });
+      setMapping((m) => (m ? [...m] : m)); // re-check: submitted rows now show as already in the Factory
     },
     onError: (e: Error) => toast({ title: "Batch rejected", description: e.message, variant: "destructive" }),
   });
 
-  const onFile = async (f: File | undefined) => { if (f) setRaw(await f.text()); };
+  const onFile = async (f: File | undefined) => {
+    if (!f) return;
+    setResult(null); setMapping(undefined);
+    if (/\.json$/i.test(f.name)) { setFile(null); setRaw(await f.text()); return; }
+    if (/\.csv$/i.test(f.name) && f.size < 300_000) { setFile(null); setRaw(await f.text()); return; }
+    setRaw(""); setFile(f);
+  };
 
   return (
     <div className="grid gap-4 lg:grid-cols-3">
       <Card className="lg:col-span-2">
         <CardHeader>
           <CardTitle>Submit briefs</CardTitle>
-          <CardDescription>CSV or JSON, one row per operation. <code>operation</code> = create (default), edit (runId + instruction), optimize (runId) or import (platform). Use <code>|</code> between list values. Up to 5,000 rows.</CardDescription>
+          <CardDescription>CSV, Excel or JSON, one row per operation. <code>operation</code> = create (default), edit (runId + instruction), optimize (runId) or import (platform). Use <code>|</code> between list values. Up to 5,000 rows. Every row is checked (account, currency, required fields, duplicates in the account and the Factory) before anything starts.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           <Input placeholder="Batch name (e.g. Pune projects — Jan)" value={name} onChange={(e) => setName(e.target.value)} />
-          <Textarea className="min-h-[260px] font-mono text-xs" value={raw} onChange={(e) => setRaw(e.target.value)} placeholder="Paste CSV or JSON here…" />
+          {file ? (
+            <div className="flex items-center gap-2 rounded-md border p-3 text-sm">
+              <FileText className="h-4 w-4" /> <b className="truncate">{file.name}</b> <span className="text-muted-foreground">({Math.max(1, Math.round(file.size / 1024))} KB)</span>
+              <Button size="sm" variant="ghost" className="ml-auto" onClick={() => { setFile(null); setMapping(undefined); setCheck(null); }}>Remove</Button>
+            </div>
+          ) : (
+            <Textarea className="min-h-[200px] font-mono text-xs" value={raw} onChange={(e) => { setRaw(e.target.value); setResult(null); }} placeholder="Paste CSV or JSON here, or upload a CSV / Excel file…" />
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <label className="inline-flex cursor-pointer items-center gap-1 rounded border px-3 py-1.5 text-sm">
-              <Upload className="h-4 w-4" /> Upload CSV
-              <input type="file" accept=".csv,.json,text/csv" className="hidden" onChange={(e) => onFile(e.target.files?.[0])} />
+              <Upload className="h-4 w-4" /> Upload CSV / Excel
+              <input type="file" accept=".csv,.json,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="hidden" onChange={(e) => { onFile(e.target.files?.[0]); e.target.value = ""; }} />
             </label>
-            <Button variant="outline" size="sm" onClick={() => setRaw(CSV_TEMPLATE)}>Load example</Button>
+            <Button variant="outline" size="sm" onClick={() => { setFile(null); setMapping(undefined); setRaw(CSV_TEMPLATE); }}>Load example</Button>
             <Button variant="outline" size="sm" onClick={() => {
               const blob = new Blob([CSV_TEMPLATE], { type: "text/csv" });
               const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "campaign-factory-template.csv"; a.click();
             }}><Download className="mr-1 h-4 w-4" />Template</Button>
-            <span className="text-sm text-muted-foreground">{briefs.length} operation(s) detected</span>
-            <Button className="ml-auto" disabled={!briefs.length || submit.isPending} onClick={() => submit.mutate()}>
-              <Rocket className="mr-1 h-4 w-4" /> {submit.isPending ? "Submitting…" : `Run ${briefs.length || ""} operation(s)`}
+            <span className="text-sm text-muted-foreground">
+              {checking ? "Checking…" : isJson ? `${jsonOps.length} operation(s) detected` : check ? `${readyOps.length} ready${badRows ? ` · ${badRows} need a fix` : ""}` : ""}
+            </span>
+            <Button className="ml-auto" disabled={!readyOps.length || submit.isPending || checking} onClick={() => submit.mutate()}>
+              <Rocket className="mr-1 h-4 w-4" /> {submit.isPending ? "Submitting…" : `Run ${readyOps.length || ""} ${isJson ? "" : "ready "}operation(s)`}
             </Button>
           </div>
+          {!isJson && check?.error && <div className="rounded border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">{check.error}</div>}
+          {!isJson && check && check.headers.length > 0 && (
+            <MappingEditor headers={check.headers} mapping={check.mapping} fields={check.fields} busy={checking} onApply={(m) => setMapping(m)} />
+          )}
+          {!isJson && check && check.rows.length > 0 && (
+            <div className="max-h-[40dvh] overflow-y-auto rounded-md border p-2"><SheetRows rows={check.rows} /></div>
+          )}
           {result?.rejected?.length > 0 && (
-            <div className="rounded border border-red-200 bg-red-50 p-3 text-sm">
-              <b>Rejected rows</b>
+            <div className="rounded border border-red-200 bg-red-50 p-3 text-sm dark:border-red-900 dark:bg-red-950/40">
+              <b>Stopped at the last check</b>
               <ul className="mt-1 list-disc pl-5">
-                {result.rejected.slice(0, 50).map((r: any) => <li key={r.index}>Row {r.index + 1}: {r.errors.join("; ")}</li>)}
+                {result.rejected.slice(0, 50).map((r: any) => <li key={r.index}>Operation {r.index + 1}: {r.errors.join("; ")}</li>)}
               </ul>
             </div>
           )}
@@ -727,7 +728,7 @@ function CreateAndChange({ onOpen }: { onOpen: (id: string) => void }) {
       <TabsList className="h-auto max-w-full flex-wrap justify-start gap-y-1">
         <TabsTrigger value="chat"><MessageSquare className="mr-1 h-4 w-4" />Chat</TabsTrigger>
         <TabsTrigger value="form"><FileText className="mr-1 h-4 w-4" />Form</TabsTrigger>
-        <TabsTrigger value="upload"><Upload className="mr-1 h-4 w-4" />CSV / JSON upload</TabsTrigger>
+        <TabsTrigger value="upload"><Upload className="mr-1 h-4 w-4" />CSV / Excel upload</TabsTrigger>
       </TabsList>
       <TabsContent value="chat"><AssistantPointer /></TabsContent>
       <TabsContent value="form"><BriefForm /></TabsContent>

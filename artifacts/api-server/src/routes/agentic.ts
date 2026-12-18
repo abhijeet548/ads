@@ -1,7 +1,8 @@
 import { runPreflight } from "../agentic/accountChecks.js";
 import { explainError, looksTechnical } from "../utils/plainError.js";
 import { actorOf } from "../lib/team.js";
-import { Router, type Request, type Response } from "express";
+import express, { Router, type Request, type Response } from "express";
+import { checkSheet, SHEET_FIELDS } from "../agentic/bulkSheet.js";
 import { randomUUID } from "crypto";
 import { db, pool, agentBatches, agentRuns, agentRunEvents, agentApprovals, agentPlaybooks, llmKeys, type AgentRun } from "@workspace/db";
 import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
@@ -115,6 +116,23 @@ router.post("/operations", async (req, res) => {
   if (bad >= 0) { res.status(400).json({ error: `operations[${bad}].type must be create | edit | optimize | import` }); return; }
   const results = await submitOperations(user.id, ops, String(req.body?.name ?? `Operations ${new Date().toISOString().slice(0, 16)}`));
   res.status(201).json({ results });
+});
+
+/**
+ * Sheet check for the Factory upload (CSV or Excel, raw body): same reader, column mapping and checks as the chat's
+ * bulk sheet. Optional manual mapping in X-Mapping (JSON array, one field per column, "" = ignore). Nothing is saved.
+ */
+router.post("/sheet/check", express.raw({ type: () => true, limit: "20mb" }), async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const buf = req.body as Buffer;
+  if (!Buffer.isBuffer(buf) || !buf.length) { res.status(400).json({ error: "Empty file" }); return; }
+  let mapping: string[] | undefined;
+  try { const m = req.header("x-mapping"); if (m) mapping = (JSON.parse(decodeURIComponent(m)) as unknown[]).map((x) => String(x ?? "")); }
+  catch { res.status(400).json({ error: "Bad column mapping" }); return; }
+  const name = decodeURIComponent(String(req.header("x-file-name") ?? "sheet.csv"));
+  const mime = String(req.header("content-type") ?? "text/csv").split(";")[0].trim().toLowerCase();
+  const r = await checkSheet(user.id, buf, name, mime, { mapping, maxRows: MAX_BATCH });
+  res.json({ ...r, fields: SHEET_FIELDS });
 });
 
 /** Chat intake: conversation in, draft operations out (nothing runs until /operations). */

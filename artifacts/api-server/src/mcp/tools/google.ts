@@ -289,8 +289,9 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
       status: z.enum(["ENABLED", "PAUSED", "REMOVED"]).optional().describe("Filter by status"),
       nameEquals: z.array(z.string()).max(50).optional().describe("Only campaigns with exactly these names (not removed) — e.g. to check a name is free"),
+      limit: z.number().int().min(1).max(2000).optional().describe("How many campaigns (default 50, biggest spend first; up to 2000 to see every campaign)"),
     },
-    async ({ customerId, status, nameEquals }) => {
+    async ({ customerId, status, nameEquals, limit }) => {
       const account = await getGoogleAccount(auth.userId);
       if (!account) return noAccount();
       try {
@@ -305,12 +306,13 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
           conds.push(`campaign.name IN (${nameEquals.map(q).join(", ")})`, "campaign.status != 'REMOVED'");
         }
         const whereClause = conds.length ? `WHERE ${conds.join(" AND ")}` : "";
-        const query = `SELECT campaign.id, campaign.name, campaign.status, campaign_budget.amount_micros, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions FROM campaign ${whereClause} ORDER BY metrics.cost_micros DESC LIMIT 50`;
+        const query = `SELECT campaign.id, campaign.name, campaign.status, campaign.advertising_channel_type, campaign_budget.amount_micros, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions FROM campaign ${whereClause} ORDER BY metrics.cost_micros DESC LIMIT ${limit ?? 50}`;
         const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:searchStream`, "POST", { query }, loginCustomerId) as any[];
-        const campaigns = (data[0]?.results ?? []).map((r: any) => ({
+        const campaigns = (data ?? []).flatMap((d: any) => d?.results ?? []).map((r: any) => ({
           id: r.campaign.id,
           name: r.campaign.name,
           status: r.campaign.status,
+          channelType: r.campaign.advertisingChannelType,
           dailyBudgetUsd: ((r.campaignBudget?.amountMicros ?? 0) / 1_000_000).toFixed(2),
           impressions: r.metrics?.impressions ?? 0,
           clicks: r.metrics?.clicks ?? 0,

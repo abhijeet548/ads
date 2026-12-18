@@ -7,6 +7,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
+import { MappingEditor, SheetRows, type SheetField } from "@/components/sheet-mapping";
 import { AlertTriangle, CheckCircle2, Download, FileSpreadsheet, Loader2, RefreshCw, Search, Upload, Users } from "lucide-react";
 
 /**
@@ -263,7 +264,12 @@ export function BulkPanel({ sessionId, onAskFix }: { sessionId: string; onAskFix
   const [open, setOpen] = useState(true);
   const { data, isLoading, refetch, isFetching, error } = useQuery({
     queryKey: ["chat-bulk", sessionId],
-    queryFn: () => api<{ scope: ChatScope; rows: SheetRow[]; error?: string }>(`/sessions/${sessionId}/bulk`),
+    queryFn: () => api<{ scope: ChatScope; rows: SheetRow[]; error?: string; headers: string[]; mapping: string[]; fields: SheetField[] }>(`/sessions/${sessionId}/bulk`),
+  });
+  const remap = useMutation({
+    mutationFn: (mapping: string[]) => api(`/sessions/${sessionId}/bulk`, { method: "POST", body: JSON.stringify({ mapping }) }),
+    onSuccess: () => { refetch(); qc.invalidateQueries({ queryKey: ["chat-messages", sessionId] }); toast({ title: "Mapping applied", description: "The sheet was checked again." }); },
+    onError: (e: Error) => toast({ title: "Mapping not applied", description: e.message, variant: "destructive" }),
   });
   const rows = data?.rows ?? [];
   const ok = rows.filter((r) => r.ok);
@@ -294,22 +300,9 @@ export function BulkPanel({ sessionId, onAskFix }: { sessionId: string; onAskFix
         </span>
       </div>
       {open && (
-        <div className="mx-auto max-h-[35dvh] max-w-3xl overflow-y-auto px-4 pb-3">
-          <table className="w-full text-xs">
-            <thead className="sticky top-0 bg-card text-left text-muted-foreground"><tr><th className="py-1 pr-2">Row</th><th className="py-1 pr-2"></th><th className="py-1">What</th></tr></thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.row} className="border-t align-top">
-                  <td className="py-1.5 pr-2 tabular-nums">{r.row}</td>
-                  <td className="py-1.5 pr-2">{r.ok ? <CheckCircle2 className="h-4 w-4 text-emerald-600" /> : <AlertTriangle className="h-4 w-4 text-red-600" />}</td>
-                  <td className="py-1.5">
-                    <div className="break-words">{r.summary}</div>
-                    {r.errors.map((e, i) => <div key={i} className="text-red-600 dark:text-red-400">{e}</div>)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="mx-auto max-h-[45dvh] max-w-3xl space-y-2 overflow-y-auto px-4 pb-3">
+          <MappingEditor headers={data?.headers ?? []} mapping={data?.mapping ?? []} fields={data?.fields ?? []} onApply={(m) => remap.mutate(m)} busy={remap.isPending} />
+          <SheetRows rows={rows} />
         </div>
       )}
     </div>

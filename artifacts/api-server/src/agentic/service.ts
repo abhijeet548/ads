@@ -11,6 +11,7 @@ import { accountGroupKey } from "./pipeline.js";
 import { callTool } from "./toolBridge.js";
 import { logEvent } from "./events.js";
 import { withWorkspaceLock } from "./workspaceLock.js";
+import { logger } from "../lib/logger.js";
 
 /**
  * One service layer for every input mode (chat, form, CSV/JSON upload, API):
@@ -24,6 +25,14 @@ export type Operation =
   | { type: "import"; platform: "google_ads" | "meta_ads"; adAccountId?: string };
 
 export interface OperationResult { index: number; type: string; ok: boolean; runId?: string; batchId?: string; errors?: string[]; imported?: number }
+
+/** Distinctive words of a project/product name (generic property words dropped). */
+const GENERIC = new Set(["bhk", "1bhk", "2bhk", "3bhk", "4bhk", "5bhk", "apartment", "apartments", "flat", "flats", "home", "homes", "villa", "villas", "plot", "plots",
+  "in", "at", "the", "and", "of", "near", "for", "by", "a", "an", "project", "projects", "new", "launch", "luxury", "premium", "residential", "commercial",
+  "search", "pmax", "display", "demand", "gen", "video", "leads", "traffic", "campaign", "brand", "comp", "discovery"]);
+export function keyWords(s: unknown): string[] {
+  return [...new Set(String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").split(" ").filter((w) => w.length > 2 && !GENERIC.has(w) && !/^\d+$/.test(w)))];
+}
 
 /** Same account + type + business + product + locations = the same campaign. */
 export function briefFingerprint(b: Partial<Brief>, typeKey: string, platform: string): string {
@@ -53,6 +62,10 @@ async function preSubmitChecks(userId: string, items: { index: number; brief: Br
       else if (x.brief.currency.toUpperCase() !== acc.currency.toUpperCase()) add(x.index, `Account ${id} uses ${acc.currency}, but the row says ${x.brief.currency}. Budgets are in the account's currency.`);
     }
   }
+  // Campaigns made outside the panel count too: pull the accounts' current campaigns in first (cached 10 min).
+  const touched = [...new Map(items.filter((x) => x.brief.adAccountId && !errors.has(x.index))
+    .map((x) => [`${x.platform}:${x.brief.adAccountId}`, { platform: x.platform, id: x.brief.adAccountId! }])).values()];
+  await autoImport(userId, touched);
   // Duplicates: inside this batch, then against Factory runs that are not rejected/failed.
   const seen = new Map<string, number>();
   for (const x of items) {
@@ -62,14 +75,20 @@ async function preSubmitChecks(userId: string, items: { index: number; brief: Br
     else seen.set(fp, x.index);
   }
   const accts = [...new Set(items.map((x) => x.brief.adAccountId).filter(Boolean) as string[])];
-  const existing = await db.select({ id: agentRuns.id, status: agentRuns.status, brief: agentRuns.brief, platform: agentRuns.platform, campaignType: agentRuns.campaignType, adAccountId: agentRuns.adAccountId })
+  const existing = await db.select({ id: agentRuns.id, kind: agentRuns.kind, status: agentRuns.status, brief: agentRuns.brief, entities: agentRuns.createdEntities, platform: agentRuns.platform, campaignType: agentRuns.campaignType, adAccountId: agentRuns.adAccountId })
     .from(agentRuns).where(and(eq(agentRuns.userId, userId), inArray(agentRuns.kind, ["create", "recreate", "import"]), notInArray(agentRuns.status, ["rejected", "failed", "cancelled"]),
       ...(accts.length ? [inArray(agentRuns.adAccountId, accts)] : [])));
   const prints = new Map(existing.map((r) => [briefFingerprint((r.brief ?? {}) as Brief, r.campaignType ?? "", r.platform), r]));
   for (const x of items) {
     if (x.brief.allowDuplicate || errors.has(x.index)) continue;
     const r = prints.get(briefFingerprint(x.brief, x.key, x.platform));
-    if (r) add(x.index, `Already in Campaign Factory: run ${r.id.slice(0, 8)} (${r.status.replace(/_/g, " ")}). To change it, use edit; to really build a second one, set allowDuplicate = yes.`);
+    if (r) { add(x.index, `Already in Campaign Factory: run ${r.id.slice(0, 8)} (${r.status.replace(/_/g, " ")}). To change it, use edit; to really build a second one, set allowDuplicate = yes.`); continue; }
+    // Same type of campaign in the same account whose name contains the project/product: likely the same campaign.
+    const want = keyWords(x.brief.product);
+    // Only campaigns that came from the ad account (made outside the Factory); Factory runs are matched exactly above.
+    const twin = want.length ? existing.find((e) => e.kind === "import" && e.adAccountId === x.brief.adAccountId && e.campaignType === x.key && e.platform === x.platform
+      && (() => { const have = new Set(keyWords(String((e.entities as any)?.importedName ?? (e.brief as any)?.businessName ?? ""))); return want.every((w) => have.has(w)); })()) : undefined;
+    if (twin) add(x.index, `Looks like an existing campaign in this account: "${(twin.brief as any)?.businessName}" (run ${twin.id.slice(0, 8)}). Edit or optimise that one; if you really want a separate campaign, set allowDuplicate = yes.`);
   }
   return errors;
 }
@@ -176,36 +195,87 @@ async function triggerOptimizeUnlocked(userId: string, runId: string) {
 export async function importCampaigns(userId: string, platform: "google_ads" | "meta_ads", adAccountId?: string): Promise<number> {
   return withWorkspaceLock(userId, () => importCampaignsUnlocked(userId, platform, adAccountId));
 }
-async function importCampaignsUnlocked(userId: string, platform: "google_ads" | "meta_ads", adAccountId?: string): Promise<number> {
-  const ctx = { userId, allowGoLive: false };
-  const list = platform === "google_ads"
-    ? await callTool(ctx, "google_list_campaigns", { customerId: adAccountId })
-    : await callTool(ctx, "meta_list_campaigns", { accountId: adAccountId ?? "" });
-  if (!list.ok || !Array.isArray(list.json)) throw new Error(`Could not list campaigns: ${list.text.slice(0, 300)}`);
+const GOOGLE_TYPE: Record<string, string> = {
+  SEARCH: "google_search", PERFORMANCE_MAX: "google_pmax", DISPLAY: "google_display", DEMAND_GEN: "google_demandgen",
+  DISCOVERY: "google_demandgen", VIDEO: "google_video", SHOPPING: "google_shopping", MULTI_CHANNEL: "google_app",
+};
+const META_TYPE: Record<string, string> = {
+  OUTCOME_LEADS: "meta_leads", LEAD_GENERATION: "meta_leads", OUTCOME_TRAFFIC: "meta_traffic", LINK_CLICKS: "meta_traffic",
+  OUTCOME_SALES: "meta_sales", CONVERSIONS: "meta_sales", OUTCOME_AWARENESS: "meta_awareness", REACH: "meta_awareness",
+  BRAND_AWARENESS: "meta_awareness", OUTCOME_ENGAGEMENT: "meta_engagement", POST_ENGAGEMENT: "meta_engagement",
+  OUTCOME_APP_PROMOTION: "meta_app", APP_INSTALLS: "meta_app",
+};
 
-  const existing = await db.select({ e: agentRuns.createdEntities }).from(agentRuns)
-    .where(and(eq(agentRuns.userId, userId), eq(agentRuns.platform, platform)));
-  const tracked = new Set(existing.map((r) => String((r.e as Record<string, unknown> | null)?.campaignId ?? "")));
-  const key = platform === "google_ads" ? "google_search" : "meta_traffic";
-  const pb = await getActivePlaybook(userId, key);
-  if (!pb) throw new Error("Default playbook missing");
+/**
+ * Brings every campaign of an ad account under the engine, however it was made (by hand in Google/Meta, another tool,
+ * or this panel), so it can be checked for duplicates, edited and optimised. Campaigns already tracked are skipped;
+ * imported campaigns that were removed in the ad platform are closed.
+ */
+async function importCampaignsUnlocked(userId: string, platform: "google_ads" | "meta_ads", adAccountId?: string): Promise<number> {
+  if (!adAccountId) throw new Error("Say which ad account to import (adAccountId).");
+  const acct = normId(platform, adAccountId);
+  const ctx = { userId, allowGoLive: false };
+  const LIMIT = platform === "google_ads" ? 2000 : 500;
+  const list = platform === "google_ads"
+    ? await callTool(ctx, "google_list_campaigns", { customerId: acct, limit: LIMIT })
+    : await callTool(ctx, "meta_list_campaigns", { accountId: acct, limit: LIMIT });
+  if (!list.ok || !Array.isArray(list.json)) throw new Error(`Could not list campaigns: ${list.text.slice(0, 300)}`);
+  const live = list.json as Array<Record<string, any>>;
+
+  const existing = await db.select({ id: agentRuns.id, kind: agentRuns.kind, status: agentRuns.status, e: agentRuns.createdEntities, adAccountId: agentRuns.adAccountId })
+    .from(agentRuns).where(and(eq(agentRuns.userId, userId), eq(agentRuns.platform, platform)));
+  const tracked = new Set(existing.map((r) => String((r.e as Record<string, unknown> | null)?.campaignId ?? "")).filter(Boolean));
+  const currency = (await listWorkspaceAccounts(userId).catch(() => [])).find((a) => a.platform === platform && a.id === acct)?.currency;
+  const pbCache = new Map<string, Awaited<ReturnType<typeof getActivePlaybook>>>();
 
   let n = 0;
-  for (const c of list.json as Array<Record<string, any>>) {
+  for (const c of live) {
     const id = String(c.id ?? "");
     if (!id || tracked.has(id) || /REMOVED|ARCHIVED|DELETED/i.test(String(c.status ?? ""))) continue;
-    // google_list_campaigns returns dailyBudget in the account currency (was labelled "dailyBudgetUsd").
+    const key = platform === "google_ads" ? (GOOGLE_TYPE[String(c.channelType ?? "")] ?? "google_search") : (META_TYPE[String(c.objective ?? "")] ?? "meta_traffic");
+    if (!pbCache.has(key)) pbCache.set(key, await getActivePlaybook(userId, key));
+    const pb = pbCache.get(key) ?? (await getActivePlaybook(userId, platform === "google_ads" ? "google_search" : "meta_traffic"));
+    if (!pb) throw new Error("Default playbook missing");
+    // google_list_campaigns returns dailyBudget in the account currency (was labelled "dailyBudgetUsd"); Meta in minor units.
     const dailyBudget = platform === "google_ads" ? Number(c.dailyBudget ?? c.dailyBudgetUsd ?? 0) : Number(c.daily_budget ?? 0) / 100;
     await db.insert(agentRuns).values({
-      id: randomUUID(), userId, kind: "import", platform, campaignType: key, playbookId: pb.id,
-      adAccountId: adAccountId ?? null, status: "live", stage: "done",
-      brief: { campaignType: key, businessName: String(c.name ?? id), product: String(c.name ?? id), landingPageUrl: "", dailyBudget, locations: [], adAccountId },
-      createdEntities: { campaignId: id, importedName: c.name ?? null },
+      id: randomUUID(), userId, kind: "import", platform, campaignType: pb.key, playbookId: pb.id,
+      adAccountId: acct, status: "live", stage: "done",
+      brief: { campaignType: pb.key, businessName: String(c.name ?? id), product: String(c.name ?? id), landingPageUrl: "", dailyBudget, locations: [], adAccountId: acct, ...(currency ? { currency } : {}) },
+      createdEntities: { campaignId: id, importedName: c.name ?? null, channelType: c.channelType ?? c.objective ?? null, liveStatus: c.status ?? null },
     });
+    tracked.add(id);
     n++;
+  }
+  // Imported campaigns removed in the ad platform since: close them (only when the list is complete).
+  if (live.length < LIMIT) {
+    const removed = new Set(live.filter((c) => /REMOVED|ARCHIVED|DELETED/i.test(String(c.status ?? ""))).map((c) => String(c.id)));
+    const present = new Set(live.map((c) => String(c.id)));
+    for (const r of existing) {
+      const cid = String((r.e as any)?.campaignId ?? "");
+      if (r.kind !== "import" || r.status !== "live" || !cid || normId(platform, r.adAccountId ?? "") !== acct) continue;
+      if (removed.has(cid) || !present.has(cid)) {
+        await db.update(agentRuns).set({ status: "cancelled", error: "Removed in the ad platform", updatedAt: new Date() }).where(eq(agentRuns.id, r.id));
+      }
+    }
   }
   return n;
 }
+
+const lastAutoImport = new Map<string, number>();
+/** Keeps the Factory's view of these accounts current (at most every 10 minutes per account). Never throws. */
+export async function autoImport(userId: string, accounts: { platform: string; id: string }[], maxAgeMs = 10 * 60_000): Promise<void> {
+  for (const a of accounts.slice(0, MAX_AUTO_IMPORT)) {
+    const plat = a.platform === "meta_ads" ? "meta_ads" : a.platform === "google_ads" ? "google_ads" : null;
+    if (!plat) continue;
+    const k = `${userId}:${plat}:${normId(plat, a.id)}`;
+    if (Date.now() - (lastAutoImport.get(k) ?? 0) < maxAgeMs) continue;
+    lastAutoImport.set(k, Date.now());
+    try { await importCampaigns(userId, plat, a.id); }
+    catch (e) { lastAutoImport.delete(k); logger.warn({ account: a.id, err: (e as Error).message.slice(0, 200) }, "auto import failed"); }
+  }
+}
+const MAX_AUTO_IMPORT = 50;
 
 export async function submitOperations(userId: string, ops: Operation[], batchName: string): Promise<OperationResult[]> {
   return withWorkspaceLock(userId, () => submitOperationsUnlocked(userId, ops, batchName));

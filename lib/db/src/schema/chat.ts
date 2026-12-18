@@ -10,7 +10,7 @@ export const chatSessions = pgTable("chat_sessions", {
   userId: varchar("user_id", { length: 36 }).notNull(),
   title: varchar("title", { length: 200 }).notNull().default("New chat"),
   // Which ad accounts this chat works on (chosen when the chat starts). null = not chosen yet (old chats).
-  scope: json("scope").$type<{ mode: "accounts" | "bulk"; accounts: { platform: "google_ads" | "meta_ads"; id: string; name?: string; currency?: string }[]; bulk?: { fileId: string; name: string; rows: number } }>(),
+  scope: json("scope").$type<{ mode: "accounts" | "bulk"; accounts: { platform: "google_ads" | "meta_ads"; id: string; name?: string; currency?: string }[]; bulk?: { fileId: string; name: string; rows: number; mapping?: string[] } }>(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (t) => [index("chat_sessions_user_idx").on(t.userId, t.updatedAt)]);

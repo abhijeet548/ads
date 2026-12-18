@@ -12,3 +12,5 @@ cp /opt/ads/.env "$DIR/env-$TS"
 pg_restore -l "$DIR/db-$TS.dump" >/dev/null
 find "$DIR" -type f -mtime +"$KEEP_DAYS" -delete
 echo "backup ok $TS db=$(du -h "$DIR/db-$TS.dump" | cut -f1) uploads=$(du -h "$DIR/uploads-$TS.tgz" | cut -f1)"
+# Off-server encrypted copy (private mirror repo, branch "backups").
+"$(dirname "$0")/backup-offsite.sh" || echo "offsite copy FAILED (local backup is fine)"

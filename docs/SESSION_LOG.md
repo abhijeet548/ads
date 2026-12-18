@@ -289,6 +289,9 @@ broad scopes) with a new classic token with only "repo".
 - All 20 pages: 0 JS errors, 0 console errors, 0 failed requests (Chromium + WebKit).
 - Microsoft/Amazon/ChatGPT Ads shown as "Coming soon" (`adspirer/src/lib/coming-soon.ts`); marketing/docs/terms
   no longer claim 7 working networks.
+- SSH: internet = keys only (Hostinger console logs in with a temporary key; password fallback kept for 169.254.0.0/16 + localhost).
+- Off-server backups: encrypted nightly copy to the private mirror repo (branch `backups`, last 14). Restore tested end to end
+  (download → decrypt → restore into a scratch DB: 27 tables, users and runs intact). Owner must keep the passphrase off-server.
 
 ## Open items / next steps (updated 18 Dec 2026 night)
 1. Owner: change the admin password (gaurav@) — still the one shared in chat (verified it still works).

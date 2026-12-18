@@ -113,6 +113,22 @@ pnpm 12 note: build scripts are approved through `allowBuilds` in `pnpm-workspac
 - Chat uploads live in `/opt/ads/uploads` (`public/` = images served at `/uploads/…`, `private/` = other files). Not in git;
   include it in server backups. nginx allows 50 MB bodies.
 
+## Deploys, rollback, security, backups (18 Dec 2026)
+- **Deploy:** `SKIP_PULL=1 bash scripts/deploy-vps.sh` builds into `artifacts/api-server/dist.next`, then swaps it in
+  (old build kept as `dist.prev` only if the health check fails). **Rollback:** `cd artifacts/api-server && rm -rf dist && mv dist.prev dist && pm2 reload rubix`.
+- **App port:** the API listens on 127.0.0.1:8080 only; nginx is the only way in.
+- **SSH:** keys only from the internet (`/etc/ssh/sshd_config.d/01-drx-hardening.conf`). Passwords still work from the
+  Hostinger browser console network (169.254.0.0/16) and localhost, so the console cannot lock you out.
+  Undo: `rm /etc/ssh/sshd_config.d/01-drx-hardening.conf && systemctl reload ssh`. fail2ban bans an IP after 6 failures for 1 h
+  (`fail2ban-client status sshd`; unban: `fail2ban-client set sshd unbanip <IP>`).
+- **Backups:** 02:30 nightly `scripts/backup.sh` → `/var/backups/drx` (db dump, uploads, .env; 14 days), then
+  `scripts/backup-offsite.sh` encrypts each set (gpg AES-256) and pushes the last 14 to the private mirror repo, branch
+  `backups` (history rewritten each night). Passphrase: `/root/.config/drx/backup-passphrase` — the owner keeps a copy
+  outside the server, otherwise off-server copies cannot be opened.
+- **Restore** (new server): clone branch `backups` of the mirror repo, then
+  `gpg -d drx-<date>.tar.gpg | tar -xf -` (asks for the passphrase), `createdb digital_rubix`,
+  `pg_restore -d digital_rubix --no-owner db-<date>.dump`, copy `env-<date>` to `/opt/ads/.env`, unpack `uploads-<date>.tgz` into `/opt/ads`.
+
 ## Claude Code on the VPS (optional)
 Install the Claude Code CLI on the server and sign in with your Claude subscription to update, debug and redeploy
 directly on the server. Day-to-day AI work (brain tasks) runs through the claude.ai connector as described above.

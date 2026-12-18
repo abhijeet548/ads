@@ -434,7 +434,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         const cleanId = activeId.replace(/-/g, "");
         if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set. Use google_switch_account first, or pass a customer ID explicitly." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
-        const query = `SELECT ad_group_criterion.keyword.text, ad_group_criterion.keyword.match_type, ad_group_criterion.status, ad_group_criterion.cpc_bid_micros, metrics.impressions, metrics.clicks, metrics.cost_micros FROM ad_group_criterion WHERE ad_group.id = ${adGroupId} AND ad_group_criterion.type = 'KEYWORD'`;
+        const query = `SELECT ad_group_criterion.keyword.text, ad_group_criterion.keyword.match_type, ad_group_criterion.status, ad_group_criterion.cpc_bid_micros, metrics.impressions, metrics.clicks, metrics.cost_micros FROM keyword_view WHERE ad_group.id = ${adGroupId} AND ad_group_criterion.status != 'REMOVED'`;
         const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:searchStream`, "POST", { query }, loginCustomerId) as any[];
         const keywords = (data[0]?.results ?? []).map((r: any) => ({
           keyword: r.adGroupCriterion.keyword.text,
@@ -486,6 +486,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
             name: `${campaignName} Budget ${Date.now()}`,
             amountMicros: dailyBudgetMicros,
             deliveryMethod: "STANDARD",
+            explicitlyShared: false, // Google defaults to shared; PMax/Demand Gen reject shared budgets
           }
         };
         const budgetData = await callGoogleApi(account.accessToken, `customers/${cleanId}/campaignBudgets:mutate`, "POST", { operations: [budgetOp] }, loginCustomerId) as any;
@@ -509,14 +510,22 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
             status: "PAUSED",
             campaignBudget: budgetResourceName,
             networkSettings: { targetGoogleSearch: true, targetSearchNetwork: true, targetContentNetwork: false },
-            startDate: (startDate ?? new Date().toISOString().slice(0, 10)).replace(/-/g, ""),
-            ...(endDate ? { endDate: endDate.replace(/-/g, "") } : {}),
+            // API v26: start_date/end_date were replaced by start_date_time/end_date_time ("yyyy-MM-dd HH:mm:ss").
+            ...(startDate ? { startDateTime: `${startDate} 00:00:00` } : {}),
+            ...(endDate ? { endDateTime: `${endDate} 23:59:59` } : {}),
             containsEuPoliticalAdvertising: 3,
             ...bidStrategy,
           }
         };
         logger.info({ msg: "Creating Google Ads campaign", accountId: cleanId, loginCustomerId, campaignBody: JSON.stringify(campaignOp) });
-        const campaignData = await callGoogleApi(account.accessToken, `customers/${cleanId}/campaigns:mutate`, "POST", { operations: [campaignOp] }, loginCustomerId) as any;
+        let campaignData: any;
+        try {
+          campaignData = await callGoogleApi(account.accessToken, `customers/${cleanId}/campaigns:mutate`, "POST", { operations: [campaignOp] }, loginCustomerId) as any;
+        } catch (err) {
+          // Don't leave an orphan budget behind when the campaign itself is rejected.
+          await callGoogleApi(account.accessToken, `customers/${cleanId}/campaignBudgets:mutate`, "POST", { operations: [{ remove: budgetResourceName }] }, loginCustomerId).catch(() => {});
+          throw err;
+        }
         const campaignResourceName = campaignData.results?.[0]?.resourceName;
         const campaignId = campaignResourceName?.split("/").pop();
         return { content: [{ type: "text" as const, text: JSON.stringify({ campaign_id: campaignId, resource_name: campaignResourceName, budget_resource_name: budgetResourceName, status: "PAUSED", message: `Search campaign "${campaignName}" created. Use google_create_ad_group next.` }) }] };
@@ -545,7 +554,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set. Use google_switch_account first, or pass a customer ID explicitly." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const budgetData = await callGoogleApi(account.accessToken, `customers/${cleanId}/campaignBudgets:mutate`, "POST", {
-          operations: [{ create: { name: `${campaignName} Budget ${Date.now()}`, amountMicros: dailyBudgetMicros, deliveryMethod: "STANDARD" } }]
+          operations: [{ create: { name: `${campaignName} Budget ${Date.now()}`, amountMicros: dailyBudgetMicros, deliveryMethod: "STANDARD", explicitlyShared: false } }]
         }, loginCustomerId) as any;
         const budgetResourceName = budgetData.results?.[0]?.resourceName;
         const bidStrategy: Record<string, any> = {};
@@ -554,7 +563,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         else if (biddingStrategy === "TARGET_CPA") bidStrategy.targetCpa = { targetCpaMicros };
         else bidStrategy.manualCpm = {};
         const campaignData = await callGoogleApi(account.accessToken, `customers/${cleanId}/campaigns:mutate`, "POST", {
-          operations: [{ create: { name: campaignName, advertisingChannelType: "DISPLAY", status: "PAUSED", campaignBudget: budgetResourceName, startDate: new Date().toISOString().slice(0, 10).replace(/-/g, ""), containsEuPoliticalAdvertising: 3, ...bidStrategy } }]
+          operations: [{ create: { name: campaignName, advertisingChannelType: "DISPLAY", status: "PAUSED", campaignBudget: budgetResourceName, containsEuPoliticalAdvertising: 3, ...bidStrategy } }]
         }, loginCustomerId) as any;
         const campaignId = campaignData.results?.[0]?.resourceName?.split("/").pop();
         return { content: [{ type: "text" as const, text: JSON.stringify({ campaign_id: campaignId, message: `Display campaign "${campaignName}" created successfully.` }) }] };
@@ -587,12 +596,12 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set. Use google_switch_account first, or pass a customer ID explicitly." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const budgetData = await callGoogleApi(account.accessToken, `customers/${cleanId}/campaignBudgets:mutate`, "POST", {
-          operations: [{ create: { name: `${campaignName} Budget ${Date.now()}`, amountMicros: dailyBudgetMicros, deliveryMethod: "STANDARD" } }]
+          operations: [{ create: { name: `${campaignName} Budget ${Date.now()}`, amountMicros: dailyBudgetMicros, deliveryMethod: "STANDARD", explicitlyShared: false } }]
         }, loginCustomerId) as any;
         const budgetRN = budgetData.results?.[0]?.resourceName;
         const bidStrategy: Record<string, any> = targetCpaMicros ? { targetCpa: { targetCpaMicros } } : { maximizeConversionValue: {} };
         const campaignData = await callGoogleApi(account.accessToken, `customers/${cleanId}/campaigns:mutate`, "POST", {
-          operations: [{ create: { name: campaignName, advertisingChannelType: "PERFORMANCE_MAX", status: "PAUSED", campaignBudget: budgetRN, startDate: new Date().toISOString().slice(0, 10).replace(/-/g, ""), containsEuPoliticalAdvertising: 3, ...bidStrategy } }]
+          operations: [{ create: { name: campaignName, advertisingChannelType: "PERFORMANCE_MAX", status: "PAUSED", campaignBudget: budgetRN, containsEuPoliticalAdvertising: 3, ...bidStrategy } }]
         }) as any;
         const campaignRN = campaignData.results?.[0]?.resourceName;
         const campaignId = campaignRN?.split("/").pop();
@@ -883,8 +892,10 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         const body: Record<string, any> = {
           language: `languageConstants/${languageId}`,
           geoTargetConstants: (geoTargetIds ?? [2356]).map((id: number) => `geoTargetConstants/${id}`),
-          keywordSeed: seedKeywords?.length ? { keywords: seedKeywords } : undefined,
-          urlSeed: seedUrl ? { url: seedUrl } : undefined,
+          // "seed" is a oneof: keywords + URL together must use keywordAndUrlSeed.
+          ...(seedKeywords?.length && seedUrl ? { keywordAndUrlSeed: { keywords: seedKeywords.slice(0, 20), url: seedUrl } }
+            : seedKeywords?.length ? { keywordSeed: { keywords: seedKeywords.slice(0, 20) } }
+            : seedUrl ? { urlSeed: { url: seedUrl } } : {}),
           keywordPlanNetwork: "GOOGLE_SEARCH",
         };
         const data = await callGoogleApi(account.accessToken, `customers/${cleanId}:generateKeywordIdeas`, "POST", body, loginCustomerId) as any;
@@ -1002,7 +1013,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         if (!source) throw new Error("Source campaign not found");
         const budgetMicros = newBudgetMicros ?? source.campaignBudget?.amountMicros;
         const budgetData = await callGoogleApi(account.accessToken, `customers/${cleanId}/campaignBudgets:mutate`, "POST", {
-          operations: [{ create: { name: `${newName} Budget ${Date.now()}`, amountMicros: budgetMicros, deliveryMethod: "STANDARD" } }]
+          operations: [{ create: { name: `${newName} Budget ${Date.now()}`, amountMicros: budgetMicros, deliveryMethod: "STANDARD", explicitlyShared: false } }]
         }, loginCustomerId) as any;
         const budgetRN = budgetData.results?.[0]?.resourceName;
         const biddingStrategyType: string = source.campaign?.biddingStrategyType ?? "";
@@ -1013,7 +1024,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         else if (biddingStrategyType === "MANUAL_CPC") bidStrategy.manualCpc = { enhancedCpcEnabled: false };
         else bidStrategy.targetSpend = {};
         const newCampaignData = await callGoogleApi(account.accessToken, `customers/${cleanId}/campaigns:mutate`, "POST", {
-          operations: [{ create: { name: newName, advertisingChannelType: source.campaign.advertisingChannelType, status: "PAUSED", campaignBudget: budgetRN, startDate: new Date().toISOString().slice(0, 10).replace(/-/g, ""), containsEuPoliticalAdvertising: 3, ...bidStrategy } }]
+          operations: [{ create: { name: newName, advertisingChannelType: source.campaign.advertisingChannelType, status: "PAUSED", campaignBudget: budgetRN, containsEuPoliticalAdvertising: 3, ...bidStrategy } }]
         }, loginCustomerId) as any;
         const newCampaignId = newCampaignData.results?.[0]?.resourceName?.split("/").pop();
         return { content: [{ type: "text" as const, text: JSON.stringify({ new_campaign_id: newCampaignId, message: `Campaign duplicated as "${newName}" (ID: ${newCampaignId}). Campaign is PAUSED — enable when ready.` }) }] };
@@ -1446,7 +1457,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         const cleanId = activeId.replace(/-/g, "");
         if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
-        const query = `SELECT campaign_asset.asset, campaign_asset.field_type, campaign_asset.status, asset.name, asset.type, asset.sitelink_asset.link_text, asset.callout_asset.callout_text FROM campaign_asset WHERE campaign.id = ${campaignId}`;
+        const query = `SELECT campaign.id, campaign_asset.asset, campaign_asset.field_type, campaign_asset.status, asset.name, asset.type, asset.sitelink_asset.link_text, asset.callout_asset.callout_text FROM campaign_asset WHERE campaign.id = ${campaignId}`;
         const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:searchStream`, "POST", { query }, loginCustomerId) as any[];
         const extensions = (data[0]?.results ?? []).map((r: any) => ({
           assetName: r.asset?.name,
@@ -1579,13 +1590,13 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const budgetData = await callGoogleApi(account.accessToken, `customers/${cleanId}/campaignBudgets:mutate`, "POST", {
-          operations: [{ create: { name: `${campaignName} Budget ${Date.now()}`, amountMicros: dailyBudgetMicros, deliveryMethod: "STANDARD" } }]
+          operations: [{ create: { name: `${campaignName} Budget ${Date.now()}`, amountMicros: dailyBudgetMicros, deliveryMethod: "STANDARD", explicitlyShared: false } }]
         }, loginCustomerId) as any;
         const budgetRN = budgetData.results?.[0]?.resourceName;
         const bidStrategy = biddingStrategy === "TARGET_CPA" && targetCpaMicros ? { targetCpa: { targetCpaMicros } }
           : biddingStrategy === "MAXIMIZE_CONVERSIONS" ? { maximizeConversions: {} } : { targetSpend: {} };
         const campaignData = await callGoogleApi(account.accessToken, `customers/${cleanId}/campaigns:mutate`, "POST", {
-          operations: [{ create: { name: campaignName, advertisingChannelType: "DEMAND_GEN", status: "PAUSED", campaignBudget: budgetRN, startDate: new Date().toISOString().slice(0, 10).replace(/-/g, ""), containsEuPoliticalAdvertising: 3, ...bidStrategy } }]
+          operations: [{ create: { name: campaignName, advertisingChannelType: "DEMAND_GEN", status: "PAUSED", campaignBudget: budgetRN, containsEuPoliticalAdvertising: 3, ...bidStrategy } }]
         }, loginCustomerId) as any;
         const campaignId = campaignData.results?.[0]?.resourceName?.split("/").pop();
         return { content: [{ type: "text" as const, text: JSON.stringify({ campaign_id: campaignId, message: `Demand Gen campaign "${campaignName}" created. Status: PAUSED. Add creative assets to launch.` }) }] };
@@ -1755,12 +1766,12 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         const videoId = videoIdMatch?.[1];
         if (!videoId) return { content: [{ type: "text" as const, text: "Invalid YouTube URL. Provide a URL in format: https://www.youtube.com/watch?v=VIDEO_ID" }], isError: true };
         const budgetData = await callGoogleApi(account.accessToken, `customers/${cleanId}/campaignBudgets:mutate`, "POST", {
-          operations: [{ create: { name: `${campaignName} Budget ${Date.now()}`, amountMicros: dailyBudgetMicros, deliveryMethod: "STANDARD" } }]
+          operations: [{ create: { name: `${campaignName} Budget ${Date.now()}`, amountMicros: dailyBudgetMicros, deliveryMethod: "STANDARD", explicitlyShared: false } }]
         }, loginCustomerId) as any;
         const budgetRN = budgetData.results?.[0]?.resourceName;
         const bidStrategy = targetCpaMicros ? { targetCpa: { targetCpaMicros } } : { maximizeConversions: {} };
         const campaignData = await callGoogleApi(account.accessToken, `customers/${cleanId}/campaigns:mutate`, "POST", {
-          operations: [{ create: { name: campaignName, advertisingChannelType: "VIDEO", advertisingChannelSubType: "VIDEO_ACTION", status, campaignBudget: budgetRN, startDate: new Date().toISOString().slice(0, 10).replace(/-/g, ""), containsEuPoliticalAdvertising: 3, ...bidStrategy } }]
+          operations: [{ create: { name: campaignName, advertisingChannelType: "VIDEO", advertisingChannelSubType: "VIDEO_ACTION", status, campaignBudget: budgetRN, containsEuPoliticalAdvertising: 3, ...bidStrategy } }]
         }, loginCustomerId) as any;
         const campaignId = campaignData.results?.[0]?.resourceName?.split("/").pop();
         const agData = await callGoogleApi(account.accessToken, `customers/${cleanId}/adGroups:mutate`, "POST", {
@@ -1806,12 +1817,12 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         const cleanId = activeId.replace(/-/g, "");
         if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
-        const query = `SELECT campaign_search_term_insight.category_label, campaign_search_term_insight.clicks, campaign_search_term_insight.impressions FROM campaign_search_term_insight WHERE campaign.id = ${campaignId} LIMIT 100`;
+        const query = `SELECT campaign_search_term_insight.category_label, metrics.clicks, metrics.impressions FROM campaign_search_term_insight WHERE campaign_search_term_insight.campaign_id = ${campaignId} AND segments.date DURING LAST_30_DAYS LIMIT 100`;
         const themeData = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:search`, "POST", { query }, loginCustomerId) as any;
         const themes = (themeData.results ?? []).map((r: any) => ({
           theme: r.campaignSearchTermInsight?.categoryLabel,
-          clicks: r.campaignSearchTermInsight?.clicks,
-          impressions: r.campaignSearchTermInsight?.impressions,
+          clicks: r.metrics?.clicks,
+          impressions: r.metrics?.impressions,
         }));
         const assetGroupQuery = `SELECT asset_group.id, asset_group.name FROM asset_group WHERE campaign.id = ${campaignId} LIMIT 20`;
         const agData = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:search`, "POST", { query: assetGroupQuery }, loginCustomerId) as any;
@@ -2044,9 +2055,9 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         let gaql: string;
         if (campaignId) {
-          gaql = `SELECT campaign_criterion.resource_name, campaign_criterion.type, campaign_criterion.negative, campaign_criterion.user_list.user_list, campaign_criterion.audience.audience, campaign_criterion.user_interest.user_interest_category FROM campaign_criterion WHERE campaign.id = ${campaignId} AND campaign_criterion.type IN ('USER_LIST','AUDIENCE','USER_INTEREST') LIMIT 200`;
+          gaql = `SELECT campaign_criterion.resource_name, campaign_criterion.type, campaign_criterion.negative, campaign_criterion.user_list.user_list, campaign_criterion.display_name, campaign_criterion.user_interest.user_interest_category FROM campaign_criterion WHERE campaign.id = ${campaignId} AND campaign_criterion.type IN ('USER_LIST','AUDIENCE','USER_INTEREST') LIMIT 200`;
         } else {
-          gaql = `SELECT ad_group_criterion.resource_name, ad_group_criterion.type, ad_group_criterion.negative, ad_group_criterion.user_list.user_list, ad_group_criterion.audience.audience, ad_group_criterion.user_interest.user_interest_category, ad_group.targeting_setting.target_restrictions FROM ad_group_criterion WHERE ad_group.id = ${adGroupId} AND ad_group_criterion.type IN ('USER_LIST','AUDIENCE','USER_INTEREST') LIMIT 200`;
+          gaql = `SELECT ad_group_criterion.resource_name, ad_group_criterion.type, ad_group_criterion.negative, ad_group_criterion.user_list.user_list, ad_group_criterion.display_name, ad_group_criterion.user_interest.user_interest_category, ad_group.targeting_setting.target_restrictions FROM ad_group_criterion WHERE ad_group.id = ${adGroupId} AND ad_group_criterion.type IN ('USER_LIST','AUDIENCE','USER_INTEREST') LIMIT 200`;
         }
         const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:searchStream`, "POST", { query: gaql }, loginCustomerId) as any[];
         const rows = data[0]?.results ?? [];
@@ -2057,7 +2068,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
             type: c.type,
             mode: c.negative ? "exclusion" : "positive",
             userList: c.userList?.userList,
-            audience: c.audience?.audience,
+            name: c.displayName,
             userInterest: c.userInterest?.userInterestCategory,
           };
         });
@@ -2251,7 +2262,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const budgetData = await callGoogleApi(account.accessToken, `customers/${cleanId}/campaignBudgets:mutate`, "POST", {
-          operations: [{ create: { name: `${campaignName} Budget`, amountMicros: dailyBudgetMicros, deliveryMethod: "STANDARD" } }]
+          operations: [{ create: { name: `${campaignName} Budget`, amountMicros: dailyBudgetMicros, deliveryMethod: "STANDARD", explicitlyShared: false } }]
         }, loginCustomerId) as any;
         const budgetRN = budgetData.results?.[0]?.resourceName;
         const biddingStrategy: any = targetCpaMicros ? { targetCpa: { targetCpaMicros } } : targetRoas ? { targetRoas: { targetRoas: targetRoas / 100 } } : { maximizeConversions: {} };
@@ -2581,19 +2592,38 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         const cleanId = activeId.replace(/-/g, "");
         if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
-        const campaignFilter = campaignIds.map((id) => `campaign.id = ${id}`).join(" OR ");
-        const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:search`, "POST", {
-          query: `SELECT auction_insight.domain, metrics.search_impression_share, metrics.search_top_impression_share, metrics.search_absolute_top_impression_share, metrics.search_overlap_rate, metrics.search_position_above_rate FROM auction_insight WHERE (${campaignFilter}) AND segments.date DURING ${dateRange}`
-        }, loginCustomerId) as any;
-        const competitors = (data.results ?? []).map((r: any) => ({
-          domain: r.auctionInsight?.domain ?? "You",
-          impression_share: r.metrics?.searchImpressionShare,
-          top_impression_share: r.metrics?.searchTopImpressionShare,
-          absolute_top_impression_share: r.metrics?.searchAbsoluteTopImpressionShare,
-          overlap_rate: r.metrics?.searchOverlapRate,
-          position_above_rate: r.metrics?.searchPositionAboveRate,
-        }));
-        return { content: [{ type: "text" as const, text: JSON.stringify({ date_range: dateRange, campaign_ids: campaignIds, competitors }) }] };
+        // GAQL has no OR / parentheses: use IN.
+        const campaignFilter = `campaign.id IN (${campaignIds.map((id) => id.replace(/\D/g, "")).join(", ")})`;
+        // v26: competitor rows come from campaign + segments.auction_insight_domain; Google grants these metrics
+        // only to allowlisted developer tokens. Without access, fall back to the campaigns' own impression share.
+        try {
+          const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:search`, "POST", {
+            query: `SELECT campaign.id, segments.auction_insight_domain, metrics.auction_insight_search_impression_share, metrics.auction_insight_search_top_impression_percentage, metrics.auction_insight_search_absolute_top_impression_percentage, metrics.auction_insight_search_overlap_rate, metrics.auction_insight_search_position_above_rate, metrics.auction_insight_search_outranking_share FROM campaign WHERE ${campaignFilter} AND segments.date DURING ${dateRange}`
+          }, loginCustomerId) as any;
+          const competitors = (data.results ?? []).map((r: any) => ({
+            domain: r.segments?.auctionInsightDomain ?? "You",
+            impression_share: r.metrics?.auctionInsightSearchImpressionShare,
+            top_impression_rate: r.metrics?.auctionInsightSearchTopImpressionPercentage,
+            absolute_top_impression_rate: r.metrics?.auctionInsightSearchAbsoluteTopImpressionPercentage,
+            overlap_rate: r.metrics?.auctionInsightSearchOverlapRate,
+            position_above_rate: r.metrics?.auctionInsightSearchPositionAboveRate,
+            outranking_share: r.metrics?.auctionInsightSearchOutrankingShare,
+          }));
+          return { content: [{ type: "text" as const, text: JSON.stringify({ date_range: dateRange, campaign_ids: campaignIds, competitors }) }] };
+        } catch (e: any) {
+          if (!/METRIC_ACCESS_DENIED|auction_insight/i.test(String(e?.message))) throw e;
+          const own = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:search`, "POST", {
+            query: `SELECT campaign.id, campaign.name, metrics.search_impression_share, metrics.search_top_impression_share, metrics.search_absolute_top_impression_share, metrics.search_budget_lost_impression_share, metrics.search_rank_lost_impression_share FROM campaign WHERE ${campaignFilter} AND segments.date DURING ${dateRange}`
+          }, loginCustomerId) as any;
+          return { content: [{ type: "text" as const, text: JSON.stringify({
+            date_range: dateRange, campaign_ids: campaignIds,
+            note: "Competitor (auction insights) data is only available to Google-allowlisted API developers; this app's developer token does not have it. Showing your own impression share instead. Competitor domains are visible in Google Ads → Insights → Auction insights.",
+            own_impression_share: (own.results ?? []).map((r: any) => ({
+              campaign: r.campaign?.name, impression_share: r.metrics?.searchImpressionShare, top_impression_share: r.metrics?.searchTopImpressionShare,
+              absolute_top_impression_share: r.metrics?.searchAbsoluteTopImpressionShare, lost_to_budget: r.metrics?.searchBudgetLostImpressionShare, lost_to_rank: r.metrics?.searchRankLostImpressionShare,
+            })),
+          }) }] };
+        }
       } catch (e: any) {
         return { content: [{ type: "text" as const, text: formatApiError("Google Ads", e) }], isError: true };
       }
@@ -2617,16 +2647,14 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:search`, "POST", {
-          query: `SELECT landing_page_view.unexpanded_final_url, metrics.clicks, metrics.impressions, metrics.conversions, metrics.average_cost, metrics.bounce_rate, metrics.mobile_friendly_clicks_percentage, landing_page_view.mobile_speed_score FROM landing_page_view WHERE segments.date DURING ${dateRange} ORDER BY metrics.clicks DESC LIMIT 50`
+          query: `SELECT landing_page_view.unexpanded_final_url, metrics.clicks, metrics.impressions, metrics.conversions, metrics.average_cost, metrics.mobile_friendly_clicks_percentage FROM landing_page_view WHERE segments.date DURING ${dateRange} ORDER BY metrics.clicks DESC LIMIT 50`
         }, loginCustomerId) as any;
         const pages = (data.results ?? []).filter((r: any) => (r.metrics?.clicks ?? 0) >= minClicks).map((r: any) => ({
           url: r.landingPageView?.unexpandedFinalUrl,
           clicks: r.metrics?.clicks,
           impressions: r.metrics?.impressions,
           conversions: r.metrics?.conversions,
-          bounce_rate: r.metrics?.bounceRate,
           mobile_friendly_pct: r.metrics?.mobileFriendlyClicksPercentage,
-          mobile_speed_score: r.landingPageView?.mobileSpeedScore,
         }));
         return { content: [{ type: "text" as const, text: JSON.stringify({ date_range: dateRange, total_pages: pages.length, landing_pages: pages }) }] };
       } catch (e: any) {
@@ -2826,11 +2854,20 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:search`, "POST", {
-          query: `SELECT user_list.name, user_list.type, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions, metrics.conversions_value, campaign_audience_view.resource_name FROM campaign_audience_view WHERE campaign.id = ${campaignId} AND segments.date DURING ${dateRange} ORDER BY metrics.cost_micros DESC LIMIT 50`
+          query: `SELECT campaign.id, campaign_audience_view.resource_name, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions, metrics.conversions_value FROM campaign_audience_view WHERE campaign.id = ${campaignId} AND segments.date DURING ${dateRange} ORDER BY metrics.cost_micros DESC LIMIT 50`
         }, loginCustomerId) as any;
+        // Metrics can't be selected with user_list fields (v26), so look up criterion names separately.
+        const names = new Map<string, { name?: string; type?: string }>();
+        try {
+          const crit = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:search`, "POST", {
+            query: `SELECT campaign.id, campaign_criterion.criterion_id, campaign_criterion.display_name, campaign_criterion.type FROM campaign_criterion WHERE campaign.id = ${campaignId} AND campaign_criterion.type IN ('USER_LIST','AUDIENCE','USER_INTEREST')`,
+          }, loginCustomerId) as any;
+          for (const c of crit.results ?? []) names.set(String(c.campaignCriterion?.criterionId), { name: c.campaignCriterion?.displayName, type: c.campaignCriterion?.type });
+        } catch { /* names are optional */ }
+        const critOf = (r: any) => names.get(String(r.campaignAudienceView?.resourceName ?? "").split("~").pop() ?? "");
         const audiences = (data.results ?? []).map((r: any) => ({
-          name: r.userList?.name,
-          type: r.userList?.type,
+          name: critOf(r)?.name ?? r.campaignAudienceView?.resourceName,
+          type: critOf(r)?.type,
           impressions: r.metrics?.impressions,
           clicks: r.metrics?.clicks,
           cost: r.metrics?.costMicros ? (r.metrics.costMicros / 1_000_000).toFixed(2) : "0",
@@ -2866,7 +2903,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const budgetData = await callGoogleApi(account.accessToken, `customers/${cleanId}/campaignBudgets:mutate`, "POST", {
-          operations: [{ create: { name: `${campaignName} Budget`, amountMicros: dailyBudgetMicros, deliveryMethod: "STANDARD" } }]
+          operations: [{ create: { name: `${campaignName} Budget`, amountMicros: dailyBudgetMicros, deliveryMethod: "STANDARD", explicitlyShared: false } }]
         }, loginCustomerId) as any;
         const budgetRN = budgetData.results?.[0]?.resourceName;
         const biddingConfig: any = bidStrategy === "TARGET_ROAS" ? { targetRoas: { targetRoas: (targetRoasMicros ?? 4000000) / 1_000_000 } } : bidStrategy === "MAXIMIZE_CONVERSION_VALUE" ? { maximizeConversionValue: {} } : { manualCpc: {} };
@@ -3198,7 +3235,8 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const agId = adGroupId.startsWith("customers/") ? adGroupId : `customers/${cleanId}/adGroups/${adGroupId}`;
-        const query = `SELECT ad_group_simulation.ad_group_resource_name, ad_group_simulation.type, ad_group_simulation.cpc_bid_point_list FROM ad_group_simulation WHERE ad_group_simulation.ad_group_resource_name = '${agId}' AND ad_group_simulation.type = 'CPC_BID'`;
+        const agNum = agId.split("/").pop();
+        const query = `SELECT ad_group_simulation.ad_group_id, ad_group_simulation.type, ad_group_simulation.cpc_bid_point_list.points FROM ad_group_simulation WHERE ad_group_simulation.ad_group_id = ${agNum} AND ad_group_simulation.type = 'CPC_BID'`;
         const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:search`, "POST", { query }, loginCustomerId) as any;
         const simulations = (data.results ?? []).flatMap((r: any) =>
           (r.adGroupSimulation?.cpcBidPointList?.points ?? []).map((p: any) => ({
@@ -3311,7 +3349,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const typeFilter = campaignType !== "ALL" ? ` AND campaign.advertising_channel_type = '${campaignType}'` : "";
-        const query = `SELECT campaign.id, campaign.name, campaign.advertising_channel_type, metrics.search_impression_share, metrics.search_budget_lost_impression_share, metrics.search_rank_lost_impression_share, metrics.search_absolute_top_impression_share, metrics.content_impression_share, metrics.content_budget_lost_impression_share, metrics.content_rank_lost_impression_share FROM campaign WHERE campaign.status = 'ENABLED' AND segments.date DURING ${dateRange}${typeFilter} ORDER BY metrics.cost_micros DESC LIMIT 50`;
+        const query = `SELECT campaign.id, campaign.name, campaign.advertising_channel_type, metrics.cost_micros, metrics.search_impression_share, metrics.search_budget_lost_impression_share, metrics.search_rank_lost_impression_share, metrics.search_absolute_top_impression_share, metrics.content_impression_share, metrics.content_budget_lost_impression_share, metrics.content_rank_lost_impression_share FROM campaign WHERE campaign.status = 'ENABLED' AND segments.date DURING ${dateRange}${typeFilter} ORDER BY metrics.cost_micros DESC LIMIT 50`;
         const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:search`, "POST", { query }, loginCustomerId) as any;
         const campaigns = (data.results ?? []).map((r: any) => ({
           id: r.campaign?.id,
@@ -3410,7 +3448,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const budgetResult = await callGoogleApi(account.accessToken, `customers/${cleanId}/campaignBudgets:mutate`, "POST", {
-          operations: [{ create: { name: `${campaignName} Budget`, amountMicros: String(dailyBudgetMicros), deliveryMethod: "STANDARD" } }]
+          operations: [{ create: { name: `${campaignName} Budget`, amountMicros: String(dailyBudgetMicros), deliveryMethod: "STANDARD", explicitlyShared: false } }]
         }, loginCustomerId) as any;
         const budgetRN = budgetResult.results?.[0]?.resourceName;
         const campaign: Record<string, any> = {
@@ -3420,7 +3458,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
           appCampaignSetting: { appId, appStore, biddingStrategyGoalType: "OPTIMIZE_INSTALLS_TARGET_INSTALL_COST" },
           campaignBudget: budgetRN,
           containsEuPoliticalAdvertising: 3,
-          startDate: startDate ?? new Date().toISOString().slice(0, 10).replace(/-/g, ""),
+          ...(startDate ? { startDateTime: `${startDate.replace(/^(\d{4})-?(\d{2})-?(\d{2})$/, "$1-$2-$3")} 00:00:00` } : {}),
         };
         if (targetCpiMicros) campaign.targetCpa = { targetCpaMicros: String(targetCpiMicros) };
         const campResult = await callGoogleApi(account.accessToken, `customers/${cleanId}/campaigns:mutate`, "POST", {
@@ -3448,7 +3486,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         const cleanId = activeId.replace(/-/g, "");
         if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
-        const query = `SELECT metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions, metrics.conversions_value, metrics.ctr, metrics.average_cpc, metrics.conversion_rate FROM customer WHERE segments.date DURING ${dateRange}`;
+        const query = `SELECT metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions, metrics.conversions_value, metrics.ctr, metrics.average_cpc, metrics.conversions_from_interactions_rate FROM customer WHERE segments.date DURING ${dateRange}`;
         const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:search`, "POST", { query }, loginCustomerId) as any;
         const agg = (data.results ?? []).reduce((acc: any, r: any) => {
           acc.impressions += Number(r.metrics?.impressions ?? 0);

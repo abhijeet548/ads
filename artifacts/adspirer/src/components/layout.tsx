@@ -278,6 +278,12 @@ export function Layout({ children }: { children: React.ReactNode }) {
     enabled: !!user,
   });
 
+  // Connections that need a manual reconnect soon (e.g. Meta, ~60-day tokens): warn 14 days ahead.
+  const PLATFORM_NAMES: Record<string, string> = { meta_ads: "Meta Ads", google_ads: "Google Ads", linkedin_ads: "LinkedIn Ads", tiktok_ads: "TikTok Ads", amazon_ads: "Amazon Ads", microsoft_ads: "Microsoft Ads" };
+  const reconnectSoon = ((meData?.connectedAccounts ?? []) as Array<{ platform: string; reconnectBy: string | null }>)
+    .filter((a) => a.reconnectBy && new Date(a.reconnectBy).getTime() - Date.now() < 14 * 86_400_000)
+    .map((a) => ({ name: PLATFORM_NAMES[a.platform] ?? a.platform, when: new Date(a.reconnectBy!), days: Math.ceil((new Date(a.reconnectBy!).getTime() - Date.now()) / 86_400_000) }));
+
   const announcements = ((annData?.announcements ?? []) as Array<{ id: string; title: string; message: string; type: string }>).filter(
     (a) => !dismissedIds.includes(a.id)
   );
@@ -745,6 +751,16 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
           {/* Content Area - Scrollable Full width responsive container */}
           <main ref={mainRef} className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 w-full min-w-0">
+            {reconnectSoon.map((r) => (
+              <div key={r.name} role="alert" className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">
+                <span className="flex-1 min-w-[200px]">
+                  {r.days <= 0
+                    ? <>Your <b>{r.name}</b> connection has expired. Reconnect it so campaigns and chat keep working.</>
+                    : <>Your <b>{r.name}</b> connection expires on <b>{r.when.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</b> ({r.days} day{r.days === 1 ? "" : "s"}). Reconnect it before then so campaigns and chat keep working.</>}
+                </span>
+                <Link href="/connections" className="rounded-md bg-amber-600 px-3 py-1.5 font-medium text-white hover:bg-amber-700">Reconnect</Link>
+              </div>
+            ))}
             {children}
           </main>
         </div>

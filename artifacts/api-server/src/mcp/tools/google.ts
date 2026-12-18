@@ -287,8 +287,9 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     {
       customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
       status: z.enum(["ENABLED", "PAUSED", "REMOVED"]).optional().describe("Filter by status"),
+      nameEquals: z.array(z.string()).max(50).optional().describe("Only campaigns with exactly these names (not removed) — e.g. to check a name is free"),
     },
-    async ({ customerId, status }) => {
+    async ({ customerId, status, nameEquals }) => {
       const account = await getGoogleAccount(auth.userId);
       if (!account) return noAccount();
       try {
@@ -296,7 +297,13 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         const cleanId = activeId.replace(/-/g, "");
         if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set. Use google_switch_account first, or pass a customer ID explicitly." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
-        const whereClause = status ? `WHERE campaign.status = '${status}'` : "";
+        const conds: string[] = [];
+        if (status) conds.push(`campaign.status = '${status}'`);
+        if (nameEquals?.length) {
+          const q = (s: string) => `'${s.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
+          conds.push(`campaign.name IN (${nameEquals.map(q).join(", ")})`, "campaign.status != 'REMOVED'");
+        }
+        const whereClause = conds.length ? `WHERE ${conds.join(" AND ")}` : "";
         const query = `SELECT campaign.id, campaign.name, campaign.status, campaign_budget.amount_micros, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions FROM campaign ${whereClause} ORDER BY metrics.cost_micros DESC LIMIT 50`;
         const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:searchStream`, "POST", { query }, loginCustomerId) as any[];
         const campaigns = (data[0]?.results ?? []).map((r: any) => ({

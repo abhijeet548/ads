@@ -33,7 +33,7 @@ async function api<T = any>(url: string, options?: RequestInit): Promise<T> {
 interface Run {
   id: string; batchId: string | null; kind: string; platform: string; campaignType: string;
   status: string; stage: string; error: string | null; brief: any; llmCostMicros: number;
-  sourceCampaignId: string | null; createdAt: string; updatedAt: string;
+  sourceCampaignId: string | null; createdAt: string; updatedAt: string; campaignName?: string | null;
 }
 interface Playbook {
   key: string; id: number; version: number; name: string; platform: string; campaignType: string;
@@ -368,7 +368,8 @@ function RunsTable({ status, selectable, onOpen }: { status?: string; selectable
                 <TableRow key={r.id} className="cursor-pointer" onClick={() => onOpen(r.id)}>
                   {selectable && <TableCell onClick={(e) => e.stopPropagation()}><Checkbox checked={selected.has(r.id)} onCheckedChange={() => toggle(r.id)} /></TableCell>}
                   <TableCell>
-                    <div className="font-medium">{r.brief?.businessName} — {r.brief?.product}</div>
+                    <div className="font-medium">{r.campaignName ?? `${r.brief?.businessName} — ${r.brief?.product}`}</div>
+                    {r.campaignName && <div className="max-w-md truncate text-xs text-muted-foreground">{r.brief?.businessName} — {r.brief?.product}</div>}
                     {r.error && <div className="max-w-md truncate text-xs text-red-600">{r.error}</div>}
                   </TableCell>
                   <TableCell><code className="text-xs">{r.campaignType}</code></TableCell>
@@ -444,7 +445,7 @@ function RunSheet({ runId, onClose, onOpen }: { runId: string | null; onClose: (
     <Sheet open={!!runId} onOpenChange={(o) => !o && onClose()}>
       <SheetContent className="w-full overflow-y-auto sm:max-w-3xl">
         <SheetHeader>
-          <SheetTitle>{run ? `${run.brief?.businessName} — ${run.brief?.product}` : "Loading…"}</SheetTitle>
+          <SheetTitle>{run ? ((run.spec as { campaignName?: string } | null)?.campaignName ?? `${run.brief?.businessName} — ${run.brief?.product}`) : "Loading…"}</SheetTitle>
           <SheetDescription>{run && <><StatusBadge status={run.status} /> · {run.campaignType} · {run.kind} · stage {run.stage}</>}</SheetDescription>
         </SheetHeader>
         {run && (
@@ -903,7 +904,8 @@ function Campaigns({ onOpen }: { onOpen: (id: string) => void }) {
               {runs.map((r) => (
                 <TableRow key={r.id}>
                   <TableCell className="cursor-pointer" onClick={() => onOpen(r.id)}>
-                    <div className="font-medium">{r.brief?.businessName} — {r.brief?.product}</div>
+                    <div className="font-medium">{r.campaignName ?? `${r.brief?.businessName} — ${r.brief?.product}`}</div>
+                    {r.campaignName && <div className="max-w-md truncate text-xs text-muted-foreground">{r.brief?.businessName} — {r.brief?.product}</div>}
                     {editing && editing.id === r.id && (
                       <div className="mt-2 flex gap-2" onClick={(e) => e.stopPropagation()}>
                         <Input autoFocus placeholder="e.g. raise budget 20%, add negatives for rentals" value={editing.text} onChange={(e) => setEditing({ id: r.id, text: e.target.value })} />

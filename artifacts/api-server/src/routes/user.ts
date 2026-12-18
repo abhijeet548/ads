@@ -22,13 +22,19 @@ router.get("/me", requireSession, async (req, res) => {
 
   const { connectedAccounts } = await import("@workspace/db");
 
-  const accounts = await db.select({
+  const rows = await db.select({
     id: connectedAccounts.id,
     platform: connectedAccounts.platform,
     accountName: connectedAccounts.accountName,
     accountId: connectedAccounts.accountId,
     createdAt: connectedAccounts.createdAt,
+    tokenExpiresAt: connectedAccounts.tokenExpiresAt,
+    refreshToken: connectedAccounts.refreshToken,
   }).from(connectedAccounts).where(eq(connectedAccounts.userId, user.id));
+  // Connections that can't refresh themselves (Meta) must be reconnected before the token expires.
+  const accounts = rows.map(({ refreshToken, tokenExpiresAt, ...a }) => ({
+    ...a, reconnectBy: !refreshToken && tokenExpiresAt ? tokenExpiresAt : null,
+  }));
 
   const keys = await db.select({
     id: apiKeys.id,

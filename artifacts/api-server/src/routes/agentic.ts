@@ -3,7 +3,7 @@ import { actorOf } from "../lib/team.js";
 import { Router, type Request, type Response } from "express";
 import { randomUUID } from "crypto";
 import { db, pool, agentBatches, agentRuns, agentRunEvents, agentApprovals, agentPlaybooks, llmKeys, type AgentRun } from "@workspace/db";
-import { and, asc, desc, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { requireSession, getSessionUser } from "../middlewares/sessionAuth.js";
 import { isAdminUser } from "../middlewares/adminOnly.js";
 import { encryptToken } from "../lib/tokenCrypto.js";
@@ -160,6 +160,8 @@ router.get("/runs", async (req, res) => {
     brief: agentRuns.brief, llmCostMicros: agentRuns.llmCostMicros, sourceCampaignId: agentRuns.sourceCampaignId,
     driftAt: agentRuns.driftAt, syncedAt: agentRuns.syncedAt,
     createdAt: agentRuns.createdAt, updatedAt: agentRuns.updatedAt,
+    // The campaign's own name (from the spec) so bulk runs for one client can be told apart in lists.
+    campaignName: sql<string | null>`${agentRuns.spec}->>'campaignName'`,
   }).from(agentRuns).where(and(...conds)).orderBy(desc(agentRuns.updatedAt)).limit(limit);
   res.json({ runs });
 });

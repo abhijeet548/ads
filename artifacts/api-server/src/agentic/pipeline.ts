@@ -16,6 +16,7 @@ import { diffSnapshots, takeSnapshot, type Snapshot } from "./sync.js";
 import { knowledgeFor } from "./knowledge/store.js";
 import { addLlmCost, logEvent } from "./events.js";
 import { getAccountFacts, isAssetField, reuseExistingAssets, runPreflight, trackingHealth, verifyBuild } from "./accountChecks.js";
+import { callTool } from "./toolBridge.js";
 
 /** Thrown for problems retrying can't fix (bad brief, guard violations, approval missing). */
 export class FatalRunError extends Error {}
@@ -184,6 +185,23 @@ export async function processJob(job: Job): Promise<void> {
 
     case "build": {
       const entitiesIn = (run.createdEntities as Entities) ?? {};
+      // Google rejects a second active/paused campaign with the same name (e.g. a revision of a paused build):
+      // pick the first free "<name> v2", "v3"… before anything is created, and record it on the spec.
+      const specName = (run.spec as { campaignName?: string } | null)?.campaignName;
+      if (run.platform === "google_ads" && specName && !entitiesIn.campaignId) {
+        const base = specName.replace(/ v\d+$/, "");
+        const candidates = [specName, ...Array.from({ length: 20 }, (_, i) => `${base} v${i + 2}`)].filter((n, i, a) => a.indexOf(n) === i);
+        const taken = await callTool({ userId: run.userId, allowGoLive: false }, "google_list_campaigns", { customerId: run.adAccountId ?? undefined, nameEquals: candidates });
+        if (taken.ok && Array.isArray(taken.json)) {
+          const used = new Set((taken.json as { name?: string }[]).map((c) => c.name));
+          const free = candidates.find((n) => !used.has(n));
+          if (free && free !== specName) {
+            run.spec = { ...(run.spec as object), campaignName: free };
+            await updateRun(run.id, { spec: run.spec as never });
+            await log("info", `Campaign name "${specName}" is already used in this account; building as "${free}"`);
+          }
+        }
+      }
       let entities: Entities;
       try {
         entities = await executeSteps({

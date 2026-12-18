@@ -231,10 +231,15 @@ broad scopes) with a new classic token with only "repo".
 - Secrets (passwords, keys, tokens) are never pasted in chat — he types them on the server.
 - Prefers step-by-step instructions with copy-paste commands and screenshots for checking.
 
-## Open items / next steps
-1. Owner: change the admin password in Settings (it was shared in chat).
-2. First paused test builds (one Google Search, one Meta Leads) from a real brief; fix what live APIs reject.
-3. Meta token expires 15 Feb 2027 → reconnect Meta before then (consider an expiry reminder in the app).
-4. ~~RERA states~~ decided 17 Dec 2026: QR code on all projects' creatives; MH + UP mandatory (blocks go-live until reviewer confirms). Built.
-5. Owner: decide on a Claude API key for the panel Ads Assistant (Factory → AI keys); then add team members in /team.
-6. Later: PMax image linking, Demand Gen video ads, replace legacy YouTube tool; token refresh for LinkedIn/TikTok/Amazon/Microsoft.
+## Open items / next steps (checked 18 Dec 2026)
+1. Owner: change the admin password (gaurav@, shared in chat; never changed since the seed).
+2. Owner: replace the mirror GitHub token (pasted in chat, very broad scopes) with a "repo"-only token in
+   /root/.config/drx/mirror-token.
+3. **No backups yet**: Postgres and /opt/ads/uploads are not backed up anywhere. Set up a daily dump + off-server copy.
+4. First paused test builds (one Google Search, one Meta Leads) from a real brief, run through the panel chat.
+5. Team chat engine: workspace has no AI keys (0). Team members need their own My Claude, or the owner adds Claude
+   API keys (team pool) / a Gemini key in Campaign Factory → AI keys. No team members added yet.
+6. Meta token expires 15 Feb 2027 → reconnect before then (consider an in-app reminder).
+7. Server's own Claude Code login (maintenance sessions) expires 16 Jan 2027 → `claude` + `/login`.
+8. Later: PMax image linking, Demand Gen video ads, replace legacy YouTube tool; token refresh for
+   LinkedIn/TikTok/Amazon/Microsoft.

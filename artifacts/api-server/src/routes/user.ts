@@ -8,8 +8,45 @@ import { requireSession, getSessionUser } from "../middlewares/sessionAuth.js";
 import { isAdminUser } from "../middlewares/adminOnly.js";
 import { getPlanLimits } from "../lib/plans.js";
 import { deleteUserAndData } from "../lib/deleteUser.js";
+import { createToolCatalog } from "../mcp/server.js";
+import { PROMPT_LIBRARY, SWITCH_ON_TOOLS } from "../mcp/promptLibrary.js";
+import { logger } from "../lib/logger.js";
 
 const router = Router();
+
+/**
+ * Prompt library, built from the LIVE tool list so it is always in sync: every tool gets its curated prompts,
+ * a tool with none gets a prompt made from its description, and prompts for tools that no longer exist are dropped.
+ */
+let libraryCache: unknown = null;
+function buildPromptLibrary() {
+  if (libraryCache) return libraryCache;
+  const catalog = createToolCatalog();
+  const byTool = new Map<string, typeof PROMPT_LIBRARY>();
+  for (const p of PROMPT_LIBRARY) byTool.set(p.tool, [...(byTool.get(p.tool) ?? []), p]);
+  const known = new Set<string>();
+  const missing: string[] = [];
+  const platforms = Object.entries(catalog).map(([platform, tools]) => ({
+    platform,
+    prompts: tools.flatMap((t) => {
+      known.add(t.name);
+      const curated = byTool.get(t.name);
+      const switchOn = SWITCH_ON_TOOLS.has(t.name);
+      if (curated?.length) return curated.map((p) => ({ ...p, switchOn, auto: false }));
+      missing.push(t.name);
+      const first = (t.description ?? t.name).split(/(?<=\.)\s/)[0].replace(/\.$/, "");
+      return [{ tool: t.name, category: "More tools", text: first, switchOn, auto: true }];
+    }),
+  }));
+  const stale = [...byTool.keys()].filter((k) => !known.has(k));
+  if (missing.length || stale.length) logger.warn({ missing, stale }, "Prompt library out of sync with the tool list (auto-filled)");
+  libraryCache = { platforms, totalTools: known.size, curated: known.size - missing.length, missing, stale };
+  return libraryCache;
+}
+
+router.get("/prompt-library", requireSession, (_req, res) => {
+  res.json(buildPromptLibrary());
+});
 
 router.get("/me", requireSession, async (req, res) => {
   const user = await getSessionUser(req);

@@ -4,7 +4,6 @@ import { db } from "@workspace/db";
 import { connectedAccounts, users, toolCalls, userSkills } from "@workspace/db";
 import { eq, desc, gte, and } from "drizzle-orm";
 import type { AuthContext } from "../server.js";
-import { getPlanLimits } from "../../lib/plans.js";
 
 export function registerUtilityTools(server: McpServer, auth: AuthContext) {
   server.tool(
@@ -52,23 +51,16 @@ export function registerUtilityTools(server: McpServer, auth: AuthContext) {
 
   server.tool(
     "get_usage_status",
-    "Check your current tool call usage and remaining quota for the month. Shows plan, calls used, calls remaining, and reset date.",
+    "Show how many AI tool actions were used this month and the last few actions. Internal tool: there is no limit or plan.",
     {},
     async () => {
       try {
         const [user] = await db.select({
-          plan: users.plan,
           toolCallsUsed: users.toolCallsUsed,
           toolCallsResetAt: users.toolCallsResetAt,
         }).from(users).where(eq(users.id, auth.userId)).limit(1);
 
         if (!user) return { content: [{ type: "text" as const, text: "User not found." }], isError: true };
-
-        const planLimits = await getPlanLimits();
-        const limit = planLimits[user.plan] ?? 15;
-        const used = user.toolCallsUsed ?? 0;
-        const remaining = Math.max(0, limit - used);
-        const pct = Math.round((used / limit) * 100);
 
         const recentCalls = await db.select({
           toolName: toolCalls.toolName,
@@ -83,13 +75,9 @@ export function registerUtilityTools(server: McpServer, auth: AuthContext) {
         return {
           content: [{
             type: "text" as const, text: JSON.stringify({
-              plan: user.plan,
-              limit,
-              used,
-              remaining,
-              usage_percent: pct + "%",
-              reset_date: user.toolCallsResetAt,
-              status: remaining === 0 ? "🔴 Quota exhausted — upgrade your plan" : pct >= 80 ? "🟡 Running low — consider upgrading" : "🟢 Good",
+              actions_this_month: user.toolCallsUsed ?? 0,
+              counter_resets: user.toolCallsResetAt,
+              limit: "none (internal tool)",
               recent_calls: recentCalls,
             }, null, 2)
           }]

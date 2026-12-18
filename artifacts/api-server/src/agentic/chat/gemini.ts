@@ -67,7 +67,7 @@ async function callGemini(userId: string, body: Record<string, unknown>): Promis
   for (const k of keys) {
     const model = await pickModel(k.secret);
     for (let attempt = 0; attempt < 2; attempt++) {
-      const payload = useLegacy ? { ...body, tools: [{ functionDeclarations: LEGACY_DECLS }] } : body;
+      const payload = useLegacy && body.tools ? { ...body, tools: [{ functionDeclarations: LEGACY_DECLS }] } : body;
       let r: Response;
       try {
         r = await fetch(`${API}/models/${model}:generateContent`, {
@@ -171,4 +171,24 @@ export async function runGeminiTurn(opts: { userId: string; sessionId: string; o
     draftRef.draft ? `[Draft prepared: ${draftRef.draft.summary}; operations: ${JSON.stringify(draftRef.draft.operations).slice(0, 20_000)}]` : "",
   ].filter(Boolean).join("\n");
   return { text, apiMessages: [{ role: "assistant", content: [{ type: "text", text: memo ? `${text}\n\n${memo}` : text }] }], meta };
+}
+
+
+/**
+ * Voice message → text with Gemini (it hears tone, so questions get "?"). Hinglish in Roman letters by default,
+ * or Hindi in Devanagari. Audio is WAV recorded in the browser; nothing is stored.
+ */
+export async function transcribeAudio(userId: string, audio: Buffer, mime: string, script: "roman" | "devanagari"): Promise<string> {
+  const how = script === "devanagari"
+    ? "Write Hindi in Devanagari script and English words in English letters."
+    : "Write Hindi words in Roman letters the way Indians type Hinglish on WhatsApp (e.g. kya, nahi, karna hai, kitna), and English words in normal English spelling. Never use Devanagari.";
+  const { res } = await callGemini(userId, {
+    contents: [{ role: "user", parts: [
+      { inlineData: { mimeType: mime, data: audio.toString("base64") } },
+      { text: `Transcribe this voice message for an advertising assistant chat. The speaker may mix Hindi and English. ${how} Use the speaker's tone for punctuation: "?" for questions (also when only the tone rises), "." or "!" at sentence ends, commas for short pauses; start sentences with a capital letter. Keep numbers, money and IDs as digits (₹1,500, 119-740-8447, 30%). If the speaker says "question mark", "full stop", "comma" or "new line" / "nayi line", apply it instead of writing it. Output only the transcript, nothing else. If there is no speech, output an empty answer.` },
+    ] }],
+    generationConfig: { maxOutputTokens: 2048, temperature: 0 },
+  });
+  const parts = res.candidates?.[0]?.content?.parts ?? [];
+  return parts.filter((p: Part) => typeof p.text === "string" && !p.thought).map((p: Part) => p.text).join("").trim();
 }

@@ -12,6 +12,7 @@ const PANEL_CHAT_OFF = process.env.PANEL_CHAT === "off";
 
 import { submitOperations, type Operation } from "../agentic/service.js";
 import { ccIdentity, claudeCodeEnabled, testClaudeToken } from "../agentic/chat/claudeCode.js";
+import { transcribeAudio } from "../agentic/chat/gemini.js";
 import { claudeLinks } from "@workspace/db";
 import { encryptToken } from "../lib/tokenCrypto.js";
 import { logger } from "../lib/logger.js";
@@ -65,6 +66,23 @@ router.delete("/files/:id", async (req, res) => {
   await fs.rm(filePath(f), { force: true });
   await db.delete(chatFiles).where(eq(chatFiles.id, f.id));
   res.json({ ok: true });
+});
+
+// ── Voice: AI transcription (Gemini key of the workspace). Without a key the browser's own voice typing is used. ──
+router.post("/transcribe", express.raw({ type: ["audio/*", "application/octet-stream"], limit: "8mb" }), async (req, res) => {
+  const a = await actorOr401(req, res); if (!a) return;
+  const buf = req.body as Buffer;
+  if (!Buffer.isBuffer(buf) || buf.length < 1000) { res.status(400).json({ error: "No audio received" }); return; }
+  const mime = String(req.headers["content-type"] ?? "audio/wav").split(";")[0];
+  if (!/^audio\/(wav|x-wav|mpeg|mp3|ogg|flac|aac)$/.test(mime)) { res.status(415).json({ error: "Audio format not supported" }); return; }
+  try {
+    const text = await transcribeAudio(a.workspaceId, buf, mime === "audio/x-wav" ? "audio/wav" : mime, req.query.script === "devanagari" ? "devanagari" : "roman");
+    res.json({ text });
+  } catch (e) {
+    if (e instanceof NoChatKeyError || e instanceof AllKeysBusyError) { res.status(409).json({ error: e.message, fallback: true }); return; }
+    logger.warn({ err: (e as Error).message.slice(0, 300) }, "transcribe failed");
+    res.status(502).json({ error: "Could not turn the voice into text. Try again, or type.", fallback: true });
+  }
 });
 
 // ── My Claude: each person links THEIR OWN Claude subscription (token from `claude setup-token`). ──

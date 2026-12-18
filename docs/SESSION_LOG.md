@@ -218,6 +218,9 @@ Gemini/Claude API keys.
 typing"): order = own Claude → workspace Claude API key pool (through Claude Code) → Gemini. Pool of personal Pro
 logins still not built (terms). Mic button with EN/Hindi. Checked on phone + desktop, no overflow.
 
+**Voice v2**: AI voice via Gemini (tone → "?", Hinglish) when a Gemini key exists; better free browser voice otherwise
+(auto ?/., spoken commands, Hindi→Hinglish). Unit-tested sentences; endpoint 401/409/400 checked. Owner will add keys.
+
 ## Owner preferences for working style
 - Writes in Hinglish; wants autonomous "do needful" work with decisions taken and explained briefly.
 - Hard rule: nothing that spends money goes live without his review (everything built PAUSED).

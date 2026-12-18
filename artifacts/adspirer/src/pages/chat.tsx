@@ -8,7 +8,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
-import { Copy, Menu, Bot, FileText, Image as ImageIcon, Loader2, Paperclip, Pencil, Plus, Send, Trash2, X, CheckCircle2, AlertTriangle, Wrench, Mic, MicOff } from "lucide-react";
+import { Copy, Menu, Bot, FileText, Image as ImageIcon, Loader2, Paperclip, Pencil, Plus, Send, Trash2, X, CheckCircle2, AlertTriangle, Wrench } from "lucide-react";
+import { VoiceButton } from "@/components/voice";
 
 // ───────────── API ─────────────
 async function api<T = any>(url: string, options?: RequestInit): Promise<T> {
@@ -134,6 +135,9 @@ function Conversation({ sessionId }: { sessionId: string }) {
   const qc = useQueryClient();
   const { toast } = useToast();
   const [text, setText] = useState("");
+  // AI voice (tone-aware, Hinglish) needs a Gemini key in the workspace; otherwise the browser's voice typing is used.
+  const { data: voiceStatus } = useQuery({ queryKey: ["assistant-status"], queryFn: () => api<{ engines?: { gemini: number } }>("/status") });
+  const voiceAi = (voiceStatus?.engines?.gemini ?? 0) > 0;
   const [pending, setPending] = useState<Pending[]>([]);
   const [drag, setDrag] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -226,7 +230,7 @@ function Conversation({ sessionId }: { sessionId: string }) {
           <div className="flex items-end gap-2">
             <Button variant="outline" size="icon" title="Attach files (images, PDF, Excel, CSV, text)" onClick={() => fileInput.current?.click()}><Paperclip className="h-4 w-4" /></Button>
             <input ref={fileInput} type="file" multiple accept={ACCEPT} className="hidden" onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
-            <VoiceButton text={text} setText={(v) => { setText(v); if (box.current) { box.current.style.height = "auto"; box.current.style.height = `${Math.min(box.current.scrollHeight, 192)}px`; } }} />
+            <VoiceButton text={text} aiVoice={!!voiceAi} setText={(v) => { setText(v); if (box.current) { box.current.style.height = "auto"; box.current.style.height = `${Math.min(box.current.scrollHeight, 192)}px`; } }} />
             <Textarea
               ref={box} value={text} rows={1} placeholder={isTouch ? "Message the Ads Assistant…" : "Message the Ads Assistant… (Shift+Enter for a new line)"}
               className="max-h-48 min-h-[42px] resize-none"
@@ -533,60 +537,5 @@ export function MyClaude() {
         </DialogContent>
       </Dialog>
     </>
-  );
-}
-
-// ───────────── Voice typing (browser speech recognition: free, no key) ─────────────
-
-const VOICE_LANGS = [
-  { code: "en-IN", label: "EN", name: "English / Hinglish (Roman letters)" },
-  { code: "hi-IN", label: "हि", name: "हिंदी (Devanagari)" },
-];
-
-export function VoiceButton({ text, setText, disabled }: { text: string; setText: (t: string) => void; disabled?: boolean }) {
-  const { toast } = useToast();
-  const SR = typeof window !== "undefined" ? ((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition) : null;
-  const [listening, setListening] = useState(false);
-  const [lang, setLang] = useState(() => (typeof localStorage !== "undefined" && localStorage.getItem("voiceLang")) || "en-IN");
-  const rec = useRef<any>(null);
-  const base = useRef("");
-  useEffect(() => () => rec.current?.abort?.(), []);
-  if (!SR) return null; // Firefox etc.: no browser voice typing
-
-  function start() {
-    const r = new SR();
-    r.lang = lang; r.continuous = true; r.interimResults = true;
-    base.current = text.trim() ? `${text.trim()} ` : "";
-    r.onresult = (e: any) => {
-      let said = "";
-      for (let i = 0; i < e.results.length; i++) said += e.results[i][0].transcript;
-      setText(base.current + said.trim());
-    };
-    r.onerror = (e: any) => {
-      if (e.error === "not-allowed" || e.error === "service-not-allowed") toast({ title: "Microphone blocked", description: "Allow the microphone for this site (lock icon in the address bar), then press the mic again.", variant: "destructive" });
-      else if (e.error === "no-speech") toast({ title: "Didn't hear anything", description: "Press the mic and speak again." });
-      else if (e.error !== "aborted") toast({ title: "Voice typing stopped", description: e.error });
-    };
-    r.onend = () => setListening(false);
-    rec.current = r;
-    try { r.start(); setListening(true); } catch { setListening(false); }
-  }
-  function stop() { rec.current?.stop(); setListening(false); }
-  function switchLang() {
-    const next = VOICE_LANGS[(VOICE_LANGS.findIndex((l) => l.code === lang) + 1) % VOICE_LANGS.length];
-    setLang(next.code); localStorage.setItem("voiceLang", next.code);
-    if (listening) { rec.current?.abort(); setTimeout(start, 150); }
-    toast({ title: `Voice language: ${next.name}` });
-  }
-  const cur = VOICE_LANGS.find((l) => l.code === lang) ?? VOICE_LANGS[0];
-  return (
-    <div className="flex flex-col items-center gap-0.5">
-      <Button type="button" variant={listening ? "destructive" : "outline"} size="icon" disabled={disabled}
-        title={listening ? "Stop voice typing" : `Speak instead of typing (${cur.name})`}
-        className={listening ? "animate-pulse" : ""} onClick={() => (listening ? stop() : start())}>
-        {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-      </Button>
-      <button type="button" onClick={switchLang} className="text-[10px] leading-none text-muted-foreground underline" title="Change voice language">{cur.label}</button>
-    </div>
   );
 }

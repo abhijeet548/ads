@@ -41,10 +41,10 @@ interface Playbook {
 }
 
 const STATUS_COLOR: Record<string, string> = {
-  queued: "bg-slate-100 text-slate-700", running: "bg-blue-100 text-blue-700", needs_input: "bg-orange-100 text-orange-800", awaiting_brain: "bg-violet-100 text-violet-800",
-  awaiting_review: "bg-amber-100 text-amber-800", approved: "bg-indigo-100 text-indigo-700",
-  live: "bg-emerald-100 text-emerald-700", applied: "bg-emerald-100 text-emerald-700",
-  rejected: "bg-zinc-200 text-zinc-700", failed: "bg-red-100 text-red-700", cancelled: "bg-zinc-100 text-zinc-500",
+  queued: "bg-slate-100 text-slate-700 dark:bg-slate-950/60 dark:text-slate-300", running: "bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300", needs_input: "bg-orange-100 text-orange-800 dark:bg-orange-950/60 dark:text-orange-300", awaiting_brain: "bg-violet-100 text-violet-800 dark:bg-violet-950/60 dark:text-violet-300",
+  awaiting_review: "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300", approved: "bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300",
+  live: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300", applied: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300",
+  rejected: "bg-zinc-200 text-zinc-700 dark:bg-zinc-950/60 dark:text-zinc-300", failed: "bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300", cancelled: "bg-zinc-100 text-zinc-500 dark:bg-zinc-950/60 dark:text-zinc-300",
 };
 
 const STATUS_LABEL: Record<string, [string, string]> = {
@@ -58,7 +58,7 @@ const STATUS_LABEL: Record<string, [string, string]> = {
 
 function StatusBadge({ status }: { status: string }) {
   const [label, help] = STATUS_LABEL[status] ?? [status.replace(/_/g, " "), ""];
-  return <span title={help} className={`inline-flex rounded px-2 py-0.5 text-xs font-medium ${STATUS_COLOR[status] ?? "bg-slate-100"}`}>{label}</span>;
+  return <span title={help} className={`inline-flex rounded px-2 py-0.5 text-xs font-medium ${STATUS_COLOR[status] ?? "bg-muted"}`}>{label}</span>;
 }
 
 // ───────────── CSV ─────────────
@@ -178,7 +178,7 @@ export default function FactoryPage() {
         </div>
       )}
 
-      <div className="grid gap-2 rounded-lg border bg-slate-50 p-3 text-sm sm:grid-cols-4">
+      <div className="grid gap-2 rounded-lg border bg-muted/50 p-3 text-sm sm:grid-cols-4">
         {[
           ["1. Tell it", <>Chat in Claude (see <Link href="/chat" className="underline">Ads Assistant</Link>), fill the form, or upload a sheet.</>],
           ["2. Built PAUSED", "Agents follow the trainer playbooks and build in your ad account. Nothing spends."],
@@ -188,7 +188,7 @@ export default function FactoryPage() {
       </div>
 
       <Tabs value={tab ?? "new"} onValueChange={setTab}>
-        <TabsList className="h-auto max-w-full justify-start overflow-x-auto">
+        <TabsList className="h-auto max-w-full flex-wrap justify-start gap-y-1">
           <TabsTrigger value="new"><Rocket className="mr-1 h-4 w-4" />Create & change</TabsTrigger>
           <TabsTrigger value="review"><ListChecks className="mr-1 h-4 w-4" />Review queue {stats?.runs?.awaiting_review ? `(${stats.runs.awaiting_review})` : ""}</TabsTrigger>
           <TabsTrigger value="campaigns"><Megaphone className="mr-1 h-4 w-4" />Campaigns</TabsTrigger>
@@ -355,12 +355,33 @@ function RunsTable({ status, selectable, onOpen }: { status?: string; selectable
         {isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : runs.length === 0 ? (
           <p className="text-sm text-muted-foreground">Nothing here yet.</p>
         ) : (
+          <>
+          {/* Phones: one card per campaign */}
+          <ul className="space-y-2 md:hidden">
+            {runs.map((r) => (
+              <li key={r.id} className="flex items-start gap-3 rounded-lg border bg-card p-3 active:bg-muted/60" onClick={() => onOpen(r.id)}>
+                {selectable && <span onClick={(e) => e.stopPropagation()} className="pt-0.5"><Checkbox checked={selected.has(r.id)} onCheckedChange={() => toggle(r.id)} aria-label="Select" /></span>}
+                <div className="min-w-0 flex-1">
+                  <div className="font-medium leading-snug break-words">{r.campaignName ?? `${r.brief?.businessName} — ${r.brief?.product}`}</div>
+                  {r.campaignName && <div className="text-xs text-muted-foreground break-words">{r.brief?.businessName} — {r.brief?.product}</div>}
+                  {r.error && <div className="mt-1 text-xs text-red-600 line-clamp-2">{r.error}</div>}
+                  <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                    <StatusBadge status={r.status} />
+                    <code>{r.campaignType}</code>
+                    <span>{r.kind}</span>
+                    <span>{new Date(r.updatedAt).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <div className="hidden md:block">
           <Table>
             <TableHeader>
               <TableRow>
                 {selectable && <TableHead className="w-8"><Checkbox checked={selected.size === runs.length} onCheckedChange={(c) => setSelected(c ? new Set(runs.map((r) => r.id)) : new Set())} /></TableHead>}
-                <TableHead>Campaign</TableHead><TableHead>Type</TableHead><TableHead>Kind</TableHead>
-                <TableHead>Status</TableHead><TableHead>Stage</TableHead><TableHead>Updated</TableHead>
+                <TableHead>Campaign</TableHead><TableHead>Type</TableHead><TableHead className="hidden xl:table-cell">Kind</TableHead>
+                <TableHead>Status</TableHead><TableHead className="hidden xl:table-cell">Stage</TableHead><TableHead>Updated</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -373,14 +394,16 @@ function RunsTable({ status, selectable, onOpen }: { status?: string; selectable
                     {r.error && <div className="max-w-md truncate text-xs text-red-600">{r.error}</div>}
                   </TableCell>
                   <TableCell><code className="text-xs">{r.campaignType}</code></TableCell>
-                  <TableCell className="text-xs">{r.kind}</TableCell>
+                  <TableCell className="text-xs hidden xl:table-cell">{r.kind}</TableCell>
                   <TableCell><StatusBadge status={r.status} /></TableCell>
-                  <TableCell className="text-xs">{r.stage}</TableCell>
-                  <TableCell className="text-xs text-muted-foreground">{new Date(r.updatedAt).toLocaleString()}</TableCell>
+                  <TableCell className="text-xs hidden xl:table-cell">{r.stage}</TableCell>
+                  <TableCell className="text-xs text-muted-foreground whitespace-nowrap">{new Date(r.updatedAt).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
+          </div>
+          </>
         )}
       </CardContent>
     </Card>
@@ -456,7 +479,7 @@ function RunSheet({ runId, onClose, onOpen }: { runId: string | null; onClose: (
                   <CardDescription>{run.kind === "optimize" ? "Changes are applied only after approval." : "Approve to enable it in the ad account. Request changes to have the agents rebuild with your notes."}</CardDescription></CardHeader>
                 <CardContent className="space-y-2">
                   {!["optimize", "edit"].includes(run.kind) && run.brief?.dailyBudget && (
-                    <div className="rounded bg-slate-50 p-2 text-sm">
+                    <div className="rounded bg-muted/50 p-2 text-sm">
                       <b>Spend if approved:</b> {run.brief.dailyBudget} {run.brief.currency ?? ""}/day ≈ <b>{Math.round(run.brief.dailyBudget * 30.4).toLocaleString()} {run.brief.currency ?? ""}/month</b>
                       {run.brief.monthlyBudget ? <> (plan {Number(run.brief.monthlyBudget).toLocaleString()} {run.brief.currency ?? ""}/month)</> : null}
                     </div>
@@ -465,7 +488,7 @@ function RunSheet({ runId, onClose, onOpen }: { runId: string | null; onClose: (
                   {run.validation?.warnings?.length > 0 && (
                     <div className="rounded bg-amber-50 p-2 text-xs"><b>Flags for reviewer:</b><ul className="list-disc pl-4">{run.validation.warnings.map((w: string, i: number) => <li key={i}>{w}</li>)}</ul></div>
                   )}
-                  {me?.canApprove === false && <div className="rounded bg-slate-50 p-2 text-xs">{APPROVER_ONLY} You can still request changes or reject.</div>}
+                  {me?.canApprove === false && <div className="rounded bg-muted/50 p-2 text-xs">{APPROVER_ONLY} You can still request changes or reject.</div>}
                   <Textarea placeholder="Notes (required for 'Request changes')" value={notes} onChange={(e) => setNotes(e.target.value)} />
                   <div className="flex gap-2">
                     <Button onClick={() => act.mutate({ path: "review", body: { decision: "approve", notes } })} disabled={act.isPending || me?.canApprove === false} title={me?.canApprove === false ? APPROVER_ONLY : undefined}><CheckCircle2 className="mr-1 h-4 w-4" />Approve & go live</Button>
@@ -499,7 +522,7 @@ function RunSheet({ runId, onClose, onOpen }: { runId: string | null; onClose: (
             )}
 
             <Tabs defaultValue="spec">
-              <TabsList className="h-auto max-w-full justify-start overflow-x-auto">
+              <TabsList className="h-auto max-w-full flex-wrap justify-start gap-y-1">
                 <TabsTrigger value="spec">{["optimize", "edit"].includes(run.kind) ? "Proposal" : "Campaign spec"}</TabsTrigger>
                 <TabsTrigger value="entities">Created IDs</TabsTrigger>
                 <TabsTrigger value="strategy">Strategy</TabsTrigger>
@@ -626,7 +649,7 @@ function AiKeys() {
 
   return (
     <div className="space-y-4">
-    <div className="grid gap-3 rounded-lg border bg-slate-50 p-3 text-sm md:grid-cols-3">
+    <div className="grid gap-3 rounded-lg border bg-muted/50 p-3 text-sm md:grid-cols-3">
       <div><div className="font-medium">Panel chat (Ads Assistant)</div><p className="text-muted-foreground">Runs on <b>Claude Code</b>. Order for each person: (1) their own Claude plan (My Claude, in the chat), (2) <b>Claude keys added here</b>, shared by your team, used one after another if one runs out, (3) Gemini keys as backup.</p></div>
       <div><div className="font-medium">Campaign Factory (AI work)</div><p className="text-muted-foreground">Runs on your <b>Claude subscription</b> through the connector: open Claude and say "Process factory tasks" when the Factory says it is waiting.</p></div>
       <div><div className="font-medium">Free Gemini key (2 min)</div><p className="text-muted-foreground">Open <a className="underline" href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer">aistudio.google.com → Get API key</a> → Create API key → copy → paste here with provider "Google Gemini". Free tier: Google may use the chats to improve its products, so avoid personal data of customers in chat.</p></div>
@@ -685,7 +708,7 @@ function AiKeys() {
 function CreateAndChange({ onOpen }: { onOpen: (id: string) => void }) {
   return (
     <Tabs defaultValue="chat">
-      <TabsList className="h-auto max-w-full justify-start overflow-x-auto">
+      <TabsList className="h-auto max-w-full flex-wrap justify-start gap-y-1">
         <TabsTrigger value="chat"><MessageSquare className="mr-1 h-4 w-4" />Chat</TabsTrigger>
         <TabsTrigger value="form"><FileText className="mr-1 h-4 w-4" />Form</TabsTrigger>
         <TabsTrigger value="upload"><Upload className="mr-1 h-4 w-4" />CSV / JSON upload</TabsTrigger>

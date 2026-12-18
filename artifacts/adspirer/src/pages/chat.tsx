@@ -72,7 +72,7 @@ export default function ChatPage() {
     <div className="relative -m-4 flex h-[calc(100dvh-4rem)] sm:-m-6 lg:-m-8">
       {listOpen && <div className="fixed inset-0 z-30 bg-black/30 md:hidden" onClick={() => setListOpen(false)} />}
       {/* Sessions: fixed column on tablets/desktops, slide-over on phones */}
-      <aside className={`${listOpen ? "flex" : "hidden"} absolute inset-y-0 left-0 z-40 w-72 max-w-[85vw] flex-col border-r bg-slate-50 shadow-xl md:static md:z-auto md:flex md:w-64 md:shadow-none`}>
+      <aside className={`${listOpen ? "flex" : "hidden"} absolute inset-y-0 left-0 z-40 w-72 max-w-[85vw] flex-col border-r bg-muted/50 shadow-xl md:static md:z-auto md:flex md:w-64 md:shadow-none`}>
         <div className="p-3">
           <Button className="w-full" onClick={() => create.mutate()} disabled={create.isPending}><Plus className="mr-1 h-4 w-4" /> New chat</Button>
         </div>
@@ -195,7 +195,7 @@ function Conversation({ sessionId }: { sessionId: string }) {
               <p className="text-sm text-muted-foreground">Try one of these, or type anything:</p>
               <div className="grid gap-2 sm:grid-cols-2">
                 {SUGGESTIONS.map((s) => (
-                  <button key={s} onClick={() => setText(s)} className="rounded border bg-white p-3 text-left text-sm hover:bg-slate-50">{s}</button>
+                  <button key={s} onClick={() => setText(s)} className="rounded border bg-white p-3 text-left text-sm hover:bg-muted/50">{s}</button>
                 ))}
               </div>
             </div>
@@ -214,7 +214,7 @@ function Conversation({ sessionId }: { sessionId: string }) {
           {pending.length > 0 && (
             <div className="mb-2 flex flex-wrap gap-2">
               {pending.map((p) => (
-                <div key={p.key} className={`flex items-center gap-1 rounded border px-2 py-1 text-xs ${p.error ? "border-red-300 bg-red-50" : "bg-slate-50"}`}>
+                <div key={p.key} className={`flex items-center gap-1 rounded border px-2 py-1 text-xs ${p.error ? "border-red-300 bg-red-50" : "bg-muted/50"}`}>
                   {p.file?.url ? <img src={p.file.url} alt="" className="h-6 w-6 rounded object-cover" /> : p.mime.startsWith("image/") ? <ImageIcon className="h-3.5 w-3.5" /> : <FileText className="h-3.5 w-3.5" />}
                   <span className="max-w-[160px] truncate">{p.name}</span>
                   {!p.file && !p.error && <Loader2 className="h-3 w-3 animate-spin" />}
@@ -352,7 +352,7 @@ function CopyBox({ value, label }: { value: string; label?: string }) {
   const { toast } = useToast();
   return (
     <div className="flex items-stretch gap-2">
-      <code className="flex-1 truncate rounded border bg-slate-50 px-2 py-1.5 text-xs">{value}</code>
+      <code className="flex-1 truncate rounded border bg-muted/50 px-2 py-1.5 text-xs">{value}</code>
       <Button size="sm" variant="outline" onClick={() => { navigator.clipboard?.writeText(value); toast({ title: `${label ?? "Text"} copied` }); }}><Copy className="mr-1 h-3.5 w-3.5" />Copy</Button>
     </div>
   );
@@ -463,7 +463,7 @@ function Uploads() {
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
           {files.map((f) => (
             <div key={f.fileId} className="space-y-1 rounded border p-2 text-xs">
-              {f.url ? <img src={f.url} alt={f.name} className="h-28 w-full rounded object-cover" loading="lazy" /> : <div className="flex h-28 items-center justify-center rounded bg-slate-50"><FileText className="h-6 w-6" /></div>}
+              {f.url ? <img src={f.url} alt={f.name} className="h-28 w-full rounded object-cover" loading="lazy" /> : <div className="flex h-28 items-center justify-center rounded bg-muted/50"><FileText className="h-6 w-6" /></div>}
               <div className="truncate" title={f.name}>{f.name}</div>
               <div className="flex gap-1">
                 {f.url && <Button size="sm" variant="outline" className="h-7 flex-1 px-2" onClick={() => { navigator.clipboard?.writeText(f.url!); toast({ title: "Image link copied" }); }}><Copy className="mr-1 h-3 w-3" />Link</Button>}

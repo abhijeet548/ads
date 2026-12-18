@@ -368,7 +368,7 @@ export default function SkillsPage() {
       <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 border-b border-zinc-200/80 dark:border-zinc-800 pb-5">
         <div>
           <div className="flex items-center gap-2">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-600 text-white flex items-center justify-center shadow-xs">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-600 to-cyan-500 text-white flex items-center justify-center shadow-xs">
               <Brain className="w-5 h-5" />
             </div>
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
@@ -395,7 +395,7 @@ export default function SkillsPage() {
       </div>
 
       {/* Active Status Banner */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-3.5 sm:p-4 rounded-2xl bg-gradient-to-r from-blue-50/80 via-indigo-50/50 to-white dark:from-blue-950/30 dark:via-zinc-900 dark:to-zinc-900 border border-blue-200/70 dark:border-blue-900/50 text-xs sm:text-sm shadow-2xs">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-3.5 sm:p-4 rounded-2xl bg-gradient-to-r from-blue-50/80 via-cyan-50/50 to-white dark:from-blue-950/30 dark:via-zinc-900 dark:to-zinc-900 border border-blue-200/70 dark:border-blue-900/50 text-xs sm:text-sm shadow-2xs">
         <div className="flex items-center gap-2.5 text-zinc-800 dark:text-zinc-200">
           <div className="w-8 h-8 rounded-xl bg-blue-600 flex items-center justify-center text-white shrink-0 shadow-2xs">
             <Sparkles className="w-4 h-4" />

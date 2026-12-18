@@ -155,7 +155,7 @@ export function PublicFooter() {
         <div className="grid grid-cols-2 md:grid-cols-5 gap-8 mb-12">
           <div className="col-span-2 md:col-span-1">
             <div className="mb-4">
-              <DigitalRubixLogo size="md" />
+              <DigitalRubixLogo size="md" tone="onDark" />
             </div>
             <p className="text-xs text-zinc-400 leading-relaxed">
               Universal MCP server and control plane connecting AI agents to 7 advertising networks with 253 live tools.

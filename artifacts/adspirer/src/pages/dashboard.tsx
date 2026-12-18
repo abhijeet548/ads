@@ -285,10 +285,10 @@ export default function DashboardPage() {
       {/* 2. COMPACT AI AGENT STATUS BAR (Replaces bulky 220px block)*/}
       {/* ========================================================= */}
       {!bannerDismissed && (
-        <div className="relative overflow-hidden rounded-2xl border border-blue-200/70 dark:border-blue-900/60 bg-gradient-to-r from-blue-50/80 via-indigo-50/40 to-white dark:from-blue-950/40 dark:via-zinc-900 dark:to-zinc-900 p-3.5 sm:p-4 shadow-2xs transition-all">
+        <div className="relative overflow-hidden rounded-2xl border border-blue-200/70 dark:border-blue-900/60 bg-gradient-to-r from-blue-50/80 via-cyan-50/40 to-white dark:from-blue-950/40 dark:via-zinc-900 dark:to-zinc-900 p-3.5 sm:p-4 shadow-2xs transition-all">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 relative z-10">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-blue-500 flex items-center justify-center text-white shadow-xs shrink-0">
+            <div className="flex items-center gap-3 min-w-0 flex-1">
+              <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-600 to-cyan-500 flex items-center justify-center text-white shadow-xs shrink-0">
                 <Sparkles className="w-4 h-4" />
               </div>
               <div className="min-w-0">

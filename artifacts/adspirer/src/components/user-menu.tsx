@@ -56,16 +56,16 @@ export function UserMenu({
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          className="flex items-center gap-2.5 p-1 sm:px-2.5 sm:py-1.5 rounded-xl border border-zinc-200/80 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800/80 transition-all text-left group shadow-2xs"
+          className="flex items-center gap-2 p-1 xl:px-2.5 xl:py-1.5 rounded-xl shrink-0 border border-zinc-200/80 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800/80 transition-all text-left group shadow-2xs"
         >
           <div className="w-8 h-8 rounded-full bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300 font-bold text-xs flex items-center justify-center shrink-0 border border-blue-200/60 dark:border-blue-800">
             {initials}
           </div>
-          <div className="hidden sm:block min-w-0 pr-1">
+          <div className="hidden xl:block min-w-0 max-w-[140px] pr-1">
             <p className="text-xs font-bold text-zinc-900 dark:text-zinc-100 leading-tight truncate">
               {displayName}
             </p>
-            <p className="text-[10px] text-zinc-400 dark:text-zinc-500 font-medium leading-none mt-0.5">
+            <p className="text-[10px] text-zinc-400 dark:text-zinc-500 font-medium leading-none mt-0.5 whitespace-nowrap truncate">
               {roleTitle}
             </p>
           </div>

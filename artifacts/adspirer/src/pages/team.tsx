@@ -42,7 +42,7 @@ function LoginActivity() {
                 <TableCell className="whitespace-nowrap text-xs">{new Date(e.at).toLocaleString()}</TableCell>
                 <TableCell className="text-xs">{e.email || "—"}</TableCell>
                 <TableCell className="text-xs">{METHOD[e.method] ?? e.method}</TableCell>
-                <TableCell className="text-xs">{e.success ? <span className="text-green-700">OK</span> : <span className="text-red-700">Failed{e.detail ? ` (${e.detail})` : ""}</span>}</TableCell>
+                <TableCell className="text-xs">{e.success ? <span className="text-green-700 dark:text-green-400">OK</span> : <span className="text-red-700">Failed{e.detail ? ` (${e.detail})` : ""}</span>}</TableCell>
                 <TableCell className="font-mono text-xs">{e.ip ?? "—"}</TableCell>
                 <TableCell className="text-xs">{device(e.device)}</TableCell>
               </TableRow>

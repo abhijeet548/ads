@@ -70,7 +70,7 @@ export default function AboutPage() {
         </div>
 
         {/* CTA Card */}
-        <div className="bg-gradient-to-tr from-blue-600 via-indigo-600 to-blue-500 rounded-2xl p-6 sm:p-10 text-center text-white shadow-lg shadow-blue-500/20">
+        <div className="bg-gradient-to-tr from-blue-600 to-cyan-500 rounded-2xl p-6 sm:p-10 text-center text-white shadow-lg shadow-blue-500/20">
           <h2 className="text-2xl sm:text-3xl font-bold mb-3">Ready to connect your AI agent?</h2>
           <p className="text-blue-100 text-sm sm:text-base mb-6 max-w-lg mx-auto">
             Get started with 15 free tool calls per month. No credit card required.

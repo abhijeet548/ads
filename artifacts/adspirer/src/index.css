@@ -1,8 +1,47 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "@fontsource-variable/outfit";
+@import "@fontsource-variable/plus-jakarta-sans";
 @plugin "@tailwindcss/typography";
 
 @custom-variant dark (&:is(.dark *));
+
+/* Digital Rubix brand (digitalrubix.com/brand-assets, v2): Primary Blue #1E5BFF, Rubix Navy #070B24,
+   cube colours Yellow #FFB400, Red #FF0000, Cyan #12C6EA, Green #12C26F, Orange #FF9500;
+   neutrals Ink #0A0F2C, Body Grey #4B5B6E, Line Grey #E2E8F0, Mist #DDE1EC, Cloud #F4F5F8.
+   The Tailwind scales below are remapped so every existing utility uses the brand. */
+@theme {
+  --color-brand-blue: #1E5BFF;
+  --color-brand-navy: #070B24;
+  --color-brand-yellow: #FFB400;
+  --color-brand-red: #FF0000;
+  --color-brand-cyan: #12C6EA;
+  --color-brand-green: #12C26F;
+  --color-brand-orange: #FF9500;
+  --color-brand-ink: #0A0F2C;
+  --color-brand-cloud: #F4F5F8;
+
+  --color-blue-50: #F2F5FF;  --color-blue-100: #E2EAFF; --color-blue-200: #C7D6FF; --color-blue-300: #A0BAFF;
+  --color-blue-400: #668FFF; --color-blue-500: #3E72FF; --color-blue-600: #1E5BFF; --color-blue-700: #194BD3;
+  --color-blue-800: #153DAC; --color-blue-900: #112F87; --color-blue-950: #0D2161;
+
+  --color-zinc-50: #F8F9FB;  --color-zinc-100: #F4F5F8; --color-zinc-200: #E2E8F0; --color-zinc-300: #CDD4E0;
+  --color-zinc-400: #8C97AB; --color-zinc-500: #66748A; --color-zinc-600: #4B5B6E; --color-zinc-700: #323D57;
+  --color-zinc-800: #1B2347; --color-zinc-900: #0C1231; --color-zinc-950: #070B24;
+
+  --color-emerald-50: #E9FAF2; --color-emerald-100: #CAF3DE; --color-emerald-200: #98E7C0; --color-emerald-300: #5FD89D;
+  --color-emerald-400: #30CB83; --color-emerald-500: #12C26F; --color-emerald-600: #0A9150; --color-emerald-700: #087540;
+  --color-emerald-800: #075E34; --color-emerald-900: #095331; --color-emerald-950: #03301C;
+
+  --color-amber-50: #FFF8E6;  --color-amber-100: #FFEDBF; --color-amber-200: #FFDD80; --color-amber-300: #FFCF4D;
+  --color-amber-400: #FFC21A; --color-amber-500: #FFB400; --color-amber-600: #B87600; --color-amber-700: #945C00;
+  --color-amber-800: #774A00; --color-amber-900: #5E3A00; --color-amber-950: #3D2500;
+
+  --color-orange-500: #FF9500;
+  --color-cyan-400: #3DD2F0; --color-cyan-500: #12C6EA; --color-cyan-600: #0EA3C2;
+
+  --font-display: "Outfit Variable", "Outfit", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+}
 
 @theme inline {
   --color-background: hsl(var(--background));
@@ -73,106 +112,106 @@
   --elevate-1: rgba(0,0,0,.02);
   --elevate-2: rgba(0,0,0,.04);
 
-  /* Clean White */
-  --background: 0 0% 98%;
-  --foreground: 222 47% 11%;
-  --border: 220 13% 91%;
+  /* Brand light: Cloud background, white cards, Ink text, Primary Blue */
+  --background: 225 22% 96%;
+  --foreground: 231 63% 11%;
+  --border: 214 32% 91%;
 
   --card: 0 0% 100%;
-  --card-foreground: 222 47% 11%;
-  --card-border: 220 13% 91%;
+  --card-foreground: 231 63% 11%;
+  --card-border: 214 32% 91%;
 
   --sidebar: 0 0% 100%;
-  --sidebar-foreground: 222 47% 11%;
-  --sidebar-border: 220 13% 91%;
-  --sidebar-primary: 221 83% 53%;
+  --sidebar-foreground: 231 63% 11%;
+  --sidebar-border: 214 32% 91%;
+  --sidebar-primary: 224 100% 56%;
   --sidebar-primary-foreground: 0 0% 100%;
-  --sidebar-accent: 220 14% 96%;
-  --sidebar-accent-foreground: 222 47% 11%;
-  --sidebar-ring: 221 83% 53%;
+  --sidebar-accent: 224 100% 97%;
+  --sidebar-accent-foreground: 224 100% 44%;
+  --sidebar-ring: 224 100% 56%;
 
   --popover: 0 0% 100%;
-  --popover-foreground: 222 47% 11%;
-  --popover-border: 220 13% 91%;
+  --popover-foreground: 231 63% 11%;
+  --popover-border: 214 32% 91%;
 
-  /* Blue Primary */
-  --primary: 221 83% 53%;
+  --primary: 224 100% 56%;
   --primary-foreground: 0 0% 100%;
 
-  --secondary: 220 14% 96%;
-  --secondary-foreground: 222 47% 11%;
+  --secondary: 223 26% 95%;
+  --secondary-foreground: 231 63% 11%;
 
-  --muted: 220 14% 96%;
-  --muted-foreground: 220 8.9% 46%;
+  --muted: 223 26% 95%;
+  --muted-foreground: 213 19% 36%;
 
-  --accent: 220 14% 96%;
-  --accent-foreground: 222 47% 11%;
+  --accent: 223 26% 95%;
+  --accent-foreground: 231 63% 11%;
 
-  --destructive: 0 84% 60%;
-  --destructive-foreground: 0 0% 98%;
+  --destructive: 0 100% 45%;
+  --destructive-foreground: 0 0% 100%;
 
-  --input: 220 13% 91%;
-  --ring: 221 83% 53%;
+  --input: 214 32% 88%;
+  --ring: 224 100% 56%;
 
-  --chart-1: 221 83% 53%;
-  --chart-2: 38 92% 50%;
-  --chart-3: 142 76% 36%;
-  --chart-4: 280 65% 60%;
-  --chart-5: 340 75% 55%;
+  --chart-1: 224 100% 56%;
+  --chart-2: 42 100% 50%;
+  --chart-3: 152 83% 42%;
+  --chart-4: 35 100% 50%;
+  --chart-5: 190 86% 49%;
 
-  --app-font-sans: 'Inter', sans-serif;
+  --app-font-sans: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
   --app-font-serif: Georgia, serif;
   --app-font-mono: 'JetBrains Mono', monospace;
-  --radius: 0.5rem;
+  --radius: 0.625rem;
 
-  --sidebar-primary-border: hsl(from hsl(var(--sidebar-primary)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
-  --sidebar-accent-border: hsl(from hsl(var(--sidebar-accent)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
-  --primary-border: hsl(from hsl(var(--primary)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
-  --secondary-border: hsl(from hsl(var(--secondary)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
-  --muted-border: hsl(from hsl(var(--muted)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
-  --accent-border: hsl(from hsl(var(--accent)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
-  --destructive-border: hsl(from hsl(var(--destructive)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+  --sidebar-primary-border: color-mix(in srgb, hsl(var(--sidebar-primary)), black 7%);
+  --sidebar-accent-border: color-mix(in srgb, hsl(var(--sidebar-accent)), black 7%);
+  --primary-border: color-mix(in srgb, hsl(var(--primary)), black 7%);
+  --secondary-border: color-mix(in srgb, hsl(var(--secondary)), black 7%);
+  --muted-border: color-mix(in srgb, hsl(var(--muted)), black 7%);
+  --accent-border: color-mix(in srgb, hsl(var(--accent)), black 7%);
+  --destructive-border: color-mix(in srgb, hsl(var(--destructive)), black 7%);
 }
 
 .dark {
-  --background: 224 71% 4%;
-  --foreground: 213 31% 91%;
-  --border: 216 34% 17%;
+  /* Brand dark: Rubix Navy background */
+  --background: 232 67% 8%;
+  --foreground: 225 31% 95%;
+  --border: 229 45% 19%;
 
-  --card: 224 71% 4%;
-  --card-foreground: 213 31% 91%;
-  --card-border: 216 34% 17%;
+  --card: 230 61% 12%;
+  --card-foreground: 225 31% 95%;
+  --card-border: 229 45% 19%;
 
-  --sidebar: 224 71% 4%;
-  --sidebar-foreground: 213 31% 91%;
-  --sidebar-border: 216 34% 17%;
-  --sidebar-primary: 217 91% 60%;
+  --sidebar: 232 67% 8%;
+  --sidebar-foreground: 225 31% 95%;
+  --sidebar-border: 229 45% 19%;
+  --sidebar-primary: 224 100% 61%;
   --sidebar-primary-foreground: 0 0% 100%;
-  --sidebar-accent: 216 34% 17%;
-  --sidebar-accent-foreground: 213 31% 91%;
-  --sidebar-ring: 217 91% 60%;
+  --sidebar-accent: 230 51% 16%;
+  --sidebar-accent-foreground: 225 31% 95%;
+  --sidebar-ring: 224 100% 61%;
 
-  --popover: 224 71% 4%;
-  --popover-foreground: 213 31% 91%;
-  --popover-border: 216 34% 17%;
+  --popover: 230 61% 12%;
+  --popover-foreground: 225 31% 95%;
+  --popover-border: 229 45% 19%;
 
-  --primary: 217 91% 60%;
+  --primary: 224 100% 61%;
   --primary-foreground: 0 0% 100%;
 
-  --secondary: 216 34% 17%;
-  --secondary-foreground: 213 31% 91%;
+  --secondary: 230 51% 16%;
+  --secondary-foreground: 225 31% 95%;
 
-  --muted: 216 34% 17%;
-  --muted-foreground: 215 20% 65%;
+  --muted: 230 51% 16%;
+  --muted-foreground: 221 20% 70%;
 
-  --accent: 216 34% 17%;
-  --accent-foreground: 213 31% 91%;
+  --accent: 230 51% 16%;
+  --accent-foreground: 225 31% 95%;
 
-  --destructive: 0 63% 31%;
-  --destructive-foreground: 210 40% 98%;
+  --destructive: 0 80% 50%;
+  --destructive-foreground: 0 0% 100%;
 
-  --input: 216 34% 17%;
-  --ring: 217 91% 60%;
+  --input: 229 45% 22%;
+  --ring: 224 100% 61%;
 }
 
 @layer base {
@@ -193,6 +232,24 @@
   p, h1, h2, h3, h4, h5, h6, li, dt, dd, blockquote {
     overflow-wrap: anywhere;
   }
+
+  /* Brand type: Outfit for headings and numbers, Plus Jakarta Sans for everything else */
+  /* Plus Jakarta Sans and Outfit have tight word spaces at small sizes: open them slightly */
+  body { word-spacing: 0.06em; }
+  button, input, select, textarea { word-spacing: inherit; }
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+    letter-spacing: -0.005em;
+    word-spacing: 0.08em;
+  }
+
+  /* Keep layouts stable from 100% to 150% zoom and on iOS (no auto text inflation) */
+  html { text-size-adjust: 100%; }
+  img, svg, video { max-width: 100%; }
+  button, [role="button"] { touch-action: manipulation; }
+
+  /* Visible keyboard focus in the brand blue */
+  :focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
 
   /* Sleek modern custom scrollbar matching Leads Rubix & Linear */
   ::-webkit-scrollbar {
@@ -225,4 +282,27 @@
     scrollbar-width: thin;
     scrollbar-color: rgba(156, 163, 175, 0.3) transparent;
   }
+}
+
+/* iPhone Safari zooms into any form field smaller than 16px: keep fields at 16px on phones */
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea { font-size: 16px !important; }
+}
+
+/* Wide tables scroll inside their card with a hint shadow instead of being cut off */
+.scroll-x-hint {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  background:
+    linear-gradient(to right, hsl(var(--card)) 30%, transparent) left / 24px 100% no-repeat local,
+    linear-gradient(to left, hsl(var(--card)) 30%, transparent) right / 24px 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, rgb(7 11 36 / .14), transparent) left / 10px 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, rgb(7 11 36 / .14), transparent) right / 10px 100% no-repeat scroll;
+}
+
+/* iOS/Android browsers: 100vh includes the hidden address bar; use the real visible height where supported */
+@supports (height: 100dvh) {
+  .h-screen { height: 100dvh; }
+  .min-h-screen { min-height: 100dvh; }
+  .max-h-screen { max-height: 100dvh; }
 }

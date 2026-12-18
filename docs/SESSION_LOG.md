@@ -241,6 +241,18 @@ broad scopes) with a new classic token with only "repo".
 - Meta builds blocked by Meta: "Your account is restricted — temporarily blocked" (subcode 1404078) on the connected
   profile (Gaurav Chopra). Two Meta test runs closed as rejected with that note.
 
+## Session 18 Dec 2026 (late) — rebrand to brand kit v2 + responsive pass
+- Source: https://digitalrubix.com/brand-assets/ (logo kit v2, guidelines v2). Official SVG logos in
+  `artifacts/adspirer/public/brand/` (light/dark/icon/stacked), favicons + apple-touch + manifest + og-image.png.
+- Theme (`src/index.css`): Tailwind blue/zinc/emerald/amber/orange/cyan scales remapped to brand colours, so all
+  pages follow the brand; Cloud background, Ink text, Navy dark mode; fonts self-hosted (Outfit headings/buttons,
+  Plus Jakarta Sans body, @fontsource-variable); Blue→Cyan gradient for highlighted words.
+- Logo component uses the original artwork only (`tone="onDark"` for dark footers).
+- Responsive: top bar fits tablets (icon search < lg, name shown ≥ xl), dvh heights for iOS, 16px form fields on
+  phones (no Safari zoom), Factory lists become cards on phones, tabs wrap, tables scroll with a shadow hint,
+  colour-mix() instead of hsl(from…) for older Safari. Audit: 18 pages × 8 sizes (phone→desktop, 125/150% zoom)
+  in Chromium + WebKit: 0 overflow.
+
 ## Open items / next steps (updated 18 Dec 2026 night)
 1. Owner: change the admin password (gaurav@) — still the one shared in chat (verified it still works).
 2. Owner: replace the mirror GitHub token with a "repo"-only token in /root/.config/drx/mirror-token.

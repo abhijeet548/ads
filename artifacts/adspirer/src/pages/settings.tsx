@@ -145,7 +145,7 @@ export default function SettingsPage() {
         </CardHeader>
         <CardContent className="pt-5 space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-            <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-700 flex items-center justify-center text-white font-bold text-2xl shadow-sm shrink-0">
+            <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-blue-600 to-cyan-500 flex items-center justify-center text-white font-bold text-2xl shadow-sm shrink-0">
               {initials}
             </div>
             <div className="min-w-0 flex-1">

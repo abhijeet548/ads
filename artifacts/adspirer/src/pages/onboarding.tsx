@@ -283,10 +283,10 @@ export default function OnboardingPage() {
       {/* ========================================================= */}
       {/* 2. ONBOARDING SETUP PROGRESS CARD                         */}
       {/* ========================================================= */}
-      <div className="rounded-2xl border border-blue-200/80 dark:border-blue-900/60 bg-gradient-to-r from-blue-50/70 via-indigo-50/40 to-white dark:from-blue-950/30 dark:via-zinc-900 dark:to-zinc-900 p-4 sm:p-5 shadow-2xs">
+      <div className="rounded-2xl border border-blue-200/80 dark:border-blue-900/60 bg-gradient-to-r from-blue-50/70 via-cyan-50/40 to-white dark:from-blue-950/30 dark:via-zinc-900 dark:to-zinc-900 p-4 sm:p-5 shadow-2xs">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-3">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-600 flex items-center justify-center text-white shadow-xs shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-blue-600 to-cyan-500 flex items-center justify-center text-white shadow-xs shrink-0">
               <Sparkles className="w-5 h-5" />
             </div>
             <div>
@@ -314,7 +314,7 @@ export default function OnboardingPage() {
 
         <Progress
           value={progressPercent}
-          className="h-2 rounded-full bg-zinc-200/80 dark:bg-zinc-800 [&>div]:bg-gradient-to-r [&>div]:from-blue-600 [&>div]:to-indigo-600"
+          className="h-2 rounded-full bg-zinc-200/80 dark:bg-zinc-800 [&>div]:bg-gradient-to-r [&>div]:from-blue-600 [&>div]:to-cyan-500"
         />
       </div>
 

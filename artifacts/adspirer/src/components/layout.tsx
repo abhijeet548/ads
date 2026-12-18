@@ -705,18 +705,27 @@ export function Layout({ children }: { children: React.ReactNode }) {
             </div>
 
             {/* Right Header Controls: Search + Dark Mode + Notifications + User Menu */}
-            <div className="flex items-center gap-2.5 sm:gap-3">
+            <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
               {/* Search Bar with ⌘K Badge (Matches Reference Image 3) */}
               <button
                 type="button"
                 onClick={() => setCommandPaletteOpen(true)}
-                className="hidden md:flex items-center gap-2.5 h-9 w-60 lg:w-72 xl:w-80 px-3 rounded-xl bg-zinc-50 dark:bg-zinc-800/80 border border-zinc-200/80 dark:border-zinc-800 text-zinc-400 hover:border-zinc-300 dark:hover:border-zinc-700 hover:text-zinc-600 dark:hover:text-zinc-300 transition-all text-xs"
+                className="hidden lg:flex items-center gap-2.5 h-9 w-52 xl:w-72 2xl:w-80 px-3 rounded-xl bg-zinc-50 dark:bg-zinc-800/80 border border-zinc-200/80 dark:border-zinc-800 text-zinc-400 hover:border-zinc-300 dark:hover:border-zinc-700 hover:text-zinc-600 dark:hover:text-zinc-300 transition-all text-xs"
               >
                 <Search className="w-3.5 h-3.5 shrink-0" />
                 <span className="flex-1 text-left truncate">Search...</span>
                 <kbd className="hidden lg:inline-flex items-center gap-0.5 text-[10px] font-mono font-medium text-zinc-500 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded px-1.5 py-0.5">
                   ⌘K
                 </kbd>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setCommandPaletteOpen(true)}
+                className="lg:hidden w-9 h-9 rounded-xl border border-zinc-200/80 dark:border-zinc-800 flex items-center justify-center text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800/80 shrink-0"
+                aria-label="Search"
+              >
+                <Search className="w-4 h-4" />
               </button>
 
               {/* Theme Toggle (🌙 / ☀️ Button, Matches Reference Image 3) */}
@@ -758,7 +767,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                     ? <>Your <b>{r.name}</b> connection has expired. Reconnect it so campaigns and chat keep working.</>
                     : <>Your <b>{r.name}</b> connection expires on <b>{r.when.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</b> ({r.days} day{r.days === 1 ? "" : "s"}). Reconnect it before then so campaigns and chat keep working.</>}
                 </span>
-                <Link href="/connections" className="rounded-md bg-amber-600 px-3 py-1.5 font-medium text-white hover:bg-amber-700">Reconnect</Link>
+                <Link href="/connections" className="rounded-md bg-amber-500 px-3 py-1.5 font-semibold text-zinc-950 hover:bg-amber-400">Reconnect</Link>
               </div>
             ))}
             {children}

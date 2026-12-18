@@ -8,6 +8,7 @@ import { and, eq } from "drizzle-orm";
 import type { AuthContext } from "../server.js";
 import { logger } from "../../lib/logger.js";
 import { decryptAccountTokens } from "../../lib/tokenCrypto.js";
+import { accountCurrency } from "../currency.js";
 
 /** Google Ads API version. v20 was sunset June 2026; keep this current (see docs/AGENTIC_ENGINE.md). */
 export const GOOGLE_ADS_API_VERSION = process.env.GOOGLE_ADS_API_VERSION ?? "v26";
@@ -379,9 +380,12 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     {
       customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
       budgetId: z.string().describe("Campaign budget resource ID"),
-      dailyBudgetUsd: z.number().describe("New daily budget in USD"),
+      dailyBudget: z.number().positive().optional().describe("New daily budget in the AD ACCOUNT's currency (e.g. 1500 = ₹1,500/day for an INR account). Never convert to USD."),
+      dailyBudgetUsd: z.number().positive().optional().describe("Deprecated alias of dailyBudget (same meaning: account currency, not USD)"),
     },
-    async ({ customerId, budgetId, dailyBudgetUsd }) => {
+    async ({ customerId, budgetId, dailyBudget: dailyIn, dailyBudgetUsd }) => {
+      const dailyBudget = dailyIn ?? dailyBudgetUsd;
+      if (!dailyBudget) return { content: [{ type: "text" as const, text: "Give dailyBudget (in the ad account's currency)." }], isError: true };
       const account = await getGoogleAccount(auth.userId);
       if (!account) return noAccount();
       try {
@@ -389,11 +393,12 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         const cleanId = activeId.replace(/-/g, "");
         if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set. Use google_switch_account first, or pass a customer ID explicitly." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
-        const micros = Math.round(dailyBudgetUsd * 1_000_000);
+        const micros = Math.round(dailyBudget * 1_000_000);
         await callGoogleApi(account.accessToken, `customers/${cleanId}/campaignBudgets:mutate`, "POST", {
           operations: [{ update: { resourceName: `customers/${cleanId}/campaignBudgets/${budgetId}`, amountMicros: micros }, updateMask: "amount_micros" }]
         }, loginCustomerId);
-        return { content: [{ type: "text" as const, text: `Budget updated to $${dailyBudgetUsd}/day.` }] };
+        const cur = (await accountCurrency(auth.userId, "google_ads", cleanId)) ?? "(account currency)";
+        return { content: [{ type: "text" as const, text: `Budget updated to ${dailyBudget.toLocaleString("en-IN")} ${cur}/day.` }] };
       } catch (e: any) {
         return { content: [{ type: "text" as const, text: formatApiError("Google Ads", e) }], isError: true };
       }
@@ -3255,22 +3260,23 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       campaignId: z.string().describe("Campaign resource name or numeric ID to attach the price extension to"),
       priceQualifier: z.enum(["FROM", "UP_TO", "AVERAGE", "NONE"]).default("FROM").describe("How prices are qualified"),
       language: z.string().default("EN").describe("Language code (e.g. EN, ES, FR)"),
-      currency: z.string().default("USD").describe("Currency code (e.g. USD, EUR, GBP)"),
+      currency: z.string().optional().describe("Currency code; defaults to the ad account's own currency (e.g. INR)"),
       items: z.array(z.object({
         header: z.string().describe("Item name/header (max 25 chars)"),
         description: z.string().describe("Item description (max 25 chars)"),
-        priceAmountMicros: z.number().describe("Price in micros (e.g. 9990000 = $9.99)"),
+        priceAmountMicros: z.number().describe("Price in micros of the account currency (e.g. 4500000000 = ₹4,500)"),
         finalUrl: z.string().describe("Landing page URL for this item"),
         unitEnum: z.enum(["PER_HOUR", "PER_DAY", "PER_WEEK", "PER_MONTH", "PER_YEAR", "PER_NIGHT", "UNSPECIFIED"]).default("UNSPECIFIED"),
       })).min(3).max(8).describe("Price items (3–8 required)"),
     },
-    async ({ customerId, campaignId, priceQualifier, language, currency, items }) => {
+    async ({ customerId, campaignId, priceQualifier, language, currency: currencyIn, items }) => {
       const account = await getGoogleAccount(auth.userId);
       if (!account) return noAccount();
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
         if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        const currency = currencyIn ?? (await accountCurrency(auth.userId, "google_ads", cleanId)) ?? "INR";
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const campId = campaignId.startsWith("customers/") ? campaignId : `customers/${cleanId}/campaigns/${campaignId}`;
         const result = await callGoogleApi(account.accessToken, `customers/${cleanId}/campaignExtensionSettings:mutate`, "POST", {

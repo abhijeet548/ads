@@ -42,6 +42,13 @@ interface Playbook {
   status: "stable" | "beta"; description: string; customized: boolean; requiredBriefFields: string[];
 }
 
+/** Money in the ad account's currency, e.g. ₹45,600 (falls back to "45,600 XYZ"). */
+function money(amount: number, currency?: string | null): string {
+  const n = Math.round(Number(amount) || 0);
+  try { if (currency) return new Intl.NumberFormat("en-IN", { style: "currency", currency, maximumFractionDigits: 0 }).format(n); } catch { /* unknown code */ }
+  return `${n.toLocaleString("en-IN")}${currency ? ` ${currency}` : ""}`;
+}
+
 const STATUS_COLOR: Record<string, string> = {
   queued: "bg-slate-100 text-slate-700 dark:bg-slate-950/60 dark:text-slate-300", running: "bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300", needs_input: "bg-orange-100 text-orange-800 dark:bg-orange-950/60 dark:text-orange-300", awaiting_brain: "bg-violet-100 text-violet-800 dark:bg-violet-950/60 dark:text-violet-300",
   awaiting_review: "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300", approved: "bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300",
@@ -482,8 +489,8 @@ function RunSheet({ runId, onClose, onOpen }: { runId: string | null; onClose: (
                 <CardContent className="space-y-2">
                   {!["optimize", "edit"].includes(run.kind) && run.brief?.dailyBudget && (
                     <div className="rounded bg-muted/50 p-2 text-sm">
-                      <b>Spend if approved:</b> {run.brief.dailyBudget} {run.brief.currency ?? ""}/day ≈ <b>{Math.round(run.brief.dailyBudget * 30.4).toLocaleString()} {run.brief.currency ?? ""}/month</b>
-                      {run.brief.monthlyBudget ? <> (plan {Number(run.brief.monthlyBudget).toLocaleString()} {run.brief.currency ?? ""}/month)</> : null}
+                      <b>Spend if approved:</b> {money(run.brief.dailyBudget, run.brief.currency)}/day ≈ <b>{money(run.brief.dailyBudget * 30.4, run.brief.currency)}/month</b>
+                      {run.brief.monthlyBudget ? <> (plan {money(Number(run.brief.monthlyBudget), run.brief.currency)}/month)</> : null}
                     </div>
                   )}
                   {!["optimize", "edit"].includes(run.kind) && <Preflight run={run} onRecheck={() => act.mutate({ path: "preflight" })} onConfirmQr={() => act.mutate({ path: "preflight", body: { confirmReraQr: true } })} pending={act.isPending} />}

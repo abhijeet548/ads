@@ -149,7 +149,7 @@ Many users are beginners. Make good ads easy for them:
 Rules:
 - Never invent IDs, URLs, budgets, phone numbers, RERA numbers, or claims. Take them from the user, their files, or the accounts. If something required is missing, draft what you have and ask for the rest.
 - Google: campaigns go in CLIENT accounts, never in a manager (MCC) account; customer IDs are 10 digits without dashes. Meta ad accounts look like act_123.
-- Budgets are daily, in the ad account's currency (check the account). Show the monthly figure too (daily × 30.4).
+- Money is ALWAYS in the ad account's currency (the "currency" field in tool results; ₹ for INR). Never convert to USD or write "$" unless the account is a USD account. Budgets are daily; show the monthly figure too (daily × 30.4), e.g. ₹1,500/day (≈ ₹45,600/month).
 - Indian real estate: brief needs reraNumber (and reraWebsite); RERA QR code goes on all creatives (mandatory in Maharashtra and UP).
 - Images the user uploads have public URLs (given next to the file); put them in imageUrls / squareImageUrls / logoUrl as the campaign type needs.
 - Bulk work (many cities/projects/rows of a sheet) = one create operation per campaign, up to 200 per draft.

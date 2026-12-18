@@ -1,4 +1,5 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { notConnectedPlatform, tagCurrency } from "./currency.js";
 import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { Request, Response } from "express";
@@ -66,11 +67,11 @@ If a user asks to create a campaign, ad set, ad, keyword, extension, or any othe
 RULES:
 (1) Always call meta_get_account_info or google_list_campaigns first to understand the account context before creating anything.
 (2) Never create a campaign without confirming: budget, target location, objective, and at least one creative asset or landing page URL.
-(3) For budget inputs, always confirm currency (the account currency returned by the info tools).
+(3) CURRENCY: always talk in the AD ACCOUNT's currency (the "currency" field in tool results / account info, e.g. INR → ₹). Every budget, spend, bid and CPC from the tools is already in that currency: never convert to USD or show "$" unless the account itself is USD. Write amounts like ₹1,500/day (≈ ₹45,600/month). Budget inputs you send are in that same currency.
 (4) When the user says "run ads for [product]", proactively suggest: platform selection, budget split, audience strategy, and keyword/interest ideas — then ask for confirmation before executing.
 (5) After each creation step, report back what was created (IDs, names) so the user has a paper trail.
 (6) If a required asset (image/video) is missing, ask the user for a URL before proceeding.
-(7) For Indian real estate clients: default geo to the specific city (not all of India), default currency to INR, default objective to OUTCOME_LEADS.
+(7) For Indian real estate clients: default geo to the specific city (not all of India), use the account currency (INR for Indian accounts), default objective to OUTCOME_LEADS.
 (8) Google Search Campaign Full Flow (execute ALL steps in order — never stop at RSA):
   Step 1: google_keyword_suggestions — research keywords
   Step 2: google_create_search_campaign — create the campaign
@@ -273,10 +274,27 @@ export async function createMcpServerForSession(auth: AuthContext) {
       const toolName = args[0] as string;
       if (auth.role === "member" && !memberMcpAllowed(toolName)) return undefined; // not offered to members
       const platform = platformFromToolName(toolName);
+      const placeholder = notConnectedPlatform(toolName);
+      if (placeholder && typeof args[1] === "string") {
+        args[1] = `[NOT AVAILABLE YET: ${placeholder} is not connected to its real API in this panel] ${args[1]}`;
+      }
       args[lastIdx] = async (...handlerArgs: unknown[]) => {
         const startMs = Date.now();
         try {
+          // Never return invented numbers or fake "created" results for platforms without a real integration.
+          if (placeholder) {
+            return { content: [{ type: "text" as const, text: `${placeholder} is not available yet: the panel does not have a working connection to the ${placeholder} API, so nothing was read or created. Tell the user plainly; do not estimate or invent ${placeholder} data.` }], isError: true };
+          }
           const result = await originalHandler(...handlerArgs);
+          // Money is always in the ad account's currency: drop misleading "Usd" labels, add the currency code.
+          const content = (result as { content?: Array<{ type: string; text?: string }> } | undefined)?.content;
+          if (Array.isArray(content)) {
+            for (const c of content) {
+              if (c.type === "text" && typeof c.text === "string") {
+                c.text = await tagCurrency(auth.userId, toolName, handlerArgs[0] as Record<string, unknown>, c.text).catch(() => c.text as string);
+              }
+            }
+          }
           recordToolCall(auth.userId, auth.apiKeyId, toolName, platform, "success", Date.now() - startMs).catch(
             (e) => logger.error({ err: e }, "recordToolCall failed")
           );

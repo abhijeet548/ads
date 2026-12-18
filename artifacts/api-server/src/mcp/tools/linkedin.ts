@@ -19,7 +19,43 @@ async function getLinkedInAccount(userId: string) {
   return { ...dec, accessToken: fresh ?? dec.accessToken };
 }
 
+// Money on LinkedIn must be in the ad account's own currency. Amounts sent without a currencyCode get the
+// account's currency filled in here (one place), instead of a hard-coded "USD".
+const liCurrencyCache = new Map<string, string>();
+async function liAccountCurrency(accessToken: string, accountId: string): Promise<string | null> {
+  if (liCurrencyCache.has(accountId)) return liCurrencyCache.get(accountId)!;
+  const r = await fetch(`https://api.linkedin.com/v2/adAccountsV2/${accountId}`, { headers: { Authorization: `Bearer ${accessToken}`, "X-Restli-Protocol-Version": "2.0.0" } }).catch(() => null);
+  const j = r?.ok ? ((await r.json()) as { currency?: string }) : null;
+  if (j?.currency) liCurrencyCache.set(accountId, j.currency);
+  return j?.currency ?? null;
+}
+function moneyWithoutCurrency(v: unknown): Array<Record<string, unknown>> {
+  if (!v || typeof v !== "object") return [];
+  if (Array.isArray(v)) return v.flatMap(moneyWithoutCurrency);
+  const o = v as Record<string, unknown>;
+  const own = "amount" in o && !o.currencyCode ? [o] : [];
+  return own.concat(Object.values(o).flatMap(moneyWithoutCurrency));
+}
+async function fillAccountCurrency(accessToken: string, path: string, body: object) {
+  const missing = moneyWithoutCurrency(body);
+  if (!missing.length) return;
+  const urn = JSON.stringify(body).match(/sponsoredAccount:(\d+)/)?.[1] ?? path.match(/sponsoredAccount:(\d+)/)?.[1];
+  let accountId = urn;
+  if (!accountId) {
+    const campaignId = path.match(/adCampaigns\/(\d+)/)?.[1];
+    if (campaignId) {
+      const r = await fetch(`https://api.linkedin.com/v2/adCampaigns/${campaignId}`, { headers: { Authorization: `Bearer ${accessToken}`, "X-Restli-Protocol-Version": "2.0.0" } }).catch(() => null);
+      const j = r?.ok ? ((await r.json()) as { account?: string }) : null;
+      accountId = j?.account?.match(/(\d+)$/)?.[1];
+    }
+  }
+  const code = accountId ? await liAccountCurrency(accessToken, accountId) : null;
+  if (!code) throw new Error("Could not find this LinkedIn ad account's currency; pass currencyCode with the amount.");
+  for (const m of missing) m.currencyCode = code;
+}
+
 async function callLinkedInApi(accessToken: string, path: string, method = "GET", body?: object) {
+  if (body && method !== "GET") await fillAccountCurrency(accessToken, path, body);
   return withRetry(async () => {
     const res = await fetch(`https://api.linkedin.com/v2/${path}`, {
       method,
@@ -76,7 +112,7 @@ export function registerLinkedInAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const [sy, sm, sd] = startDate.split("-").map(Number);
         const [ey, em, ed] = endDate.split("-").map(Number);
-        const url = `adAnalytics?q=analytics&pivot=CAMPAIGN&dateRange.start.year=${sy}&dateRange.start.month=${sm}&dateRange.start.day=${sd}&dateRange.end.year=${ey}&dateRange.end.month=${em}&dateRange.end.day=${ed}&timeGranularity=${granularity}&accounts[0]=urn:li:sponsoredAccount:${accountId}&fields=impressions,clicks,costInUsd,conversions,totalEngagements`;
+        const url = `adAnalytics?q=analytics&pivot=CAMPAIGN&dateRange.start.year=${sy}&dateRange.start.month=${sm}&dateRange.start.day=${sd}&dateRange.end.year=${ey}&dateRange.end.month=${em}&dateRange.end.day=${ed}&timeGranularity=${granularity}&accounts[0]=urn:li:sponsoredAccount:${accountId}&fields=impressions,clicks,costInLocalCurrency,conversions,totalEngagements`;
         const data = await callLinkedInApi(account.accessToken, url);
         return { content: [{ type: "text" as const, text: JSON.stringify(data.elements ?? [], null, 2) }] };
       } catch (e: any) {
@@ -109,8 +145,8 @@ export function registerLinkedInAdsTools(server: McpServer, auth: AuthContext) {
     {
       campaignId: z.string().describe("LinkedIn campaign ID"),
       name: z.string().optional(),
-      dailyBudgetUsd: z.number().optional(),
-      totalBudgetUsd: z.number().optional(),
+      dailyBudgetUsd: z.number().optional().describe("New daily budget in the AD ACCOUNT's currency (name kept for compatibility; not USD)"),
+      totalBudgetUsd: z.number().optional().describe("New total budget in the AD ACCOUNT's currency (not USD)"),
     },
     async ({ campaignId, name, dailyBudgetUsd, totalBudgetUsd }) => {
       const account = await getLinkedInAccount(auth.userId);
@@ -118,8 +154,9 @@ export function registerLinkedInAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const updates: Record<string, any> = {};
         if (name) updates.name = name;
-        if (dailyBudgetUsd) updates.dailyBudget = { amount: String(dailyBudgetUsd), currencyCode: "USD" };
-        if (totalBudgetUsd) updates.totalBudget = { amount: String(totalBudgetUsd), currencyCode: "USD" };
+        // Amounts are in the ad account's currency (filled in by callLinkedInApi).
+        if (dailyBudgetUsd) updates.dailyBudget = { amount: String(dailyBudgetUsd) };
+        if (totalBudgetUsd) updates.totalBudget = { amount: String(totalBudgetUsd) };
         await callLinkedInApi(account.accessToken, `adCampaigns/${campaignId}`, "POST", { patch: { $set: updates } });
         return { content: [{ type: "text" as const, text: `Campaign ${campaignId} updated.` }] };
       } catch (e: any) {
@@ -137,7 +174,7 @@ export function registerLinkedInAdsTools(server: McpServer, auth: AuthContext) {
       name: z.string().describe("Campaign name"),
       objectiveType: z.enum(["LEAD_GENERATION", "WEBSITE_VISITS", "BRAND_AWARENESS", "WEBSITE_CONVERSIONS", "ENGAGEMENT"]),
       dailyBudgetAmount: z.number().describe("Daily budget amount"),
-      currencyCode: z.string().default("USD").describe("Currency code e.g. USD, INR"),
+      currencyCode: z.string().optional().describe("Leave empty: the ad account's own currency is used"),
       bidType: z.enum(["CPM", "CPC", "ENHANCED_CPC", "TARGET_COST_PER_CLICK"]).default("CPC"),
       unitCostAmount: z.number().optional().describe("Bid amount for CPM/CPC"),
       startAt: z.number().optional().describe("Start timestamp in milliseconds — defaults to now"),
@@ -555,7 +592,7 @@ export function registerLinkedInAdsTools(server: McpServer, auth: AuthContext) {
       accountId: z.string().describe("LinkedIn Ads account ID (numeric)"),
       startDate: z.string().describe("Start date YYYY-MM-DD"),
       endDate: z.string().describe("End date YYYY-MM-DD"),
-      minSpendUsd: z.number().optional().describe("Minimum spend to flag as wasted (default 20 USD)"),
+      minSpendUsd: z.number().optional().describe("Minimum spend (in the account currency) to flag as wasted (default 20)"),
     },
     async ({ accountId, startDate, endDate, minSpendUsd = 20 }) => {
       const account = await getLinkedInAccount(auth.userId);
@@ -565,7 +602,7 @@ export function registerLinkedInAdsTools(server: McpServer, auth: AuthContext) {
         const [ey, em, ed] = endDate.split("-").map(Number);
         const campaignsData = await callLinkedInApi(account.accessToken, `adCampaigns?q=search&search.account.values[0]=urn:li:sponsoredAccount:${accountId}&search.status.values[0]=ACTIVE&fields=id,name,status,dailyBudget`);
         const campaigns = campaignsData.elements ?? [];
-        const analyticsUrl = `adAnalytics?q=analytics&pivot=CAMPAIGN&dateRange.start.year=${sy}&dateRange.start.month=${sm}&dateRange.start.day=${sd}&dateRange.end.year=${ey}&dateRange.end.month=${em}&dateRange.end.day=${ed}&timeGranularity=ALL&accounts[0]=urn:li:sponsoredAccount:${accountId}&fields=impressions,clicks,costInUsd,externalWebsiteConversions,pivotValues&count=50`;
+        const analyticsUrl = `adAnalytics?q=analytics&pivot=CAMPAIGN&dateRange.start.year=${sy}&dateRange.start.month=${sm}&dateRange.start.day=${sd}&dateRange.end.year=${ey}&dateRange.end.month=${em}&dateRange.end.day=${ed}&timeGranularity=ALL&accounts[0]=urn:li:sponsoredAccount:${accountId}&fields=impressions,clicks,costInLocalCurrency,externalWebsiteConversions,pivotValues&count=50`;
         const analyticsData = await callLinkedInApi(account.accessToken, analyticsUrl);
         const byId: Record<string, any> = {};
         for (const e of (analyticsData.elements ?? [])) {
@@ -574,7 +611,7 @@ export function registerLinkedInAdsTools(server: McpServer, auth: AuthContext) {
         }
         const analysis = campaigns.map((c: any) => {
           const metrics = byId[c.id] ?? {};
-          const spend = parseFloat(metrics.costInUsd ?? "0");
+          const spend = parseFloat(metrics.costInLocalCurrency ?? "0");
           const conversions = parseInt(metrics.externalWebsiteConversions ?? "0");
           const clicks = parseInt(metrics.clicks ?? "0");
           const impressions = parseInt(metrics.impressions ?? "0");
@@ -682,7 +719,7 @@ export function registerLinkedInAdsTools(server: McpServer, auth: AuthContext) {
       name: z.string().describe("Campaign group name"),
       status: z.enum(["ACTIVE", "ARCHIVED"]).default("ACTIVE"),
       runSchedule: z.object({ start: z.number().describe("Start timestamp (ms since epoch)"), end: z.number().optional() }).optional(),
-      totalBudget: z.object({ amount: z.string(), currencyCode: z.string().default("USD") }).optional().describe("Total lifetime budget"),
+      totalBudget: z.object({ amount: z.string(), currencyCode: z.string().optional() }).optional().describe("Total lifetime budget"),
     },
     async ({ accountId, name, status, runSchedule, totalBudget }) => {
       const account = await getLinkedInAccount(auth.userId);
@@ -704,7 +741,7 @@ export function registerLinkedInAdsTools(server: McpServer, auth: AuthContext) {
       campaignGroupId: z.string().describe("Campaign group ID (numeric or URN)"),
       name: z.string().optional(),
       status: z.enum(["ACTIVE", "ARCHIVED", "CANCELED"]).optional(),
-      totalBudget: z.object({ amount: z.string(), currencyCode: z.string().default("USD") }).optional(),
+      totalBudget: z.object({ amount: z.string(), currencyCode: z.string().optional() }).optional(),
     },
     async ({ campaignGroupId, name, status, totalBudget }) => {
       const account = await getLinkedInAccount(auth.userId);
@@ -796,8 +833,8 @@ export function registerLinkedInAdsTools(server: McpServer, auth: AuthContext) {
     "Update the daily or total budget of a LinkedIn Ads campaign.",
     {
       campaignId: z.string().describe("Campaign ID (numeric or URN)"),
-      dailyBudget: z.object({ amount: z.string(), currencyCode: z.string().default("USD") }).optional().describe("New daily budget"),
-      totalBudget: z.object({ amount: z.string(), currencyCode: z.string().default("USD") }).optional().describe("New total lifetime budget"),
+      dailyBudget: z.object({ amount: z.string(), currencyCode: z.string().optional() }).optional().describe("New daily budget"),
+      totalBudget: z.object({ amount: z.string(), currencyCode: z.string().optional() }).optional().describe("New total lifetime budget"),
     },
     async ({ campaignId, dailyBudget, totalBudget }) => {
       const account = await getLinkedInAccount(auth.userId);
@@ -1124,7 +1161,7 @@ export function registerLinkedInAdsTools(server: McpServer, auth: AuthContext) {
     {
       campaignId: z.string().describe("Campaign ID"),
       bidType: z.enum(["CPM", "CPC", "ENHANCED_CPC", "TARGET_COST_PER_CLICK", "MAX_CONVERSION"]).describe("Bid strategy type"),
-      bidAmount: z.object({ amount: z.string(), currencyCode: z.string().default("USD") }).optional().describe("Bid amount (required for CPM, CPC, TARGET_COST_PER_CLICK)"),
+      bidAmount: z.object({ amount: z.string(), currencyCode: z.string().optional() }).optional().describe("Bid amount (required for CPM, CPC, TARGET_COST_PER_CLICK)"),
     },
     async ({ campaignId, bidType, bidAmount }) => {
       const account = await getLinkedInAccount(auth.userId);

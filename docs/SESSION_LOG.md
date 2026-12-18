@@ -267,6 +267,15 @@ broad scopes) with a new classic token with only "repo".
   Factory API adds errorPlain / warningsPlain / events[].plain; UI component `friendly-error.tsx` folds raw text
   under "Technical details". Post-build check wording made plain. To add a case: add a rule in plainError.ts.
 
+- Account currency everywhere (owner rule): `mcp/currency.ts` tagCurrency() runs on every Google/Meta/LinkedIn/TikTok
+  tool result (MCP server wrapper + toolBridge): drops "Usd"/"_usd" key labels (values were always account currency),
+  adds `currency` (from connect-time metadata; Meta via Graph). google_update_budget takes `dailyBudget` (account
+  currency; dailyBudgetUsd kept as alias); price extensions default to the account currency; LinkedIn amounts get the
+  account currency filled in centrally (was hard-coded USD) and use costInLocalCurrency; TikTok wording fixed.
+  AI instructions (MCP + panel chat): always ₹/account currency, never convert to USD. Factory shows ₹ via Intl.
+- FOUND: microsoft_*, amazon_* and chatgpt_* tools (14) never called a real API and returned invented numbers /
+  fake "created" results. They now return "not available yet" (no fake data). Real integrations = future work.
+
 ## Open items / next steps (updated 18 Dec 2026 night)
 1. Owner: change the admin password (gaurav@) — still the one shared in chat (verified it still works).
 2. Owner: replace the mirror GitHub token with a "repo"-only token in /root/.config/drx/mirror-token.
@@ -278,4 +287,6 @@ broad scopes) with a new classic token with only "repo".
 5. Done: Google TEST campaigns deleted 18 Dec 2026 (Meta tests will create new TEST campaigns, deleted after review).
 6. Team chat engine: workspace has no AI keys; add Claude API keys / a Gemini key in Factory → AI keys; add team.
 7. Server Claude Code login expires 16 Jan 2027 → `claude` + `/login`.
-8. Later: optimize runs need a live campaign with spend to test; Google auction insights need API allowlisting.
+8. Microsoft / Amazon / ChatGPT Ads: tools are placeholders (now honest "not available"); build real API
+   integrations or hide them in the UI.
+9. Later: optimize runs need a live campaign with spend to test; Google auction insights need API allowlisting.

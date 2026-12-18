@@ -137,7 +137,7 @@ export function registerTikTokAdsTools(server: McpServer, auth: AuthContext) {
       advertiserId: z.string().describe("TikTok advertiser ID"),
       campaignId: z.string().describe("Campaign ID"),
       name: z.string().optional(),
-      budget: z.number().optional().describe("New budget in USD"),
+      budget: z.number().optional().describe("New budget in the advertiser account's currency"),
     },
     async ({ advertiserId, campaignId, name, budget }) => {
       const account = await getTikTokAccount(auth.userId);
@@ -183,7 +183,7 @@ export function registerTikTokAdsTools(server: McpServer, auth: AuthContext) {
       campaignName: z.string().describe("Campaign name"),
       objectiveType: z.enum(["TRAFFIC", "CONVERSIONS", "LEAD_GENERATION", "REACH", "VIDEO_VIEWS", "APP_INSTALL"]),
       budgetMode: z.enum(["BUDGET_MODE_DAY", "BUDGET_MODE_TOTAL"]).default("BUDGET_MODE_DAY"),
-      budget: z.number().describe("Budget amount in USD"),
+      budget: z.number().describe("Budget amount in the advertiser account's currency"),
       status: z.enum(["ENABLE", "DISABLE"]).default("DISABLE"),
     },
     async ({ advertiserId, campaignName, objectiveType, budgetMode, budget, status }) => {
@@ -216,7 +216,7 @@ export function registerTikTokAdsTools(server: McpServer, auth: AuthContext) {
       locationIds: z.array(z.string()).optional().describe("Location IDs — use tiktok_search_location to find IDs"),
       age: z.array(z.enum(["AGE_13_17", "AGE_18_24", "AGE_25_34", "AGE_35_44", "AGE_45_54", "AGE_55_100"])).optional(),
       gender: z.enum(["GENDER_UNLIMITED", "GENDER_MALE", "GENDER_FEMALE"]).default("GENDER_UNLIMITED"),
-      budget: z.number().describe("Ad group budget in USD"),
+      budget: z.number().describe("Ad group budget in the advertiser account's currency"),
       budgetMode: z.enum(["BUDGET_MODE_DAY", "BUDGET_MODE_TOTAL"]).default("BUDGET_MODE_DAY"),
       bidType: z.enum(["BID_TYPE_NO_BID", "BID_TYPE_CUSTOM_BID"]).default("BID_TYPE_NO_BID"),
       bidPrice: z.number().optional().describe("Bid price if bidType = BID_TYPE_CUSTOM_BID"),
@@ -418,7 +418,7 @@ export function registerTikTokAdsTools(server: McpServer, auth: AuthContext) {
     {
       advertiserId: z.string().describe("TikTok advertiser ID"),
       lookbackDays: z.number().optional().describe("Days to analyze (default 30)"),
-      minSpend: z.number().optional().describe("Minimum spend threshold in USD to flag (default 10)"),
+      minSpend: z.number().optional().describe("Minimum spend (account currency) to flag (default 10)"),
     },
     async ({ advertiserId, lookbackDays = 30, minSpend = 10 }) => {
       const account = await getTikTokAccount(auth.userId);
@@ -764,7 +764,7 @@ export function registerTikTokAdsTools(server: McpServer, auth: AuthContext) {
     "Analyze TikTok campaign efficiency and recommend budget reallocation — shift budget away from underperformers toward top performers to improve overall CPA.",
     {
       advertiserId: z.string().describe("TikTok advertiser ID"),
-      totalBudgetUsd: z.number().optional().describe("Total monthly budget to redistribute (optional — used to show suggested dollar amounts)"),
+      totalBudgetUsd: z.number().optional().describe("Total monthly budget to redistribute (optional — used to show suggested amounts in the account currency)"),
       lookbackDays: z.number().optional().describe("Days to base analysis on (default 30)"),
     },
     async ({ advertiserId, totalBudgetUsd, lookbackDays = 30 }) => {

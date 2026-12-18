@@ -107,8 +107,8 @@ export async function importCampaigns(userId: string, platform: "google_ads" | "
   for (const c of list.json as Array<Record<string, any>>) {
     const id = String(c.id ?? "");
     if (!id || tracked.has(id) || /REMOVED|ARCHIVED|DELETED/i.test(String(c.status ?? ""))) continue;
-    // google_list_campaigns labels it "dailyBudgetUsd" but the value is in the account currency.
-    const dailyBudget = platform === "google_ads" ? Number(c.dailyBudgetUsd ?? 0) : Number(c.daily_budget ?? 0) / 100;
+    // google_list_campaigns returns dailyBudget in the account currency (was labelled "dailyBudgetUsd").
+    const dailyBudget = platform === "google_ads" ? Number(c.dailyBudget ?? c.dailyBudgetUsd ?? 0) : Number(c.daily_budget ?? 0) / 100;
     await db.insert(agentRuns).values({
       id: randomUUID(), userId, kind: "import", platform, campaignType: key, playbookId: pb.id,
       adAccountId: adAccountId ?? null, status: "live", stage: "done",

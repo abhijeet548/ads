@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { tagCurrency } from "../mcp/currency.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { registerGoogleAdsTools } from "../mcp/tools/google.js";
 import { registerMetaAdsTools } from "../mcp/tools/meta.js";
@@ -88,7 +89,9 @@ export async function callTool(ctx: CallContext, name: string, rawArgs: Record<s
   }
 
   const res = await tool.handler(parsed.data as Record<string, unknown>, {});
-  const text = (res.content ?? []).map((c) => c.text ?? "").join("\n");
+  // Same currency rule as the MCP server: account currency, never "Usd" labels.
+  const text = await tagCurrency(ctx.userId, name, parsed.data as Record<string, unknown>, (res.content ?? []).map((c) => c.text ?? "").join("\n"))
+    .catch(() => (res.content ?? []).map((c) => c.text ?? "").join("\n"));
   let json: unknown = null;
   try { json = JSON.parse(text); } catch { /* plain-text result */ }
   return { ok: !res.isError, text, json };

@@ -324,6 +324,10 @@ router.post("/llm-keys", async (req, res) => {
   const { provider, label, key, priority, shared } = req.body ?? {};
   if (!["anthropic", "openai", "gemini"].includes(provider)) { res.status(400).json({ error: "provider must be anthropic, openai or gemini" }); return; }
   if (typeof key !== "string" || key.trim().length < 20) { res.status(400).json({ error: "A valid API key is required" }); return; }
+  if (/^sk-ant-oat/.test(key.trim())) {
+    res.status(400).json({ error: "This is a Claude plan token (from claude setup-token), not an API key. Plan tokens go in Ads Assistant chat → \"1. Your Claude plan\" → connect, and only for the plan holder's own login. API keys start with sk-ant-api and come from platform.claude.com." });
+    return;
+  }
   const owner = shared && (await isAdminUser(user.actorId)) ? null : user.id;
   const [row] = await db.insert(llmKeys).values({
     ownerUserId: owner, provider, label: String(label || `${provider} key`).slice(0, 100),

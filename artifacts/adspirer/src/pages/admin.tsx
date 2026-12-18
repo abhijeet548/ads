@@ -30,7 +30,7 @@ const TAB_LABEL: Record<string, string> = {
   "Tool Calls": "Activity log", "MCP Tools": "AI tools list", "Campaign Log": "Campaign log", "Asset Library": "Images & files",
   "Token Expiry": "Login expiry",
 };
-const TABS = ["Overview", "Users", "Payments", "Payment Settings", "Integrations", "Looker Templates", "Alerts", "Tool Calls", "MCP Tools", "Campaign Log", "Asset Library", "Token Expiry"] as const;
+const TABS = ["Overview", "Users", "Integrations", "Looker Templates", "Alerts", "Tool Calls", "MCP Tools", "Campaign Log", "Asset Library", "Token Expiry"] as const;
 type Tab = typeof TABS[number];
 
 const PLATFORM_ICONS: Record<string, string> = {
@@ -152,32 +152,15 @@ function OverviewTab() {
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <KpiCard icon={Users} label="Total Users" value={o.totalUsers ?? 0} sub={`+${o.newUsersThisMonth ?? 0} this month`} color="bg-blue-500/10" />
+      <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+        <KpiCard icon={Users} label="People with access" value={o.totalUsers ?? 0} sub={`+${o.newUsersThisMonth ?? 0} this month`} color="bg-blue-500/10" />
         <KpiCard icon={Zap} label="AI actions today" value={o.toolCallsToday ?? 0} sub={`${o.toolCallsThisMonth ?? 0} this month`} color="bg-purple-500/10" />
         <KpiCard icon={Globe} label="Connected Accounts" value={o.totalConnections ?? 0} sub="across all platforms" color="bg-green-500/10" />
-        <KpiCard icon={DollarSign} label="Est. monthly revenue" value={`$${o.estimatedMrr ?? 0}`} sub="from current plans (USD pricing)" color="bg-amber-500/10" />
       </div>
 
       <ApiHealthWidget />
 
-      <div className="grid md:grid-cols-3 gap-4">
-        <Card>
-          <CardHeader className="pb-2"><CardTitle className="text-sm">Users by Plan</CardTitle></CardHeader>
-          <CardContent className="space-y-2">
-            {(data?.planBreakdown ?? []).map((row: any) => (
-              <div key={row.plan} className="flex items-center justify-between">
-                <Badge className={cn("capitalize text-xs", PLAN_COLORS[row.plan])}>{row.plan}</Badge>
-                <div className="flex items-center gap-3">
-                  <div className="h-1.5 w-24 bg-muted rounded-full overflow-hidden">
-                    <div className="h-full bg-primary rounded-full" style={{ width: `${Math.min(100, (row.count / (o.totalUsers || 1)) * 100)}%` }} />
-                  </div>
-                  <span className="text-sm font-medium w-8 text-right">{row.count}</span>
-                </div>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
+      <div className="grid md:grid-cols-2 gap-4">
 
         <Card>
           <CardHeader className="pb-2"><CardTitle className="text-sm">Platform Connections</CardTitle></CardHeader>
@@ -278,31 +261,20 @@ function UsersTab() {
             <thead>
               <tr className="border-b text-left">
                 <th className="px-4 py-3 font-medium text-muted-foreground">User</th>
-                <th className="px-4 py-3 font-medium text-muted-foreground">Plan</th>
                 <th className="px-4 py-3 font-medium text-muted-foreground">Connected</th>
-                <th className="px-4 py-3 font-medium text-muted-foreground">Calls/mo</th>
+                <th className="px-4 py-3 font-medium text-muted-foreground">AI actions (month)</th>
                 <th className="px-4 py-3 font-medium text-muted-foreground">Joined</th>
                 <th className="px-4 py-3 font-medium text-muted-foreground w-20"></th>
               </tr>
             </thead>
             <tbody>
               {isLoading ? (
-                <tr><td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">Loading…</td></tr>
+                <tr><td colSpan={5} className="px-4 py-8 text-center text-muted-foreground">Loading…</td></tr>
               ) : (data?.users ?? []).map((u: any) => (
                 <tr key={u.id} className="border-b last:border-0 hover:bg-muted/30 transition-colors">
                   <td className="px-4 py-3">
                     <p className="font-medium truncate max-w-[180px]">{u.name || "—"}</p>
                     <p className="text-xs text-muted-foreground truncate max-w-[180px]">{u.email}</p>
-                  </td>
-                  <td className="px-4 py-3">
-                    <Select value={u.plan} onValueChange={(plan) => planMutation.mutate({ id: u.id, plan })}>
-                      <SelectTrigger className="h-7 w-24 text-xs"><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        {["free", "plus", "pro", "max"].map((p) => (
-                          <SelectItem key={p} value={p} className="text-xs capitalize">{p}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex gap-1 flex-wrap">
@@ -313,23 +285,12 @@ function UsersTab() {
                     </div>
                   </td>
                   <td className="px-4 py-3">
-                    <span className={cn("text-sm", u.toolCallsThisMonth >= u.limit * 0.8 ? "text-amber-500 font-medium" : "")}>
-                      {u.toolCallsThisMonth}
-                    </span>
-                    <span className="text-muted-foreground">/{u.limit}</span>
+                    <span className="text-sm">{u.toolCallsThisMonth}</span>
                   </td>
                   <td className="px-4 py-3 text-muted-foreground text-xs">
                     {new Date(u.createdAt).toLocaleDateString()}
                   </td>
                   <td className="px-4 py-3 flex gap-1">
-                    <Button
-                      size="sm" variant="ghost"
-                      className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
-                      title="Reset tool calls"
-                      onClick={() => resetMutation.mutate(u.id)}
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                    </Button>
                     <Button
                       size="sm" variant="ghost"
                       className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
@@ -422,318 +383,6 @@ function UsersTab() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
-  );
-}
-
-function PaymentsTab() {
-  const { data, isLoading } = useQuery({
-    queryKey: ["admin", "payments"],
-    queryFn: () => apiFetch("/api/admin/payments").then((r) => r.json()),
-    refetchInterval: 60000,
-  });
-
-  if (isLoading) return <div className="text-center py-12 text-muted-foreground">Loading payment data…</div>;
-
-  const mrrGrowth = data?.lastMrr > 0 ? (((data?.mrr - data?.lastMrr) / data?.lastMrr) * 100).toFixed(1) : null;
-
-  return (
-    <div className="space-y-6">
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <KpiCard icon={DollarSign} label="Monthly Revenue (MRR)" value={`$${data?.mrr ?? 0}`} sub={mrrGrowth ? `${mrrGrowth}% vs last month` : "first month"} color="bg-green-500/10" />
-        <KpiCard icon={TrendingUp} label="Annual Run Rate (ARR)" value={`$${data?.arr ?? 0}`} sub="based on current MRR" color="bg-blue-500/10" />
-        <KpiCard icon={Users} label="Paid Users" value={(data?.paidUsers ?? []).length} sub="plus / pro / max plans" color="bg-purple-500/10" />
-        <KpiCard icon={CreditCard} label="Avg Revenue / User" value={`$${(data?.paidUsers ?? []).length > 0 ? ((data?.mrr ?? 0) / (data?.paidUsers ?? []).length).toFixed(0) : 0}`} sub="ARPU (paid)" color="bg-amber-500/10" />
-      </div>
-
-      <div className="grid md:grid-cols-2 gap-4">
-        <Card>
-          <CardHeader className="pb-2"><CardTitle className="text-sm">Revenue by Plan</CardTitle></CardHeader>
-          <CardContent className="space-y-3">
-            {(data?.planBreakdown ?? []).map((row: any) => (
-              <div key={row.plan} className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Badge className={cn("capitalize text-xs", PLAN_COLORS[row.plan])}>{row.plan}</Badge>
-                  <span className="text-xs text-muted-foreground">{row.count} users × ${row.price}/mo</span>
-                </div>
-                <span className="text-sm font-semibold">${row.revenue}/mo</span>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="pb-2"><CardTitle className="text-sm">New Signups This Month</CardTitle></CardHeader>
-          <CardContent>
-            {(data?.recentSignups ?? []).length === 0 ? (
-              <p className="text-sm text-muted-foreground">No new signups this month</p>
-            ) : (
-              <div className="space-y-2 max-h-48 overflow-y-auto">
-                {(data?.recentSignups ?? []).map((u: any) => (
-                  <div key={u.id} className="flex items-center justify-between text-sm">
-                    <div>
-                      <p className="font-medium truncate max-w-[180px]">{u.email}</p>
-                      <p className="text-xs text-muted-foreground">{new Date(u.createdAt).toLocaleDateString()}</p>
-                    </div>
-                    <Badge className={cn("capitalize text-xs", PLAN_COLORS[u.plan])}>{u.plan}</Badge>
-                  </div>
-                ))}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-
-      <Card>
-        <CardHeader className="pb-2"><CardTitle className="text-sm">Paid Users</CardTitle></CardHeader>
-        <CardContent>
-          {(data?.paidUsers ?? []).length === 0 ? (
-            <p className="text-sm text-muted-foreground py-4 text-center">No paid users yet</p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b text-left">
-                    <th className="pb-2 font-medium text-muted-foreground">User</th>
-                    <th className="pb-2 font-medium text-muted-foreground">Plan</th>
-                    <th className="pb-2 font-medium text-muted-foreground">Revenue/mo</th>
-                    <th className="pb-2 font-medium text-muted-foreground">Tool Calls</th>
-                    <th className="pb-2 font-medium text-muted-foreground">Joined</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(data?.paidUsers ?? []).map((u: any) => (
-                    <tr key={u.id} className="border-b last:border-0">
-                      <td className="py-2">
-                        <p className="font-medium truncate max-w-[180px]">{u.name || u.email}</p>
-                        <p className="text-xs text-muted-foreground">{u.email}</p>
-                      </td>
-                      <td className="py-2"><Badge className={cn("capitalize text-xs", PLAN_COLORS[u.plan])}>{u.plan}</Badge></td>
-                      <td className="py-2 font-semibold">${data?.planPrices?.[u.plan] ?? 0}</td>
-                      <td className="py-2 text-muted-foreground">{u.toolCallsUsed}</td>
-                      <td className="py-2 text-xs text-muted-foreground">{new Date(u.createdAt).toLocaleDateString()}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-    </div>
-  );
-}
-
-function PaymentSettingsTab() {
-  const { toast } = useToast();
-  const queryClient = useQueryClient();
-
-  const { data, isLoading } = useQuery({
-    queryKey: ["admin", "payment-settings"],
-    queryFn: () => apiFetch("/api/admin/payment-settings").then((r) => r.json()),
-  });
-
-  const [editPricing, setEditPricing] = useState(false);
-  const [prices, setPrices] = useState<Record<string, string>>({});
-  const [limits, setLimits] = useState<Record<string, string>>({});
-
-  const savePricingMutation = useMutation({
-    mutationFn: () => apiFetch("/api/admin/pricing", {
-      method: "PATCH",
-      body: JSON.stringify({
-        prices: Object.fromEntries(Object.entries(prices).map(([k, v]) => [k, Number(v)])),
-        limits: Object.fromEntries(Object.entries(limits).map(([k, v]) => [k, Number(v)])),
-      }),
-    }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["admin", "payment-settings"] });
-      toast({ title: "Pricing updated successfully" });
-      setEditPricing(false);
-    },
-    onError: () => toast({ title: "Failed to save pricing", variant: "destructive" }),
-  });
-
-  const startEdit = () => {
-    const p = data?.pricing ?? {};
-    setPrices({ free: String(p.free?.price ?? 0), plus: String(p.plus?.price ?? 49), pro: String(p.pro?.price ?? 99), max: String(p.max?.price ?? 199) });
-    setLimits({ free: String(p.free?.calls ?? 15), plus: String(p.plus?.calls ?? 150), pro: String(p.pro?.calls ?? 600), max: String(p.max?.calls ?? 3000) });
-    setEditPricing(true);
-  };
-
-  if (isLoading) return <div className="text-center py-12 text-muted-foreground">Loading settings…</div>;
-
-  const stripe = data?.stripe ?? {};
-  const pricing = data?.pricing ?? {};
-  const email = data?.emailService ?? {};
-
-  return (
-    <div className="space-y-6">
-      <Card>
-        <CardHeader className="flex-row items-center justify-between">
-          <CardTitle className="text-base flex items-center gap-2">
-            <DollarSign className="w-4 h-4" /> Plan Pricing & Token Limits
-          </CardTitle>
-          {!editPricing ? (
-            <Button size="sm" variant="outline" onClick={startEdit}>Edit Pricing</Button>
-          ) : (
-            <div className="flex gap-2">
-              <Button size="sm" variant="ghost" onClick={() => setEditPricing(false)}>Cancel</Button>
-              <Button size="sm" className="bg-blue-600 hover:bg-blue-700 text-white" onClick={() => savePricingMutation.mutate()} disabled={savePricingMutation.isPending}>
-                {savePricingMutation.isPending ? "Saving…" : "Save Changes"}
-              </Button>
-            </div>
-          )}
-        </CardHeader>
-        <CardContent>
-          {!editPricing ? (
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              {Object.entries(pricing).map(([plan, cfg]: [string, any]) => (
-                <div key={plan} className={cn("rounded-lg border p-4", plan === "free" ? "bg-muted/30" : "bg-blue-50/50 border-blue-200")}>
-                  <p className="font-semibold capitalize text-sm">{cfg.label}</p>
-                  <p className="text-2xl font-bold mt-1">${cfg.price}<span className="text-sm font-normal text-muted-foreground">/mo</span></p>
-                  <p className="text-xs text-muted-foreground mt-1">{cfg.calls?.toLocaleString()} tool calls/month</p>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="space-y-4">
-              <p className="text-sm text-muted-foreground">Edit the price ($/month) and tool call limit for each plan. Changes take effect immediately for new users and usage calculations.</p>
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b">
-                      <th className="text-left py-2 font-medium text-muted-foreground">Plan</th>
-                      <th className="text-left py-2 font-medium text-muted-foreground">Price ($/month)</th>
-                      <th className="text-left py-2 font-medium text-muted-foreground">Tool Calls / Month</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {["free", "plus", "pro", "max"].map((plan) => (
-                      <tr key={plan} className="border-b last:border-0">
-                        <td className="py-3 pr-4">
-                          <Badge className={cn("capitalize", { free: "bg-slate-100 text-slate-600", plus: "bg-blue-100 text-blue-700", pro: "bg-purple-100 text-purple-700", max: "bg-amber-100 text-amber-700" }[plan])}>{plan}</Badge>
-                        </td>
-                        <td className="py-3 pr-4">
-                          <div className="flex items-center gap-1">
-                            <span className="text-muted-foreground">$</span>
-                            <Input
-                              type="number"
-                              min={0}
-                              className="w-24 h-8 text-sm"
-                              value={prices[plan] ?? ""}
-                              disabled={plan === "free"}
-                              onChange={(e) => setPrices((p) => ({ ...p, [plan]: e.target.value }))}
-                            />
-                          </div>
-                        </td>
-                        <td className="py-3">
-                          <Input
-                            type="number"
-                            min={1}
-                            className="w-32 h-8 text-sm"
-                            value={limits[plan] ?? ""}
-                            onChange={(e) => setLimits((l) => ({ ...l, [plan]: e.target.value }))}
-                          />
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base flex items-center gap-2">
-            <CreditCard className="w-4 h-4" /> Stripe Integration
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="font-medium text-sm">API Key (STRIPE_SECRET_KEY)</p>
-              <p className="text-xs text-muted-foreground">Required to charge customers</p>
-            </div>
-            {stripe.configured ? (
-              <Badge className="bg-green-500/20 text-green-600 border-green-300"><CheckCircle2 className="w-3 h-3 mr-1" />Configured</Badge>
-            ) : (
-              <Badge className="bg-red-500/20 text-red-600 border-red-300"><XCircle className="w-3 h-3 mr-1" />Not set</Badge>
-            )}
-          </div>
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="font-medium text-sm">Webhook Secret (STRIPE_WEBHOOK_SECRET)</p>
-              <p className="text-xs text-muted-foreground">Required to handle payment events</p>
-            </div>
-            {stripe.webhookConfigured ? (
-              <Badge className="bg-green-500/20 text-green-600 border-green-300"><CheckCircle2 className="w-3 h-3 mr-1" />Configured</Badge>
-            ) : (
-              <Badge className="bg-red-500/20 text-red-600 border-red-300"><XCircle className="w-3 h-3 mr-1" />Not set</Badge>
-            )}
-          </div>
-          <div className="border-t pt-4 space-y-2">
-            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Stripe Price IDs</p>
-            {["plus", "pro", "max"].map((plan) => (
-              <div key={plan} className="flex items-center justify-between">
-                <span className="text-sm capitalize">{plan} Plan (STRIPE_{plan.toUpperCase()}_PRICE_ID)</span>
-                {stripe.priceIds?.[plan] ? (
-                  <span className="font-mono text-xs text-muted-foreground">{stripe.priceIds[plan]}</span>
-                ) : (
-                  <span className="text-xs text-red-500">Not configured</span>
-                )}
-              </div>
-            ))}
-          </div>
-          {!stripe.configured && (
-            <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-sm text-amber-800">
-              Add <code className="font-mono bg-amber-100 px-1 rounded">STRIPE_SECRET_KEY</code>, <code className="font-mono bg-amber-100 px-1 rounded">STRIPE_WEBHOOK_SECRET</code>, and price IDs to the Secrets tab to enable payments.
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base flex items-center gap-2">
-            <Mail className="w-4 h-4" /> Email Service
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="font-medium text-sm">Email Provider</p>
-              <p className="text-xs text-muted-foreground">Used for welcome emails and alerts</p>
-            </div>
-            {email.configured ? (
-              <Badge className="bg-green-500/20 text-green-600 border-green-300"><CheckCircle2 className="w-3 h-3 mr-1" />{email.provider} configured</Badge>
-            ) : (
-              <Badge className="bg-red-500/20 text-red-600 border-red-300"><XCircle className="w-3 h-3 mr-1" />Not configured</Badge>
-            )}
-          </div>
-          {!email.configured && (
-            <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-sm text-amber-800 space-y-1">
-              <p className="font-medium">Configure one of these email providers:</p>
-              <ul className="list-disc list-inside space-y-0.5 text-xs">
-                <li>Resend: Add <code className="font-mono bg-amber-100 px-1 rounded">RESEND_API_KEY</code></li>
-                <li>SendGrid: Add <code className="font-mono bg-amber-100 px-1 rounded">SENDGRID_API_KEY</code></li>
-                <li>SMTP: Add <code className="font-mono bg-amber-100 px-1 rounded">SMTP_HOST</code>, <code className="font-mono bg-amber-100 px-1 rounded">SMTP_USER</code>, <code className="font-mono bg-amber-100 px-1 rounded">SMTP_PASS</code></li>
-              </ul>
-            </div>
-          )}
-          <div className="border-t pt-4">
-            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-3">Welcome Email Template Preview</p>
-            <div className="border rounded-xl p-4 bg-muted/30 text-sm space-y-2">
-              <p className="font-bold text-foreground">Welcome to Digital Rubix Ads Suite! 🚀</p>
-              <p className="text-muted-foreground text-xs leading-relaxed">Your account is ready. Connect your ad platforms (Google Ads, Meta, LinkedIn, TikTok, Amazon, ChatGPT, Microsoft) and start managing campaigns with Claude, Cursor, ChatGPT, Windsurf, or any AI assistant.</p>
-              <p className="text-muted-foreground text-xs">Get started at: <span className="text-blue-600 font-medium">your-domain.com/dashboard</span></p>
-              <p className="text-xs text-muted-foreground border-t pt-2 mt-2">Free plan: {pricing.free?.calls ?? 15} tool calls/month. Upgrade anytime for more.</p>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
     </div>
   );
 }
@@ -1526,59 +1175,6 @@ function IntegrationsTab() {
         </div>
       </div>
 
-      {/* ── Payment Providers ── */}
-      <div>
-        <div className="flex items-center gap-2 mb-1">
-          <CreditCard className="w-4 h-4 text-green-600" />
-          <h2 className="text-base font-semibold">Payment Providers</h2>
-        </div>
-        <p className="text-sm text-muted-foreground mb-4">
-          Configure at least one payment provider to accept subscriptions. Copy the webhook URL into each provider's dashboard.
-        </p>
-        <div className="grid md:grid-cols-3 gap-4">
-          <IntegrationCard
-            title="Stripe" icon="💳"
-            configured={stripeConfigured}
-            fields={[
-              { envKey: "STRIPE_SECRET_KEY", label: "Secret Key (sk_live_… or sk_test_…)" },
-              { envKey: "STRIPE_WEBHOOK_SECRET", label: "Webhook Secret (whsec_…)" },
-              { envKey: "STRIPE_PLUS_PRICE_ID", label: "Plus Plan Price ID (price_…)" },
-              { envKey: "STRIPE_PRO_PRICE_ID", label: "Pro Plan Price ID (price_…)" },
-              { envKey: "STRIPE_MAX_PRICE_ID", label: "Max Plan Price ID (price_…)" },
-            ]}
-            saved={saved} fromEnv={fromEnv}
-            webhookUrl={`${BASE}/api/payments/webhook`}
-            note="Get Secret Key from Stripe Dashboard → Developers → API Keys. Create recurring Products/Prices for each plan and copy the price_xxx IDs. Register the webhook URL above in Stripe Dashboard → Developers → Webhooks (listen for: checkout.session.completed, customer.subscription.updated, customer.subscription.deleted)."
-            consoleUrl="https://dashboard.stripe.com"
-          />
-          <IntegrationCard
-            title="Razorpay" icon="🪙"
-            configured={rzpConfigured}
-            fields={[
-              { envKey: "RAZORPAY_KEY_ID", label: "Key ID (rzp_live_… or rzp_test_…)" },
-              { envKey: "RAZORPAY_KEY_SECRET", label: "Key Secret" },
-              { envKey: "RAZORPAY_WEBHOOK_SECRET", label: "Webhook Secret" },
-            ]}
-            saved={saved} fromEnv={fromEnv}
-            webhookUrl={`${BASE}/api/payments/razorpay/webhook`}
-            note="Recommended for Indian market (UPI, cards, net banking). Get credentials from Razorpay Dashboard → Settings → API Keys."
-            consoleUrl="https://dashboard.razorpay.com"
-          />
-          <IntegrationCard
-            title="PayPal" icon="🅿️"
-            configured={ppConfigured}
-            fields={[
-              { envKey: "PAYPAL_CLIENT_ID", label: "Client ID" },
-              { envKey: "PAYPAL_CLIENT_SECRET", label: "Client Secret" },
-              { envKey: "PAYPAL_WEBHOOK_ID", label: "Webhook ID" },
-            ]}
-            saved={saved} fromEnv={fromEnv}
-            webhookUrl={`${BASE}/api/payments/paypal/webhook`}
-            note="Create an app at PayPal Developer Console. Use Sandbox credentials for testing, Live for production."
-            consoleUrl="https://developer.paypal.com/dashboard"
-          />
-        </div>
-      </div>
     </div>
   );
 }
@@ -2026,8 +1622,8 @@ const TAB_ICONS: Record<string, any> = {
 };
 
 const TAB_FROM_URL: Record<string, Tab> = {
-  overview: "Overview", users: "Users", payments: "Payments",
-  "payment-settings": "Payment Settings", integrations: "Integrations",
+  overview: "Overview", users: "Users",
+  integrations: "Integrations",
   "looker-templates": "Looker Templates",
   alerts: "Alerts", "tool-calls": "Tool Calls", "mcp-tools": "MCP Tools",
   "campaign-log": "Campaign Log", "asset-library": "Asset Library", "token-expiry": "Token Expiry",
@@ -2136,8 +1732,6 @@ export default function AdminPage() {
       <div>
         {activeTab === "Overview" && <OverviewTab />}
         {activeTab === "Users" && <UsersTab />}
-        {activeTab === "Payments" && <PaymentsTab />}
-        {activeTab === "Payment Settings" && <PaymentSettingsTab />}
         {activeTab === "Integrations" && <IntegrationsTab />}
         {activeTab === "Looker Templates" && <LookerTemplatesTab />}
         {activeTab === "Alerts" && <AlertsTab />}

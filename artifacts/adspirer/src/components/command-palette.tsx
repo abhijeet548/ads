@@ -43,7 +43,6 @@ const GROUPS: { heading: string; admin?: boolean; items: { label: string; to: st
     { label: "Team", to: "/team", icon: Users },
   ] },
   { heading: "Account", items: [
-    { label: "Plan & billing", to: "/billing", icon: CreditCard },
     { label: "My account", to: "/settings", icon: Settings, keywords: "password profile" },
     { label: "Help", to: "/docs", icon: BookOpen, keywords: "docs guide" },
     { label: "Use from Claude / ChatGPT", to: "/setup", icon: KeyRound, keywords: "mcp connector key" },

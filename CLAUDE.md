@@ -37,4 +37,5 @@ pnpm monorepo (Node 22+, TypeScript):
 ## Rules
 - Use pnpm only (npm/yarn are blocked by `preinstall`).
 - Never commit `.env` or real credentials; `.env.example` holds placeholders only.
-- Ad-platform and Stripe keys can also be set in the app under Admin → Integrations.
+- Ad-platform keys can also be set in the app under Administration → Keys & integrations.
+- Internal tool, not SaaS: no public sign-up (ALLOW_SIGNUP=true reopens it), no plans/billing/payments, no usage limits (ENFORCE_PLAN_LIMITS=true restores them). The admin adds users (Team or Administration → Users).

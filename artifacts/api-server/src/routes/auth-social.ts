@@ -48,6 +48,8 @@ function linkedinCreds() {
   };
 }
 
+class NotInvitedError extends Error {}
+
 async function findOrCreateUser(
   opts: { googleId?: string; facebookId?: string; linkedinId?: string; email: string; name?: string; avatarUrl?: string }
 ) {
@@ -75,18 +77,8 @@ async function findOrCreateUser(
     }
   }
 
-  if (!user) {
-    const [newUser] = await db.insert(users).values({
-      id: createId(),
-      email: email.toLowerCase(),
-      name: name ?? null,
-      ...(googleId && { googleId }),
-      ...(facebookId && { facebookId }),
-      ...(linkedinId && { linkedinId }),
-      avatarUrl: avatarUrl ?? null,
-    }).returning();
-    user = newUser;
-  }
+  // Internal tool: social login only signs in people the admin already added (no self sign-up).
+  if (!user) throw new NotInvitedError();
 
   return user;
 }
@@ -145,9 +137,9 @@ router.get("/google/callback", async (req, res) => {
 
     recordLogin(req, { userId: user.id, email: user.email, method: "google", success: true });
     req.session.userId = user.id;
-    req.session.save(() => res.redirect("/dashboard"));
-  } catch {
-    res.redirect("/sign-in?error=google_failed");
+    req.session.save(() => res.redirect("/chat"));
+  } catch (e) {
+    res.redirect(`/sign-in?error=${e instanceof NotInvitedError ? "not_invited" : "google_failed"}`);
   }
 });
 
@@ -201,9 +193,9 @@ router.get("/facebook/callback", async (req, res) => {
 
     recordLogin(req, { userId: user.id, email: user.email, method: "facebook", success: true });
     req.session.userId = user.id;
-    req.session.save(() => res.redirect("/dashboard"));
-  } catch {
-    res.redirect("/sign-in?error=facebook_failed");
+    req.session.save(() => res.redirect("/chat"));
+  } catch (e) {
+    res.redirect(`/sign-in?error=${e instanceof NotInvitedError ? "not_invited" : "facebook_failed"}`);
   }
 });
 
@@ -260,9 +252,9 @@ router.get("/linkedin/callback", async (req, res) => {
 
     recordLogin(req, { userId: user.id, email: user.email, method: "linkedin", success: true });
     req.session.userId = user.id;
-    req.session.save(() => res.redirect("/dashboard"));
-  } catch {
-    res.redirect("/sign-in?error=linkedin_failed");
+    req.session.save(() => res.redirect("/chat"));
+  } catch (e) {
+    res.redirect(`/sign-in?error=${e instanceof NotInvitedError ? "not_invited" : "linkedin_failed"}`);
   }
 });
 

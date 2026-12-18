@@ -42,16 +42,11 @@ export default function TermsPage() {
             </section>
 
             <section>
-              <h2 className="text-base font-bold text-zinc-900 dark:text-zinc-100 mb-2">4. Subscriptions &amp; Monthly Tool Quotas</h2>
-              <p className="mb-2">Digital Rubix Ads provides monthly tool call allowances based on your active plan tier:</p>
-              <ul className="list-disc pl-5 space-y-1.5">
-                <li><strong>Free Tier:</strong> 15 tool calls per month at $0/month.</li>
-                <li><strong>Plus Tier:</strong> 150 tool calls per month at $49/month ($39/mo billed annually).</li>
-                <li><strong>Pro Tier:</strong> 600 tool calls per month at $99/month ($79/mo billed annually).</li>
-                <li><strong>Max Tier:</strong> 3,000 tool calls per month at $199/month ($159/mo billed annually).</li>
-              </ul>
-              <p className="mt-3">
-                Monthly quotas reset on the 1st of each calendar month. Unused calls do not roll over. Subscriptions may be cancelled at any time via the self-service Stripe billing portal.
+              <h2 className="text-base font-bold text-zinc-900 dark:text-zinc-100 mb-2">4. Access</h2>
+              <p>
+                Digital Rubix Ads is an internal tool of Digital Rubix. Logins are created by the Digital Rubix admin for staff
+                and partners; there is no public sign-up and no subscription or usage fee. Ad spend is billed by the ad
+                platforms (Google, Meta) to the ad account owner, never by this tool.
               </p>
             </section>
 

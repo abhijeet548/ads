@@ -156,7 +156,8 @@ export async function authenticateMcpRequest(req: Request): Promise<AuthResult> 
     used = 0;
   }
 
-  if (used >= limit) {
+  // Internal tool: no plan limits. Usage is still counted for the activity log.
+  if (process.env.ENFORCE_PLAN_LIMITS === "true" && used >= limit) {
     return {
       ok: false,
       status: 429,

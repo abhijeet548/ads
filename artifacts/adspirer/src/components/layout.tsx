@@ -85,9 +85,8 @@ const NAV_GROUPS: NavGroup[] = [
     id: "workspace",
     name: "Account",
     icon: Settings,
-    info: "Your plan, login and help",
+    info: "Your login and help",
     items: [
-      { name: "Plan & billing", href: "/billing", info: "Your plan and invoices" },
       { name: "My account", href: "/settings", info: "Name, password and security" },
       { name: "Help", href: "/docs", info: "Step-by-step guides" },
     ],
@@ -126,7 +125,7 @@ function getBreadcrumb(path: string, searchStr?: string): { section: string; tit
   const crumbs: [string, string, string][] = [
     ["/dashboard", "Work", "Performance"], ["/factory", "Work", "Campaigns"], ["/chat", "Work", "Ads Assistant"],
     ["/onboarding", "Setup", "Connect an ad account"], ["/connections", "Setup", "Ad accounts"], ["/skills", "Setup", "AI rules & memory"], ["/team", "Setup", "Team"],
-    ["/billing", "Account", "Plan & billing"], ["/settings", "Account", "My account"], ["/docs", "Account", "Help"],
+    ["/settings", "Account", "My account"], ["/docs", "Account", "Help"],
     ["/prompts", "Advanced", "Prompt library"], ["/setup", "Advanced", "Use from Claude / ChatGPT"],
   ];
   const hit = crumbs.find(([p]) => path.startsWith(p));
@@ -209,7 +208,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
     if (path.startsWith("/admin")) return "admin-hub";
     if (path.startsWith("/onboarding") || path.startsWith("/connections") || path.startsWith("/skills") || path.startsWith("/team")) return "ad-networks";
     if (path.startsWith("/prompts") || path.startsWith("/setup")) return "intelligence";
-    if (path.startsWith("/billing") || path.startsWith("/settings") || path.startsWith("/docs")) return "workspace";
+    if (path.startsWith("/settings") || path.startsWith("/docs")) return "workspace";
     return "start";
   };
 
@@ -728,8 +727,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
               <NotificationsPopover
                 announcements={announcements}
                 onDismiss={dismissAnnouncement}
-                usedCalls={meData?.usage?.used}
-                limitCalls={meData?.usage?.limit}
               />
 
               {/* User Profile Popover (Matches Reference Image 3 & 4) */}

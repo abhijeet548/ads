@@ -224,54 +224,6 @@ export default function SettingsPage() {
         </CardContent>
       </Card>
 
-      {/* Subscription Quick Card */}
-      <Card className="shadow-xs border-zinc-200/80 dark:border-zinc-800">
-        <CardHeader className="pb-4 border-b">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <CreditCard className="w-4 h-4 text-blue-600" />
-              <CardTitle className="text-base font-semibold">Subscription &amp; Usage</CardTitle>
-            </div>
-            <Link href="/billing">
-              <Button size="sm" variant="ghost" className="h-7 text-xs text-blue-600 hover:text-blue-700">
-                Manage Plans &rarr;
-              </Button>
-            </Link>
-          </div>
-        </CardHeader>
-        <CardContent className="pt-5 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-semibold text-foreground text-sm">{planInfo.label} Plan</span>
-                <span className="text-xs text-muted-foreground font-mono">
-                  ({planInfo.calls.toLocaleString()} calls / mo)
-                </span>
-              </div>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                {usage.used.toLocaleString()} of {usage.limit.toLocaleString()} tool calls used in current cycle
-              </p>
-            </div>
-            {plan !== "max" && (
-              <Link href="/billing">
-                <Button size="sm" className="h-8 text-xs bg-blue-600 hover:bg-blue-700 text-white gap-1.5 shadow-xs">
-                  <Zap className="w-3.5 h-3.5" /> Upgrade Plan
-                </Button>
-              </Link>
-            )}
-          </div>
-          <div className="h-2 bg-zinc-100 dark:bg-zinc-800 rounded-full overflow-hidden">
-            <div
-              className={cn(
-                "h-full rounded-full transition-all duration-500",
-                usagePercent > 80 ? "bg-amber-500" : "bg-blue-600"
-              )}
-              style={{ width: `${Math.max(2, usagePercent)}%` }}
-            />
-          </div>
-        </CardContent>
-      </Card>
-
       {/* Security Section */}
       <Card className="shadow-xs border-zinc-200/80 dark:border-zinc-800">
         <CardHeader className="pb-4 border-b">

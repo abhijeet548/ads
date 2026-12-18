@@ -433,7 +433,7 @@ export default function DocsPage() {
             <h2 className="text-xl font-bold text-zinc-900 dark:text-zinc-100 mb-4">Quick start (5 minutes)</h2>
             <div className="space-y-3 mb-8">
               {[
-                "Sign up at digitalrubix.co and create your account",
+                "Get a login from your admin (Team), then sign in at digitalrubix.co",
                 "Go to Dashboard → Ad Networks and connect at least one ad account via OAuth",
                 "Go to Dashboard → API Keys and create an API key",
                 "Go to Dashboard → AI Client Setup, pick your AI client (Claude, Claude Code, ChatGPT, Cursor, Gemini CLI, Windsurf, VS Code, Cline, or Zed), and follow the steps",
@@ -731,7 +731,6 @@ export default function DocsPage() {
               {[
                 { q: "Is my ad account data secure?", a: "Yes. We use OAuth 2.0 exclusively — we never see your passwords. Access tokens are encrypted at rest using AES-256. You can revoke access at any time." },
                 { q: "Can I connect multiple ad accounts per platform?", a: "Yes. You can connect multiple accounts per platform. For example, if you manage multiple Google Ads accounts, connect all of them and your AI can query any of them." },
-                { q: "What happens when I hit my tool call limit?", a: "The MCP server returns a usage limit error. Your AI will inform you. Upgrade at any time from the Dashboard → Billing section." },
                 { q: "Does the AI have write access to my ad accounts?", a: "Write access depends on which OAuth scopes you authorize during the connect flow. You can grant read-only access if you prefer not to allow writes." },
                 { q: "Which AI assistants support MCP?", a: "Any MCP-compatible AI. Today we ship one-click setup for 9 clients: Claude (claude.ai), Claude Code, ChatGPT (Plus/Pro via Connectors), Cursor, Gemini CLI, Windsurf, VS Code (Copilot), Cline, and Zed." },
                 { q: "Can I revoke access at any time?", a: "Yes. Go to Dashboard → Ad Platforms and click Disconnect. You can also revoke access directly from the ad platform's security settings." },
@@ -747,11 +746,11 @@ export default function DocsPage() {
           </section>
 
           <div className="bg-blue-600 rounded-2xl p-8 text-center shadow-xs">
-            <h3 className="text-xl font-bold text-white mb-2">Ready to get started?</h3>
-            <p className="text-blue-100 mb-6 text-sm">Connect your first ad platform in minutes. Free plan — no credit card required.</p>
-            <Link href="/sign-up">
+            <h3 className="text-xl font-bold text-white mb-2">Ready to start?</h3>
+            <p className="text-blue-100 mb-6 text-sm">Open the Ads Assistant and tell it what you need. No login yet? Ask your admin.</p>
+            <Link href="/chat">
               <Button className="bg-white text-blue-600 hover:bg-blue-50 font-semibold rounded-xl shadow-xs">
-                Start for free <ArrowRight className="w-4 h-4 ml-2" />
+                Open the panel <ArrowRight className="w-4 h-4 ml-2" />
               </Button>
             </Link>
           </div>

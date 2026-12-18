@@ -82,9 +82,6 @@ export function NotificationsPopover({
               </Badge>
             )}
           </div>
-          <span className="text-[11px] text-muted-foreground font-mono">
-            {usedCalls !== undefined && limitCalls !== undefined ? `${usedCalls}/${limitCalls} calls` : "Active"}
-          </span>
         </div>
 
         <div className="max-h-80 overflow-y-auto divide-y divide-zinc-100 dark:divide-zinc-800 text-xs">

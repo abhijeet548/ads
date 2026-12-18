@@ -38,6 +38,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   google_not_configured: "Google sign-in is not configured yet. Please sign in with email.",
   google_denied: "Google sign-in was cancelled.",
   google_failed: "Google sign-in failed. Please try again or use email.",
+  not_invited: "This email is not added to the panel. Ask your admin to add you (Team), then sign in again.",
   facebook_not_configured: "Facebook sign-in is not configured yet.",
   facebook_denied: "Facebook sign-in was cancelled.",
   facebook_failed: "Facebook sign-in failed. Please try again.",
@@ -233,10 +234,7 @@ export default function SignInPage() {
         </div>
 
         <p className="text-center text-xs text-muted-foreground mt-6">
-          Don't have an account?{" "}
-          <Link href="/sign-up" className="text-blue-600 hover:underline font-semibold">
-            Start for free &rarr;
-          </Link>
+          Internal tool. No account? Ask your admin to add you.
         </p>
       </div>
     </div>

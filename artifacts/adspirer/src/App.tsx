@@ -6,20 +6,15 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider, useAuth } from "@/context/auth";
 
-import LandingPage from "@/pages/landing";
 import DashboardPage from "@/pages/dashboard";
 import ConnectionsPage from "@/pages/connections";
-import BillingPage from "@/pages/billing";
 import SetupPage from "@/pages/setup";
-import PricingPage from "@/pages/pricing";
 import SettingsPage from "@/pages/settings";
 import AdminPage from "@/pages/admin";
 import DocsPage from "@/pages/docs";
-import AboutPage from "@/pages/about";
 import PrivacyPage from "@/pages/privacy";
 import TermsPage from "@/pages/terms";
 import SignInPage from "@/pages/sign-in";
-import SignUpPage from "@/pages/sign-up";
 import OnboardingPage from "@/pages/onboarding";
 import PromptsPage from "@/pages/prompts";
 import SkillsPage from "@/pages/skills";
@@ -79,7 +74,7 @@ class ErrorBoundary extends React.Component<
 function HomeRedirect() {
   const { user, loading } = useAuth();
   if (loading) return null;
-  return user ? <Redirect to="/chat" /> : <LandingPage />;
+  return <Redirect to={user ? "/chat" : "/sign-in"} />;
 }
 
 // Team members (agency employees) work in the owner's workspace: pages about the owner's own setup
@@ -97,11 +92,13 @@ function AppRoutes() {
     <Switch>
       <Route path="/" component={HomeRedirect} />
       <Route path="/sign-in" component={SignInPage} />
-      <Route path="/sign-up" component={SignUpPage} />
-      <Route path="/pricing" component={PricingPage} />
+      {/* Internal tool: no public sign-up, pricing, about or billing pages. */}
+      <Route path="/sign-up">{() => <Redirect to="/sign-in" />}</Route>
+      <Route path="/pricing">{() => <Redirect to="/sign-in" />}</Route>
+      <Route path="/billing">{() => <Redirect to="/settings" />}</Route>
       <Route path="/docs" component={DocsPage} />
       <Route path="/docs/:slug" component={DocsPage} />
-      <Route path="/about" component={AboutPage} />
+      <Route path="/about">{() => <Redirect to="/sign-in" />}</Route>
       <Route path="/privacy" component={PrivacyPage} />
       <Route path="/terms" component={TermsPage} />
       <Route path="/onboarding">
@@ -118,9 +115,6 @@ function AppRoutes() {
       </Route>
       <Route path="/connections">
         {() => <ProtectedRoute component={ConnectionsPage} ownerOnly />}
-      </Route>
-      <Route path="/billing">
-        {() => <ProtectedRoute component={BillingPage} ownerOnly />}
       </Route>
       <Route path="/setup">
         {() => <ProtectedRoute component={SetupPage} ownerOnly />}

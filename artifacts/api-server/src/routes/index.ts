@@ -4,7 +4,6 @@ import authRouter from "./auth.js";
 import authSocialRouter from "./auth-social.js";
 import userRouter from "./user.js";
 import adminRouter from "./admin.js";
-import paymentsRouter from "./payments.js";
 import skillsRouter from "./skills.js";
 import lookerRouter from "./looker.js";
 import agenticRouter from "./agentic.js";
@@ -24,7 +23,7 @@ router.use("/auth", authRouter);
 router.use("/auth/social", authSocialRouter);
 router.use("/user", userRouter);
 router.use("/admin", adminRouter);
-router.use("/payments", paymentsRouter);
+// Payments removed: internal tool (no plans or billing). routes/payments.ts is kept unused for history.
 router.use("/skills", skillsRouter);
 router.use("/looker", lookerRouter);
 router.use("/agentic", agenticRouter);

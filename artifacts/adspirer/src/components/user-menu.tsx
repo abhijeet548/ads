@@ -38,7 +38,7 @@ export function UserMenu({
 }) {
   const [, setLocation] = useLocation();
   const displayName = user.name || user.email.split("@")[0];
-  const roleTitle = user.isAdmin ? "Super Admin" : `${user.plan ? user.plan.toUpperCase() : "FREE"} Tier`;
+  const roleTitle = user.isAdmin ? "Super Admin" : "Team";
 
   // Get initials (up to 2 letters)
   const getInitials = (nameStr: string) => {
@@ -104,7 +104,7 @@ export function UserMenu({
             className="flex items-center gap-2.5 px-3 py-2 rounded-xl cursor-pointer font-medium hover:bg-zinc-100 dark:hover:bg-zinc-800"
           >
             <Settings className="w-4 h-4 text-zinc-500" />
-            <span>Workspace Settings</span>
+            <span>My account</span>
           </DropdownMenuItem>
 
           <DropdownMenuItem
@@ -115,13 +115,6 @@ export function UserMenu({
             <span>Update Password</span>
           </DropdownMenuItem>
 
-          <DropdownMenuItem
-            onClick={() => setLocation("/billing")}
-            className="flex items-center gap-2.5 px-3 py-2 rounded-xl cursor-pointer font-medium hover:bg-zinc-100 dark:hover:bg-zinc-800"
-          >
-            <CreditCard className="w-4 h-4 text-zinc-500" />
-            <span>Billing &amp; Subscription</span>
-          </DropdownMenuItem>
         </div>
 
         <DropdownMenuSeparator className="my-1" />

@@ -24,6 +24,11 @@ function userPayload(user: any, admin: boolean) {
 }
 
 router.post("/signup", async (req, res) => {
+  // Internal tool: accounts are created by the admin (Administration → Users, or Team). ALLOW_SIGNUP=true re-opens it.
+  if (process.env.ALLOW_SIGNUP !== "true") {
+    res.status(403).json({ error: "Sign-up is closed. Ask your admin to add you (Administration → Users or Team)." });
+    return;
+  }
   const { email, password, name } = req.body;
   if (!email || !password) {
     res.status(400).json({ error: "Email and password are required" });

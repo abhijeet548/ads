@@ -1057,53 +1057,16 @@ function IntegrationsTab() {
         </Card>
       </div>
 
-      {/* ── Social Login ── */}
-      <div>
-        <div className="flex items-center gap-2 mb-1">
-          <ShieldCheck className="w-4 h-4 text-blue-600" />
-          <h2 className="text-base font-semibold">Social Login OAuth</h2>
+      {/* ── Sign-in ── */}
+      <div className="rounded-xl border bg-muted/30 p-4 text-sm">
+        <div className="flex items-center gap-2 font-semibold mb-1">
+          <ShieldCheck className="w-4 h-4 text-blue-600" /> Sign-in to the panel
         </div>
-        <p className="text-sm text-muted-foreground mb-4">
-          Allow users to sign in with Google, Facebook, or LinkedIn. Paste your credentials below — they're saved securely in the database.
+        <p className="text-muted-foreground">
+          People sign in with email + password, or with <b>Google</b> if their Google email is added in Team.
+          Google sign-in uses the same Google keys as below (no separate keys). It is {gConfigured ? <b className="text-emerald-600">on</b> : <b>off until the Google keys are added</b>}.
+          Facebook / LinkedIn sign-in is not used (internal tool).
         </p>
-        <div className="grid md:grid-cols-3 gap-4">
-          <IntegrationCard
-            title="Google" icon="🔵"
-            configured={gConfigured}
-            fields={[
-              { envKey: "GOOGLE_CLIENT_ID", label: "Client ID" },
-              { envKey: "GOOGLE_CLIENT_SECRET", label: "Client Secret" },
-            ]}
-            saved={saved} fromEnv={fromEnv}
-            callbackUrls={[{ label: "social login", url: `${BASE}/api/auth/social/google/callback` }]}
-            note="Create an OAuth 2.0 Client ID (Web application type) in Google Cloud Console. Enable the People API."
-            consoleUrl="https://console.cloud.google.com/apis/credentials"
-          />
-          <IntegrationCard
-            title="Facebook / Meta" icon="📘"
-            configured={metaConfigured}
-            fields={[
-              { envKey: "META_APP_ID", label: "App ID" },
-              { envKey: "META_APP_SECRET", label: "App Secret" },
-            ]}
-            saved={saved} fromEnv={fromEnv}
-            callbackUrls={[{ label: "social login", url: `${BASE}/api/auth/social/facebook/callback` }]}
-            note="Create a Meta App (Consumer type). Add Facebook Login product. Set Valid OAuth Redirect URIs."
-            consoleUrl="https://developers.facebook.com/apps"
-          />
-          <IntegrationCard
-            title="LinkedIn" icon="💼"
-            configured={liConfigured}
-            fields={[
-              { envKey: "LINKEDIN_CLIENT_ID", label: "Client ID" },
-              { envKey: "LINKEDIN_CLIENT_SECRET", label: "Client Secret" },
-            ]}
-            saved={saved} fromEnv={fromEnv}
-            callbackUrls={[{ label: "social login", url: `${BASE}/api/auth/social/linkedin/callback` }]}
-            note="Create a LinkedIn App. Request 'Sign In with LinkedIn using OpenID Connect' product."
-            consoleUrl="https://www.linkedin.com/developers/apps"
-          />
-        </div>
       </div>
 
       {/* ── Ad Platform OAuth ── */}
@@ -1125,7 +1088,7 @@ function IntegrationsTab() {
               { envKey: "GOOGLE_ADS_DEVELOPER_TOKEN", label: "Developer Token", helpUrl: "https://developers.google.com/google-ads/api/docs/get-started/dev-token", helpText: "Required to fetch your Google Ads customer accounts via API. Get it from Google Ads → Tools → API Center." },
             ]}
             saved={saved} fromEnv={fromEnv}
-            callbackUrls={[{ label: "ads connect", url: `${BASE}/api/oauth/google/callback` }]}
+            callbackUrls={[{ label: "ads connect", url: `${BASE}/api/oauth/google/callback` }, { label: "Google sign-in", url: `${BASE}/api/auth/social/google/callback` }]}
             note="Same credentials as Google Social Login. Enable 'Google Ads API' in Cloud Console. Developer Token is required for MCP tools to list/manage campaigns."
             extraSteps={["Enable 'Google Ads API' in API Library", "Add both callback URLs to Authorized Redirect URIs", "Get Developer Token from Google Ads → Tools → API Center"]}
             consoleUrl="https://console.cloud.google.com/apis/credentials"

@@ -30,24 +30,6 @@ function googleCreds() {
   };
 }
 
-function facebookCreds() {
-  const base = getBase();
-  return {
-    appId: process.env.META_APP_ID ?? "",
-    appSecret: process.env.META_APP_SECRET ?? "",
-    redirect: `${base}/api/auth/social/facebook/callback`,
-  };
-}
-
-function linkedinCreds() {
-  const base = getBase();
-  return {
-    clientId: process.env.LINKEDIN_CLIENT_ID ?? "",
-    clientSecret: process.env.LINKEDIN_CLIENT_SECRET ?? "",
-    redirect: `${base}/api/auth/social/linkedin/callback`,
-  };
-}
-
 class NotInvitedError extends Error {}
 
 async function findOrCreateUser(
@@ -143,119 +125,16 @@ router.get("/google/callback", async (req, res) => {
   }
 });
 
-// ─── Facebook / Meta ──────────────────────────────────────────────────────────
-
-router.get("/facebook", (req, res) => {
-  const { appId, appSecret, redirect } = facebookCreds();
-  if (!appId || !appSecret) {
-    res.redirect("/sign-in?error=facebook_not_configured");
-    return;
-  }
-  const state = randomUUID();
-  (req.session as any).socialState = state;
-  const url = new URL("https://www.facebook.com/v25.0/dialog/oauth");
-  url.searchParams.set("client_id", appId);
-  url.searchParams.set("redirect_uri", redirect);
-  url.searchParams.set("scope", "email,public_profile");
-  url.searchParams.set("state", state);
-  req.session.save(() => res.redirect(url.toString()));
+// Internal tool: only email + Google sign-in. Facebook / LinkedIn login were removed (they reused the ad-platform
+// app keys and need their own login review); old links just go back to sign-in.
+router.get(["/facebook", "/facebook/callback", "/linkedin", "/linkedin/callback"], (_req, res) => {
+  res.redirect("/sign-in?error=use_email_or_google");
 });
 
-router.get("/facebook/callback", async (req, res) => {
-  const { code, error, state } = req.query as Record<string, string>;
-  if (error || !code) { res.redirect("/sign-in?error=facebook_denied"); return; }
-  if (!verifyAndConsumeSocialState(req, state)) { res.redirect("/sign-in?error=facebook_failed"); return; }
-
-  const { appId, appSecret, redirect } = facebookCreds();
-  try {
-    const tokenRes = await fetch(
-      `https://graph.facebook.com/v25.0/oauth/access_token?${new URLSearchParams({
-        client_id: appId, client_secret: appSecret,
-        redirect_uri: redirect, code,
-      })}`
-    );
-    const tokens = await tokenRes.json() as any;
-    if (!tokens.access_token) throw new Error("No access token");
-
-    const profileRes = await fetch(
-      `https://graph.facebook.com/v25.0/me?fields=id,name,email,picture.type(large)&access_token=${tokens.access_token}`
-    );
-    const profile = await profileRes.json() as any;
-    if (!profile.id) throw new Error("No profile from Facebook");
-
-    const email = profile.email ?? `fb_${profile.id}@socialauth.digitalrubix.com`;
-    const user = await findOrCreateUser({
-      facebookId: profile.id,
-      email,
-      name: profile.name,
-      avatarUrl: profile.picture?.data?.url,
-    });
-
-    recordLogin(req, { userId: user.id, email: user.email, method: "facebook", success: true });
-    req.session.userId = user.id;
-    req.session.save(() => res.redirect("/chat"));
-  } catch (e) {
-    res.redirect(`/sign-in?error=${e instanceof NotInvitedError ? "not_invited" : "facebook_failed"}`);
-  }
-});
-
-// ─── LinkedIn ─────────────────────────────────────────────────────────────────
-
-router.get("/linkedin", (req, res) => {
-  const { clientId, clientSecret, redirect } = linkedinCreds();
-  if (!clientId || !clientSecret) {
-    res.redirect("/sign-in?error=linkedin_not_configured");
-    return;
-  }
-  const state = randomUUID();
-  (req.session as any).socialState = state;
-  const url = new URL("https://www.linkedin.com/oauth/v2/authorization");
-  url.searchParams.set("client_id", clientId);
-  url.searchParams.set("redirect_uri", redirect);
-  url.searchParams.set("response_type", "code");
-  url.searchParams.set("scope", "openid email profile");
-  url.searchParams.set("state", state);
-  req.session.save(() => res.redirect(url.toString()));
-});
-
-router.get("/linkedin/callback", async (req, res) => {
-  const { code, error, state } = req.query as Record<string, string>;
-  if (error || !code) { res.redirect("/sign-in?error=linkedin_denied"); return; }
-  if (!verifyAndConsumeSocialState(req, state)) { res.redirect("/sign-in?error=linkedin_failed"); return; }
-
-  const { clientId, clientSecret, redirect } = linkedinCreds();
-  try {
-    const tokenRes = await fetch("https://www.linkedin.com/oauth/v2/accessToken", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        grant_type: "authorization_code", code,
-        client_id: clientId, client_secret: clientSecret,
-        redirect_uri: redirect,
-      }),
-    });
-    const tokens = await tokenRes.json() as any;
-    if (!tokens.access_token) throw new Error("No access token");
-
-    const profileRes = await fetch("https://api.linkedin.com/v2/userinfo", {
-      headers: { Authorization: `Bearer ${tokens.access_token}` },
-    });
-    const profile = await profileRes.json() as any;
-    if (!profile.sub) throw new Error("No profile from LinkedIn");
-
-    const user = await findOrCreateUser({
-      linkedinId: profile.sub,
-      email: profile.email,
-      name: profile.name,
-      avatarUrl: profile.picture,
-    });
-
-    recordLogin(req, { userId: user.id, email: user.email, method: "linkedin", success: true });
-    req.session.userId = user.id;
-    req.session.save(() => res.redirect("/chat"));
-  } catch (e) {
-    res.redirect(`/sign-in?error=${e instanceof NotInvitedError ? "not_invited" : "linkedin_failed"}`);
-  }
+/** Which sign-in buttons the sign-in page should show. */
+router.get("/providers", (_req, res) => {
+  const { clientId, clientSecret } = googleCreds();
+  res.json({ google: !!(clientId && clientSecret) });
 });
 
 export default router;

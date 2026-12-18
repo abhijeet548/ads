@@ -433,7 +433,7 @@ export default function DocsPage() {
             <h2 className="text-xl font-bold text-zinc-900 dark:text-zinc-100 mb-4">Quick start (5 minutes)</h2>
             <div className="space-y-3 mb-8">
               {[
-                "Sign up at digitalrubix.com and create your account",
+                "Sign up at digitalrubix.co and create your account",
                 "Go to Dashboard → Ad Networks and connect at least one ad account via OAuth",
                 "Go to Dashboard → API Keys and create an API key",
                 "Go to Dashboard → AI Client Setup, pick your AI client (Claude, Claude Code, ChatGPT, Cursor, Gemini CLI, Windsurf, VS Code, Cline, or Zed), and follow the steps",

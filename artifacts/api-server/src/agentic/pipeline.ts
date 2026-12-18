@@ -262,8 +262,8 @@ export async function processJob(job: Job): Promise<void> {
         await updateRun(run.id, { validation: { ...(fresh.validation as object), verification, preflight } });
         const blocking = preflight.items.filter((i) => i.result === "fail" || i.result === "unknown");
         await log(preflight.ok ? "info" : "error",
-          preflight.ok ? `Go-live preflight: clear (${preflight.items.filter((i) => i.result === "warn").length} warning(s))`
-            : `Go-live preflight: ${blocking.length} item(s) must be fixed before approval: ${blocking.map((i) => i.label).join(", ")}`, preflight.items);
+          preflight.ok ? `Launch checklist: clear (${preflight.items.filter((i) => i.result === "warn").length} warning(s))`
+            : `Launch checklist: ${blocking.length} item(s) to fix before you turn it on: ${blocking.map((i) => i.label).join(", ")}`, preflight.items);
       } catch (err) {
         await log("info", `Post-build check could not run: ${(err as Error).message}`);
       }

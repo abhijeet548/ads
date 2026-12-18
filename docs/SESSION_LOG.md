@@ -344,6 +344,12 @@ broad scopes) with a new classic token with only "repo".
     3 ad groups, 17 keywords, 3 RSAs, 6 sitelinks, 6 callouts; launch checklist all green; approve refused; duplicate
     resubmit refused; check-now keeps it "Built PAUSED". Kept PAUSED for the owner to look at; remove after review.
     Fixed: B7 budget note was in USD → now in account currency (₹); go-live wording → "Launch checklist".
+  - Owner asked to point the test campaign at digitalrubix.co: .com build rejected + REMOVED in Google (24644047379);
+    rebuilt on .co (sitelinks /pricing, /docs, /about, /sign-up). A sitelink said "Prices in rupees" but .co pricing is
+    in USD → "Request changes" (revise) rebuild: reviewer note reached the composer as top priority; wrong build
+    24650527909 REMOVED. Current test campaign: 24644071886 "TEST - Digital Rubix - Google test run - Search v2",
+    PAUSED, all ad URLs https://digitalrubix.co. Remove after owner review. docs.tsx "Sign up at digitalrubix.co".
+    Note: .co returns 200 for any path (SPA), so the landing-page check cannot catch a wrong .co sub-page.
 
 ## Open items / next steps (updated 18 Dec 2026 night)
 1. Owner: change the admin password (gaurav@) — still the one shared in chat (verified it still works).

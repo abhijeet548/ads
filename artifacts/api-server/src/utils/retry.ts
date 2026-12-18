@@ -1,3 +1,4 @@
+import { explainError } from "./plainError.js";
 export interface RetryOptions {
   maxAttempts?: number;
   initialDelayMs?: number;
@@ -81,38 +82,7 @@ export function mcpSuccess(data: unknown, summary?: string): { content: Array<{ 
 
 export function formatApiError(platform: string, err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err);
-  // Match real HTTP statuses / platform codes only: a bare substring test made Meta's subcode 4834011 read as "401".
-  const status = (code: number) => new RegExp(`(error|status)\\s*\\(?${code}\\)?(?!\\d)`, "i").test(msg);
-
-  if (status(401) || /\bUnauthorized\b|invalid_token|invalid_grant|\(#190\)/i.test(msg)) {
-    return `${platform} API authentication failed. The OAuth token may have expired. Please reconnect your ${platform} account in the Digital Rubix dashboard.\n\nRaw error: ${msg}`;
-  }
-  if (/subcode 1404078|temporarily blocked|\(#368\)/i.test(msg)) {
-    return `${platform}: the platform has temporarily blocked the connected profile from this action (account restricted). This is not a setup or code problem — it usually lifts on its own within hours to a few days. Check Meta Business Support Home → Account quality for the profile that connected ${platform}, then try again.\n\nRaw error: ${msg}`;
-  }
-  if (/DEVELOPER_TOKEN_NOT_APPROVED/.test(msg)) {
-    return `${platform} API: Developer token not approved for this account type. The Digital Rubix developer token is currently at Basic access level, which only supports test accounts. To run campaigns on live accounts, the token needs Standard access (applied for via Google Ads API Center).\n\nRaw error: ${msg}`;
-  }
-  if (status(403) || /\bForbidden\b|PERMISSION_DENIED|\(#200\)|\(#10\)/.test(msg)) {
-    return `${platform} API access denied (403). This can mean: (1) the account lacks permissions for this operation, (2) the developer token access level is insufficient, or (3) the OAuth scope is missing.\n\nRaw error: ${msg}`;
-  }
-  if (status(429) || /rate limit|RESOURCE_EXHAUSTED|\(#(4|17|80004)\)/i.test(msg)) {
-    return `${platform} API rate limit exceeded. Wait a few seconds and try again.\n\nRaw error: ${msg}`;
-  }
-  if (status(404) || /\bnot found\b/i.test(msg)) {
-    return `${platform} API: Resource not found. Check that the IDs you provided are correct.\n\nRaw error: ${msg}`;
-  }
-  if (status(400) || /Bad Request|\(#100\)/.test(msg)) {
-    const google = platform.startsWith("Google");
-    const googleHint = google && /bidding|BIDDING|bid_strategy|biddingStrategy|CONVERSION|TARGET_C/.test(msg)
-      ? "\n\nThis looks like a bidding strategy issue: try MANUAL_CPC or MAXIMIZE_CLICKS, which work on accounts without conversion tracking history."
-      : google && /CANNOT_OPERATE_ON_SERVING_ACCOUNT|ACCOUNT_PAUSED/.test(msg)
-      ? "\n\nThe account is suspended or paused: campaigns cannot be enabled, but can still be created PAUSED."
-      : "";
-    return `${platform} API error (400): ${msg}${googleHint}`;
-  }
-  if (status(503) || /Service Unavailable|temporarily unavailable/i.test(msg)) {
-    return `${platform} API is temporarily unavailable. Try again in a moment.\n\nRaw error: ${msg}`;
-  }
-  return `${platform} API error: ${msg}`;
+  // Plain English first (people read this in chat and in the Factory); the raw text stays for support.
+  const e = explainError(msg) ?? { plain: "The ad platform returned an error.", action: "Retry once; if it fails again, share the technical details with support.", technical: msg };
+  return `${platform}: ${e.plain}${e.action ? `\nWhat to do: ${e.action}` : ""}\n\nTechnical details: ${msg}`;
 }

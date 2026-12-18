@@ -261,6 +261,12 @@ broad scopes) with a new classic token with only "repo".
   24637975914) and their budgets removed in 710-488-0929 (all PAUSED, ₹0 spend; one-off script, guarded on the
   "TEST - Digital Rubix" name + PAUSED). Their runs closed as rejected. Review queue is empty.
 
+- Plain-English errors: `api-server/src/utils/plainError.ts` (explainError rules for Google/Meta/network/login;
+  Meta's own error_user_msg preferred over the generic fallback). formatApiError now returns
+  "<Platform>: plain\nWhat to do: …\n\nTechnical details: raw". Healer and retry logic read `technicalPart()` only.
+  Factory API adds errorPlain / warningsPlain / events[].plain; UI component `friendly-error.tsx` folds raw text
+  under "Technical details". Post-build check wording made plain. To add a case: add a rule in plainError.ts.
+
 ## Open items / next steps (updated 18 Dec 2026 night)
 1. Owner: change the admin password (gaurav@) — still the one shared in chat (verified it still works).
 2. Owner: replace the mirror GitHub token with a "repo"-only token in /root/.config/drx/mirror-token.

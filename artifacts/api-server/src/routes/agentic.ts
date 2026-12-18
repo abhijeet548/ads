@@ -1,4 +1,5 @@
 import { runPreflight } from "../agentic/accountChecks.js";
+import { explainError, looksTechnical } from "../utils/plainError.js";
 import { actorOf } from "../lib/team.js";
 import { Router, type Request, type Response } from "express";
 import { randomUUID } from "crypto";
@@ -163,7 +164,7 @@ router.get("/runs", async (req, res) => {
     // The campaign's own name (from the spec) so bulk runs for one client can be told apart in lists.
     campaignName: sql<string | null>`${agentRuns.spec}->>'campaignName'`,
   }).from(agentRuns).where(and(...conds)).orderBy(desc(agentRuns.updatedAt)).limit(limit);
-  res.json({ runs });
+  res.json({ runs: runs.map((r) => ({ ...r, errorPlain: r.error ? explainError(r.error) : null })) });
 });
 
 router.get("/runs/:id", async (req, res) => {
@@ -172,7 +173,17 @@ router.get("/runs/:id", async (req, res) => {
   if (!run) { res.status(404).json({ error: "Run not found" }); return; }
   const events = await db.select().from(agentRunEvents).where(eq(agentRunEvents.runId, run.id)).orderBy(asc(agentRunEvents.id));
   const approvals = await db.select().from(agentApprovals).where(eq(agentApprovals.runId, run.id)).orderBy(asc(agentApprovals.id));
-  res.json({ run, events, approvals });
+  // Plain-English versions for people; the raw text stays in the original fields.
+  const warnings = ((run.validation as { warnings?: string[] } | null)?.warnings ?? []);
+  res.json({
+    run: {
+      ...run,
+      errorPlain: run.error ? explainError(run.error) : null,
+      warningsPlain: warnings.map((w) => (looksTechnical(w) ? explainError(w) : null)),
+    },
+    events: events.map((e) => ({ ...e, plain: e.type === "error" || looksTechnical(e.message) ? explainError(e.message) : null })),
+    approvals,
+  });
 });
 
 router.post("/runs/:id/review", async (req, res) => {

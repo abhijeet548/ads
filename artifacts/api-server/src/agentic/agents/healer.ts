@@ -1,3 +1,4 @@
+import { technicalPart } from "../../utils/plainError.js";
 import type { Entities } from "../types.js";
 
 /**
@@ -19,7 +20,8 @@ function nothingCreated(entities: Entities) {
 }
 
 export function diagnose(errorText: string, spec: unknown, entities: Entities, healsSoFar: string[]): HealResult {
-  const t = errorText.toLowerCase();
+  // Decide on the platform's raw text, not the plain-English explanation (its tips mention "reconnect", "policy"…).
+  const t = technicalPart(errorText).toLowerCase();
   const s = structuredClone(spec) as Record<string, any>;
 
   // Expired / revoked platform login

@@ -6,6 +6,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { FriendlyError, type PlainError } from "@/components/friendly-error";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
@@ -34,6 +35,7 @@ interface Run {
   id: string; batchId: string | null; kind: string; platform: string; campaignType: string;
   status: string; stage: string; error: string | null; brief: any; llmCostMicros: number;
   sourceCampaignId: string | null; createdAt: string; updatedAt: string; campaignName?: string | null;
+  errorPlain?: PlainError | null;
 }
 interface Playbook {
   key: string; id: number; version: number; name: string; platform: string; campaignType: string;
@@ -364,7 +366,7 @@ function RunsTable({ status, selectable, onOpen }: { status?: string; selectable
                 <div className="min-w-0 flex-1">
                   <div className="font-medium leading-snug break-words">{r.campaignName ?? `${r.brief?.businessName} — ${r.brief?.product}`}</div>
                   {r.campaignName && <div className="text-xs text-muted-foreground break-words">{r.brief?.businessName} — {r.brief?.product}</div>}
-                  {r.error && <div className="mt-1 text-xs text-red-600 line-clamp-2">{r.error}</div>}
+                  {r.error && <div className="mt-1 text-xs text-red-600 line-clamp-2"><FriendlyError text={r.error} plain={r.errorPlain} compact /></div>}
                   <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
                     <StatusBadge status={r.status} />
                     <code>{r.campaignType}</code>
@@ -391,7 +393,7 @@ function RunsTable({ status, selectable, onOpen }: { status?: string; selectable
                   <TableCell>
                     <div className="font-medium">{r.campaignName ?? `${r.brief?.businessName} — ${r.brief?.product}`}</div>
                     {r.campaignName && <div className="max-w-md truncate text-xs text-muted-foreground">{r.brief?.businessName} — {r.brief?.product}</div>}
-                    {r.error && <div className="max-w-md truncate text-xs text-red-600">{r.error}</div>}
+                    {r.error && <div className="max-w-md truncate text-xs text-red-600"><FriendlyError text={r.error} plain={r.errorPlain} compact /></div>}
                   </TableCell>
                   <TableCell><code className="text-xs">{r.campaignType}</code></TableCell>
                   <TableCell className="text-xs hidden xl:table-cell">{r.kind}</TableCell>
@@ -486,7 +488,7 @@ function RunSheet({ runId, onClose, onOpen }: { runId: string | null; onClose: (
                   )}
                   {!["optimize", "edit"].includes(run.kind) && <Preflight run={run} onRecheck={() => act.mutate({ path: "preflight" })} onConfirmQr={() => act.mutate({ path: "preflight", body: { confirmReraQr: true } })} pending={act.isPending} />}
                   {run.validation?.warnings?.length > 0 && (
-                    <div className="rounded bg-amber-50 p-2 text-xs"><b>Flags for reviewer:</b><ul className="list-disc pl-4">{run.validation.warnings.map((w: string, i: number) => <li key={i}>{w}</li>)}</ul></div>
+                    <div className="rounded bg-amber-50 p-2 text-xs text-amber-950 dark:bg-amber-950/40 dark:text-amber-100"><b>Flags for reviewer:</b><ul className="list-disc pl-4">{run.validation.warnings.map((w: string, i: number) => <li key={i}><FriendlyError text={w} plain={run.warningsPlain?.[i]} /></li>)}</ul></div>
                   )}
                   {me?.canApprove === false && <div className="rounded bg-muted/50 p-2 text-xs">{APPROVER_ONLY} You can still request changes or reject.</div>}
                   <Textarea placeholder="Notes (required for 'Request changes')" value={notes} onChange={(e) => setNotes(e.target.value)} />
@@ -506,7 +508,7 @@ function RunSheet({ runId, onClose, onOpen }: { runId: string | null; onClose: (
               {["live", "rejected", "failed"].includes(run.status) && !["optimize", "edit"].includes(run.kind) && <Button size="sm" variant="outline" onClick={() => act.mutate({ path: "recreate", body: { notes } })}>Recreate (new paused build)</Button>}
               {["queued", "running", "awaiting_review", "failed"].includes(run.status) && <Button size="sm" variant="ghost" onClick={() => act.mutate({ path: "cancel" })}>Cancel</Button>}
             </div>
-            {run.error && <div className="rounded bg-red-50 p-2 text-sm text-red-700">{run.error}</div>}
+            {run.error && <div className="rounded bg-red-50 p-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300"><FriendlyError text={run.error} plain={run.errorPlain} /></div>}
             {run.drift && (
               <div className="rounded border border-amber-300 bg-amber-50 p-2 text-xs">
                 <b>Changed directly in the ad platform</b> ({new Date(run.driftAt).toLocaleString()}):
@@ -515,9 +517,9 @@ function RunSheet({ runId, onClose, onOpen }: { runId: string | null; onClose: (
             )}
             {run.validation?.verification?.checked && (
               <div className={`text-xs ${run.validation.verification.complete === false ? "text-red-700" : "text-muted-foreground"}`}>
-                Post-build check: campaign {run.validation.verification.campaignFound ? "found" : "NOT found"}, status {run.validation.verification.status || "unknown"}
-                {run.validation.verification.found && <> · built: {Object.entries(run.validation.verification.found).map(([k, n]) => `${k} ${n}`).join(", ")}</>}
-                {run.validation.verification.gaps?.length > 0 && <> · <b>PARTIAL:</b> {run.validation.verification.gaps.join("; ")}</>}
+                After building, we checked the ad account: {run.validation.verification.campaignFound ? <>the campaign is there{run.validation.verification.status ? <> ({String(run.validation.verification.status).toLowerCase()})</> : null}</> : <b>the campaign was not found</b>}.
+                {run.validation.verification.found && <> It has {Object.entries(run.validation.verification.found).map(([k, n]) => `${n} ${String(k).replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase()}`).join(", ")}.</>}
+                {run.validation.verification.gaps?.length > 0 && <> <b>Something is missing:</b> {run.validation.verification.gaps.map((g: string) => g.replace(/expected (\d+), found (\d+)/, "planned $1, found $2")).join("; ")}. Rebuild, or add them in the ad account.</>}
               </div>
             )}
 
@@ -539,7 +541,8 @@ function RunSheet({ runId, onClose, onOpen }: { runId: string | null; onClose: (
                 <div className="space-y-1">
                   {data.events.map((e: any) => (
                     <details key={e.id} className={`rounded border p-2 text-xs ${e.type === "error" ? "border-red-300 bg-red-50" : ""}`}>
-                      <summary className="cursor-pointer"><span className="text-muted-foreground">{new Date(e.createdAt).toLocaleTimeString()} · {e.stage} · {e.type}</span> — {e.message}</summary>
+                      <summary className="cursor-pointer"><span className="text-muted-foreground">{new Date(e.createdAt).toLocaleTimeString()} · {e.stage} · {e.type}</span> — {e.plain ? <FriendlyError text={e.message} plain={e.plain} compact /> : e.message}</summary>
+                      {e.plain && <div className="my-1"><FriendlyError text={e.message} plain={e.plain} /></div>}
                       {e.data && <Json value={e.data} />}
                     </details>
                   ))}

@@ -35,7 +35,7 @@ pm2 save
 
 # Health check: say clearly if the new build did not come up.
 for i in $(seq 1 15); do
-  if curl -fsS -o /dev/null "http://127.0.0.1:8080/api/healthz"; then echo "Deploy OK: API healthy"; exit 0; fi
+  if curl -fsS -o /dev/null "http://127.0.0.1:8080/api/healthz"; then echo "Deploy OK: API healthy"; bash scripts/mirror-sync.sh >/dev/null 2>&1 || true; exit 0; fi
   sleep 2
 done
 echo "DEPLOY PROBLEM: API not healthy after restart. Check: pm2 logs rubix --lines 50" >&2

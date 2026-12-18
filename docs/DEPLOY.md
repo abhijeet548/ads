@@ -121,3 +121,9 @@ directly on the server. Day-to-day AI work (brain tasks) runs through the claude
 - Workspace `/opt/ads-assistant` (CLAUDE.md ads rules, `.claude/settings.json` tool allow/deny, `.mcp-panel.json`).
 - `.env`: `CHAT_CLAUDE_CODE=on`, `CHAT_CLAUDE_CODE_USERS=` (empty: users connect their own Claude in My Claude). `DRX_MCP_KEY` is no longer used (one-turn keys).
 - Uses the root Claude Code login. If it expires (`claude auth status`), run `claude` then `/login` on the server.
+
+## Second GitHub repo (mirror)
+- `abhijeetpandeywork/ads` (private) mirrors `abhijeet548/ads`: all branches + tags, force-updated.
+- `scripts/mirror-sync.sh`; cron `*/10 * * * *` as root (log `/var/log/drx-mirror.log`); also runs after deploy.
+- Token file `/root/.config/drx/mirror-token` (600). To replace the token: write the new one into that file
+  (`nano /root/.config/drx/mirror-token`), then `bash scripts/mirror-sync.sh` to test. Needs only the "repo" scope.

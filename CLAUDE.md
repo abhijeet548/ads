@@ -2,6 +2,9 @@
 
 ## Canonical repository
 - **All work happens in `abhijeet548/ads`** (https://github.com/abhijeet548/ads).
+- **Mirror:** `abhijeetpandeywork/ads` (private) gets a copy of every branch and tag via `scripts/mirror-sync.sh`
+  (cron every 10 min, also after each deploy). After `git push origin`, run `bash scripts/mirror-sync.sh`.
+  Its token lives only in `/root/.config/drx/mirror-token` (chmod 600). Never commit or print it.
 - `anuj395/digital-rubix-ads` is the old source repo. Treat it as read-only history; do not commit or push there.
 
 ## Stack

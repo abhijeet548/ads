@@ -221,6 +221,10 @@ logins still not built (terms). Mic button with EN/Hindi. Checked on phone + des
 **Voice v2**: AI voice via Gemini (tone → "?", Hinglish) when a Gemini key exists; better free browser voice otherwise
 (auto ?/., spoken commands, Hindi→Hinglish). Unit-tested sentences; endpoint 401/409/400 checked. Owner will add keys.
 
+**Second repo**: private mirror `abhijeetpandeywork/ads`, synced every 10 min + after deploys. Voice simplified to one
+free setup (browser, Hinglish, auto "?"/"."). TODO owner: replace the mirror token (it was pasted in chat and has very
+broad scopes) with a new classic token with only "repo".
+
 ## Owner preferences for working style
 - Writes in Hinglish; wants autonomous "do needful" work with decisions taken and explained briefly.
 - Hard rule: nothing that spends money goes live without his review (everything built PAUSED).

@@ -28,6 +28,7 @@ function buildPromptLibrary() {
   const missing: string[] = [];
   const platforms = Object.entries(catalog).map(([platform, tools]) => ({
     platform,
+    tools: tools.map((t) => ({ name: t.name, desc: (t.description ?? "").split(/(?<=\.)\s/)[0] })),
     prompts: tools.flatMap((t) => {
       known.add(t.name);
       const curated = byTool.get(t.name);

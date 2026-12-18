@@ -24,7 +24,7 @@ Follow these steps systematically:
 Always start by checking connection status:
 - Call \`get_connections_status\`
 - Returns connected ad accounts, tokens health, and native currencies
-- Call \`list_user_skills\` to load the user's custom brand rules, geo bounds, and bidding preferences.
+- Call \`get_user_skills\` to load the user's custom brand rules, geo bounds, and bidding preferences.
 
 ### Step 2: Understand Business Context
 If no profile is stored:
@@ -36,9 +36,9 @@ If no profile is stored:
 - Meta Ads: \`meta_get_insights\`, \`meta_analyze_wasted_spend\`, \`meta_detect_creative_fatigue\`
 - LinkedIn Ads: \`linkedin_get_analytics\`, \`linkedin_analyze_wasted_spend\`
 - TikTok Ads: \`tiktok_get_reports\`, \`tiktok_analyze_wasted_spend\`
-- Amazon Ads: \`amazon_get_performance\`, \`amazon_analyze_acos\`
+- Amazon Ads: \`amazon_get_performance\`, \`amazon_find_wasted_spend\`
 - Microsoft Ads: \`microsoft_get_performance\`
-- ChatGPT Ads: \`chatgpt_get_campaign_status\`
+- ChatGPT Ads: \`chatgpt_get_performance\`
 
 ### Step 4: Campaign Creation Safeguards
 1. Never create a campaign without user confirmation of: Daily Budget, Target Locations, Objective, and Landing Page.
@@ -134,7 +134,7 @@ const AI_CLIENTS: ClientConfig[] = [
       },
       {
         title: "Verify MCP Tool List",
-        desc: "Run `claude mcp list` in terminal — confirm 'digitalrubix' appears with 253 live tools.",
+        desc: "Run `claude mcp list` in terminal — confirm 'digitalrubix' appears with its live tools.",
       },
       {
         title: "Execute Ad Workflows",
@@ -244,6 +244,13 @@ export default function SetupPage() {
   const [copiedType, setCopiedType] = useState<string | null>(null);
   const [newlyGeneratedKey, setNewlyGeneratedKey] = useState<string | null>(null);
   const queryClient = useQueryClient();
+  // Live tool count (same data as the Prompt Library), never a hard-coded number.
+  const { data: toolLib } = useQuery<{ totalTools: number }>({
+    queryKey: ["prompt-library"],
+    queryFn: async () => { const r = await fetch("/api/user/prompt-library", { credentials: "include" }); if (!r.ok) throw new Error("tools"); return r.json(); },
+    staleTime: 10 * 60_000,
+  });
+  const toolCount = toolLib?.totalTools ?? 0;
 
   const { data: meData } = useQuery({
     queryKey: ["me"],
@@ -322,7 +329,7 @@ export default function SetupPage() {
           </Badge>
         </div>
         <p className="text-sm text-muted-foreground mt-1.5 max-w-2xl">
-          Connect your favorite AI assistant to Digital Rubix in 30 seconds. Your AI will gain 253 live tools across Google, Meta, LinkedIn, TikTok, Amazon, ChatGPT, and Microsoft Ads.
+          Connect your favorite AI assistant to Digital Rubix in 30 seconds. Your AI will gain {toolCount || "all"} live tools across Google, Meta, LinkedIn, TikTok, Amazon, ChatGPT, and Microsoft Ads.
         </p>
       </div>
 
@@ -472,7 +479,7 @@ export default function SetupPage() {
                     </div>
                     <div className="flex items-center justify-between">
                       <span>Live Tools Count</span>
-                      <span className="font-semibold text-blue-600 dark:text-blue-400">253 Tools</span>
+                      <span className="font-semibold text-blue-600 dark:text-blue-400">{toolCount ? `${toolCount} Tools` : "All tools"}</span>
                     </div>
                     <div className="flex items-center justify-between">
                       <span>Connected Networks</span>

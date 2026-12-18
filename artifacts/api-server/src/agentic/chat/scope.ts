@@ -107,7 +107,7 @@ ${lines.join("\n")}
 - For several accounts, prepare one operation per account and campaign, each with its own adAccountId and that account's currency.${scope.mode === "bulk" ? `\n- This is a BULK SHEET chat (${scope.bulk?.name ?? "sheet"}, ${scope.bulk?.rows ?? "?"} rows). The sheet was checked by the system; help the user fix red rows. Rows are submitted from the sheet preview, not retyped.` : ""}`;
 }
 
-const GOOGLE_ACCOUNT_FREE = new Set(["google_list_accounts", "google_get_account_hierarchy"]);
+const GOOGLE_ACCOUNT_FREE = new Set(["google_list_accounts"]);
 const SWITCH_TOOLS = new Set(["google_switch_account"]);
 const META_ACCOUNT_ARGS = ["accountId", "adAccountId", "ad_account_id"];
 

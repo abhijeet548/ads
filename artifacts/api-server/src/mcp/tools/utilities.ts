@@ -266,7 +266,7 @@ export function registerUtilityTools(server: McpServer, auth: AuthContext) {
               meta_ads: ["meta_list_campaigns (check optimization_goal)", "meta_create_custom_audience (pixel-based retargeting)"],
               linkedin_ads: ["linkedin_list_conversions (check active conversions)"],
               tiktok_ads: ["tiktok_get_reports (check conversions column)"],
-              amazon_ads: ["amazon_get_performance (check orders & ACOS)", "amazon_search_terms_report (sales & conversion rate)"],
+              amazon_ads: ["amazon_get_performance (check orders & ACOS)", "amazon_find_wasted_spend (search terms with spend but no sales)"],
               microsoft_ads: ["microsoft_get_performance (check conversions & CPA)"],
               chatgpt_ads: ["chatgpt_get_performance (check assisted conversions)"],
             } as Record<string, string[]>)[p] ?? [],

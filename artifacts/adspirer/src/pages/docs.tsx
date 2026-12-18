@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useParams } from "wouter";
 import { Button } from "@/components/ui/button";
 import { ArrowRight, BookOpen, Search, Shield } from "lucide-react";
@@ -66,16 +67,6 @@ const PLATFORM_DOCS = [
       { title: "Connect in Dashboard", desc: "Go to your Digital Rubix dashboard → Ad Networks → Onboarding Wizard or Connected Accounts → Google Ads → Connect. Authorize access. You can connect multiple accounts." },
       { title: "Test with your AI", desc: 'Ask your AI: "List my Google Ads campaigns" — you should see real campaign data returned.' },
     ],
-    tools: [
-      { name: "list_google_campaigns",   desc: "List all campaigns with status, budget, performance" },
-      { name: "get_google_campaign",     desc: "Get detailed info about a specific campaign" },
-      { name: "pause_google_campaign",   desc: "Pause a running campaign" },
-      { name: "enable_google_campaign",  desc: "Enable a paused campaign" },
-      { name: "update_google_budget",    desc: "Update the daily budget for a campaign" },
-      { name: "get_google_performance",  desc: "Get performance report (clicks, impressions, cost, conversions)" },
-      { name: "list_google_keywords",    desc: "List keywords for a campaign or ad group" },
-      { name: "get_google_accounts",     desc: "List all connected Google Ads accounts" },
-    ],
     scopes: ["https://www.googleapis.com/auth/adwords", "openid", "email", "profile"],
   },
   {
@@ -92,16 +83,6 @@ const PLATFORM_DOCS = [
       { title: "Connect in Dashboard", desc: "Go to Dashboard → Ad Networks → Meta Ads → Connect. Authorize access to your Facebook Pages and ad accounts." },
       { title: "Test with your AI", desc: 'Ask: "List my Meta ad campaigns" to verify the connection.' },
     ],
-    tools: [
-      { name: "list_meta_campaigns",   desc: "List all Meta ad campaigns across accounts" },
-      { name: "get_meta_campaign",     desc: "Get campaign details including objective and budget" },
-      { name: "pause_meta_campaign",   desc: "Pause an active campaign" },
-      { name: "enable_meta_campaign",  desc: "Reactivate a paused campaign" },
-      { name: "list_meta_adsets",      desc: "List ad sets within a campaign" },
-      { name: "get_meta_insights",     desc: "Fetch performance insights (reach, impressions, spend, ROAS)" },
-      { name: "create_meta_campaign",  desc: "Create a new ad campaign with specified objective" },
-      { name: "update_meta_budget",    desc: "Update campaign or ad set budget" },
-    ],
     scopes: ["ads_management", "ads_read", "business_management", "read_insights"],
   },
   {
@@ -116,15 +97,6 @@ const PLATFORM_DOCS = [
       { adminOnly: true, title: "Copy Client ID and Secret", desc: "From the Auth tab, copy Client ID and Client Secret. Add in Admin → Integrations as LINKEDIN_CLIENT_ID and LINKEDIN_CLIENT_SECRET." },
       { title: "Connect in Dashboard", desc: "Go to Dashboard → Ad Networks → LinkedIn Ads → Connect. Authorize Digital Rubix to access your Campaign Manager." },
       { title: "Test with your AI", desc: 'Ask: "Show my LinkedIn Ads campaigns" to verify.' },
-    ],
-    tools: [
-      { name: "list_linkedin_campaigns",  desc: "List LinkedIn ad campaigns" },
-      { name: "get_linkedin_campaign",    desc: "Get campaign details" },
-      { name: "pause_linkedin_campaign",  desc: "Pause a campaign" },
-      { name: "enable_linkedin_campaign", desc: "Enable a paused campaign" },
-      { name: "get_linkedin_analytics",   desc: "Get campaign analytics (impressions, clicks, spend)" },
-      { name: "list_linkedin_accounts",   desc: "List all accessible ad accounts" },
-      { name: "update_linkedin_budget",   desc: "Update campaign budget" },
     ],
     scopes: ["r_ads", "rw_ads", "r_ads_reporting"],
   },
@@ -141,15 +113,6 @@ const PLATFORM_DOCS = [
       { title: "Connect in Dashboard", desc: "Go to Dashboard → Ad Networks → TikTok Ads → Connect. Authorize Digital Rubix to access your TikTok Ads Manager." },
       { title: "Test with your AI", desc: 'Ask: "List my TikTok Ads campaigns" to verify.' },
     ],
-    tools: [
-      { name: "list_tiktok_campaigns",  desc: "List TikTok ad campaigns" },
-      { name: "get_tiktok_campaign",    desc: "Get campaign details" },
-      { name: "pause_tiktok_campaign",  desc: "Pause an active campaign" },
-      { name: "enable_tiktok_campaign", desc: "Enable a paused campaign" },
-      { name: "get_tiktok_reports",     desc: "Fetch performance reports" },
-      { name: "list_tiktok_adgroups",   desc: "List ad groups within a campaign" },
-      { name: "update_tiktok_budget",   desc: "Update campaign budget" },
-    ],
     scopes: ["advertiser_read", "advertiser_write", "report_read"],
   },
   {
@@ -163,15 +126,6 @@ const PLATFORM_DOCS = [
       { title: "Connect in Dashboard", desc: "Go to Dashboard → Ad Platforms → Amazon Ads → Connect. Authorize Digital Rubix to access your Sponsored Products & Brands." },
       { title: "Test with your AI", desc: 'Ask: "What is my Amazon Ads ACOS and top search terms this month?" to verify.' },
     ],
-    tools: [
-      { name: "amazon_get_performance", desc: "Fetch impressions, clicks, spend, sales, and ACOS" },
-      { name: "amazon_list_campaigns", desc: "List Sponsored Products, Sponsored Brands, and Display campaigns" },
-      { name: "amazon_analyze_acos", desc: "Identify keywords burning spend above target ACOS" },
-      { name: "amazon_update_keyword_bids", desc: "Adjust keyword CPC bids based on conversion rate" },
-      { name: "amazon_add_negative_keywords", desc: "Add non-converting search terms as negative keywords" },
-      { name: "amazon_pause_campaign", desc: "Pause underperforming Amazon campaigns" },
-      { name: "amazon_enable_campaign", desc: "Activate paused campaigns" },
-    ],
     scopes: ["advertising::campaign_management"],
   },
   {
@@ -182,11 +136,6 @@ const PLATFORM_DOCS = [
     steps: [
       { title: "Connect via Digital Rubix Hub", desc: "Link your ChatGPT Ads placement connector directly from Onboarding or Connections." },
       { title: "Test with your AI", desc: 'Ask: "Check active conversational sponsor placements on ChatGPT" to verify.' },
-    ],
-    tools: [
-      { name: "chatgpt_get_campaign_status", desc: "Check native search sponsor placements and impressions" },
-      { name: "chatgpt_list_placements", desc: "List conversational keyword targets and click-through rates" },
-      { name: "chatgpt_update_budget", desc: "Adjust daily allocation for conversational sponsor bids" },
     ],
     scopes: ["chatgpt_ads_read", "chatgpt_ads_manage"],
   },
@@ -199,12 +148,6 @@ const PLATFORM_DOCS = [
       { adminOnly: true, title: "Create Microsoft Advertising Developer Token", desc: "Go to developer.microsoftadvertising.com and obtain a developer token for Bing Ads." },
       { title: "Connect in Dashboard", desc: "Go to Dashboard → Ad Platforms → Microsoft Ads → Connect. Authorize your Bing search account." },
       { title: "Test with your AI", desc: 'Ask: "List my Bing search campaigns and LinkedIn audience targeting" to verify.' },
-    ],
-    tools: [
-      { name: "microsoft_get_performance", desc: "Fetch Bing search impressions, clicks, spend, and conversions" },
-      { name: "microsoft_list_campaigns", desc: "List active search and shopping campaigns" },
-      { name: "microsoft_update_budget", desc: "Update daily and shared budgets across Bing campaigns" },
-      { name: "microsoft_set_targeting", desc: "Configure LinkedIn industry, job function, and company profile targeting on Bing search" },
     ],
     scopes: ["msads.manage"],
   },
@@ -304,6 +247,18 @@ export default function DocsPage() {
   const params = useParams<{ slug?: string }>();
   const slug = params?.slug ?? "";
   const { user } = useAuth();
+  // Tool list comes live from the server, so Help never shows a tool that does not exist.
+  const { data: live } = useQuery<{ totalTools: number; platforms: { platform: string; tools: { name: string; desc: string }[] }[] }>({
+    queryKey: ["prompt-library"],
+    enabled: !!user,
+    queryFn: async () => {
+      const r = await fetch("/api/user/prompt-library", { credentials: "include" });
+      if (!r.ok) throw new Error("tools");
+      return r.json();
+    },
+    staleTime: 10 * 60_000,
+  });
+  const liveTools = (docId: string) => live?.platforms.find((g) => g.platform === docId.replace("-ads", "_ads"))?.tools ?? [];
   const isAdmin = user?.isAdmin === true;
 
   const [activeSection, setActiveSection] = useState("introduction");
@@ -549,9 +504,12 @@ export default function DocsPage() {
                     </ul>
                   </div>
                   <div className="bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 rounded-2xl p-5 shadow-2xs">
-                    <h4 className="font-semibold text-zinc-900 dark:text-zinc-100 mb-3">Available MCP Tools</h4>
-                    <ul className="space-y-2">
-                      {platform.tools.map((t) => (
+                    <h4 className="font-semibold text-zinc-900 dark:text-zinc-100 mb-3">
+                      AI tools {user ? <span className="text-xs font-normal text-muted-foreground">({liveTools(platform.id).length}, live list)</span> : null}
+                    </h4>
+                    {!user && <p className="text-xs text-muted-foreground">Sign in to see the live list of tools.</p>}
+                    <ul className="space-y-2 max-h-80 overflow-y-auto pr-1">
+                      {liveTools(platform.id).map((t) => (
                         <li key={t.name}>
                           <code className="text-xs bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 px-1.5 py-0.5 rounded font-mono">{t.name}</code>
                           <span className="text-xs text-muted-foreground ml-2">{t.desc}</span>

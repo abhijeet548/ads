@@ -123,7 +123,7 @@ const DEFAULT_SKILLS = [
     id: "d11",
     name: "Load Custom Skills Session Hook",
     description: "Always load user skills at the start of every session",
-    content: "At the start of every session, call list_user_skills to load the user's custom brand standards, compliance rules, and campaign preferences before executing any tool actions.",
+    content: "At the start of every session, call get_user_skills to load the user's custom brand standards, compliance rules, and campaign preferences before executing any tool actions.",
     category: "general",
   },
 ];

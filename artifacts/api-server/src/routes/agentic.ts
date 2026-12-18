@@ -182,6 +182,10 @@ router.get("/runs", async (req, res) => {
     createdAt: agentRuns.createdAt, updatedAt: agentRuns.updatedAt,
     // The campaign's own name (from the spec) so bulk runs for one client can be told apart in lists.
     campaignName: sql<string | null>`${agentRuns.spec}->>'campaignName'`,
+    // For plain lists: which ad account, the name in the ad platform (imports), and whether it is on there.
+    adAccountId: agentRuns.adAccountId,
+    importedName: sql<string | null>`${agentRuns.createdEntities}->>'importedName'`,
+    platformStatus: sql<string | null>`coalesce(${agentRuns.createdEntities}->'__snapshot'->'state'->'campaign'->>'effective_status', ${agentRuns.createdEntities}->'__snapshot'->'state'->'campaign'->>'status', ${agentRuns.createdEntities}->>'liveStatus')`,
   }).from(agentRuns).where(and(...conds)).orderBy(desc(agentRuns.updatedAt)).limit(limit);
   res.json({ runs: runs.map((r) => ({ ...r, errorPlain: r.error ? explainError(r.error) : null })) });
 });

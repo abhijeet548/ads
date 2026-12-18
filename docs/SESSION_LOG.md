@@ -350,6 +350,18 @@ broad scopes) with a new classic token with only "repo".
     24650527909 REMOVED. Current test campaign: 24644071886 "TEST - Digital Rubix - Google test run - Search v2",
     PAUSED, all ad URLs https://digitalrubix.co. Remove after owner review. docs.tsx "Sign up at digitalrubix.co".
     Note: .co returns 200 for any path (SPA), so the landing-page check cannot catch a wrong .co sub-page.
+  - Campaign Factory redesigned for non-experts (owner: "laymen unfriendly, rehaul, detailed but simple"):
+    4 tabs instead of 7 — Home (Needs you / Being built / Live cards + to-do list with one-line next step),
+    New campaign (chat / short form / spreadsheet as 3 choices), My campaigns (one list: search, account filter,
+    groups; edits/optimisations shown as "N changes waiting" on their campaign), Settings (bring in campaigns,
+    all activity, knowledge, playbooks, AI keys, AI cost). No engine words on screen (run/kind/stage/type codes).
+    Detail panel: "What happens next", decision card, "Change or improve this campaign", plain "What will run"
+    (ad groups, keywords with match type, headlines, texts, sitelinks, callouts, negatives, bidding in words, ₹),
+    plain change proposal, timeline; raw JSON folded under "Expert details". Form: account dropdown (currency from
+    the account), 5 basics, type-specific fields, optional folded. New `components/factory-plain.tsx`.
+    /runs list now returns adAccountId, importedName, platformStatus.
+  - Optimiser schedule only picks campaigns switched ON in the platform (22 of 30 imports are paused → no more
+    daily brain tasks for them). A live campaign being optimised keeps showing as "Live · being optimised".
 
 ## Open items / next steps (updated 18 Dec 2026 night)
 1. Owner: change the admin password (gaurav@) — still the one shared in chat (verified it still works).

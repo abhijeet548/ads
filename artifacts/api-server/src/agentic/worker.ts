@@ -73,6 +73,10 @@ async function scheduleOptimizations() {
   const { rows } = await pool.query(
     `SELECT r.id, r.platform, r.ad_account_id, r.user_id FROM agent_runs r
      WHERE r.status = 'live' AND r.kind IN ('create','recreate','import')
+       -- Only campaigns that are switched on in the ad platform: optimising a paused campaign gives nothing to learn from.
+       AND upper(coalesce(r.created_entities->'__snapshot'->'state'->'campaign'->>'effective_status',
+                          r.created_entities->'__snapshot'->'state'->'campaign'->>'status',
+                          r.created_entities->>'liveStatus', 'ENABLED')) IN ('ENABLED','ACTIVE')
        AND r.updated_at < NOW() - ($1 || ' hours')::interval
        AND NOT EXISTS (SELECT 1 FROM agent_jobs j WHERE j.run_id = r.id AND j.stage = 'optimize' AND j.status IN ('pending','running'))
        AND NOT EXISTS (SELECT 1 FROM agent_runs c WHERE c.source_campaign_id = r.id AND c.kind = 'optimize' AND c.status = 'awaiting_review')

@@ -14,7 +14,8 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
 import { Link } from "wouter";
-import { Bot, CheckCircle2, XCircle, RotateCcw, Upload, KeyRound, BookOpen, Rocket, ListChecks, Factory, MessageSquare, FileText, Library, Megaphone, AlertTriangle, Send, Download } from "lucide-react";
+import { Bot, CheckCircle2, XCircle, RotateCcw, Upload, KeyRound, BookOpen, Rocket, ListChecks, Factory, MessageSquare, FileText, Library, Megaphone, Download, Settings2 } from "lucide-react";
+import { CHANGE, PLATFORM_NAME, CampaignRow, PlainProposal, PlainSpec, PlainTimeline, StatusPill, SummaryCards, accountLabel, campaignTitle, groupOf, plainStatus, typeName, useAccountMap, useCampaignFilters, type Group, type PlainAccount, type PlainRun } from "@/components/factory-plain";
 
 // ───────────── API ─────────────
 
@@ -111,66 +112,133 @@ const CHANGE_KINDS = new Set(["edit", "optimize"]);
 export default function FactoryPage() {
   const [openRun, setOpenRun] = useState<string | null>(null);
   const live = useLiveUpdates();
+  const [tab, setTab] = useState("home");
+  const [listGroup, setListGroup] = useState<Group | "all">("all");
   const { data: stats } = useQuery({ queryKey: ["agentic-stats"], queryFn: () => api("/stats"), refetchInterval: 60000 });
-  // Open on the review queue when something is waiting; otherwise on "Create & change".
-  const [tab, setTab] = useState<string | null>(null);
-  useEffect(() => { if (tab === null && stats) setTab(stats?.runs?.awaiting_review ? "review" : "new"); }, [stats, tab]);
+  const { data: runsData } = useQuery<{ runs: PlainRun[] }>({ queryKey: ["agentic-runs", "plain"], queryFn: () => api("/runs?limit=1000"), refetchInterval: 60000 });
+  const { data: pb } = useQuery<{ playbooks: Playbook[] }>({ queryKey: ["playbooks"], queryFn: () => api("/playbooks") });
+  const { map: accounts } = useAccountMap();
+  const runs = runsData?.runs ?? [];
+  const playbooks = pb?.playbooks;
+  const showList = (g: Group | "all") => { setListGroup(g); setTab("campaigns"); };
 
   return (
     <div className="space-y-4 sm:space-y-6">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold flex items-center gap-2"><Factory className="h-6 w-6" /> Campaign Factory</h1>
-          <p className="text-sm text-muted-foreground">
-            Agents plan, write and build campaigns PAUSED, following your playbooks. You switch new campaigns on yourself in Google Ads / Meta.
-          </p>
+          <h1 className="flex items-center gap-2 text-2xl font-semibold"><Factory className="h-6 w-6" /> Campaign Factory</h1>
+          <p className="text-sm text-muted-foreground">Tell it what you need. It builds the campaign PAUSED and checks it. You switch it on yourself in Google Ads or Meta.</p>
         </div>
-        <div className="flex flex-wrap gap-1.5 text-xs sm:gap-2 sm:text-sm">
-          <div className="rounded border px-3 py-1">{live ? "● live" : "○ offline"}</div>
-          {["running", "queued", "awaiting_brain", "needs_input", "awaiting_review", "live", "failed"].map((s) => (
-            <div key={s} className="rounded border px-3 py-1"><StatusBadge status={s} /> <b>{stats?.runs?.[s] ?? 0}</b></div>
-          ))}
-          <div className="rounded border px-3 py-1">AI cost <b>${(stats?.llmCostUsd ?? 0).toFixed(2)}</b></div>
-        </div>
+        <span className="text-xs text-muted-foreground">{live ? "● Updates live" : "○ Reconnecting…"}</span>
       </div>
 
       {(stats?.runs?.awaiting_brain ?? 0) > 0 && (
-        <div className="flex flex-col gap-2 rounded-lg border border-violet-300 bg-violet-50 p-3 text-sm sm:flex-row sm:items-center sm:justify-between">
-          <span><b>{stats.runs.awaiting_brain} campaign(s)</b> are waiting for Claude to do the AI work (strategy, ad copy). Open Claude (with the Digital Rubix connector) and say: <i>"Process factory tasks"</i>.</span>
+        <div className="flex flex-col gap-2 rounded-lg border border-violet-300 bg-violet-50 p-3 text-sm dark:border-violet-900 dark:bg-violet-950/30 sm:flex-row sm:items-center sm:justify-between">
+          <span><b>{stats.runs.awaiting_brain} item(s)</b> are waiting for the AI (new plans and ads, or improvement ideas). Open Claude (with the Digital Rubix connector) and say: <i>“Process factory tasks”</i>.</span>
           <a href="https://claude.ai/new" target="_blank" rel="noreferrer"><Button size="sm">Open Claude</Button></a>
         </div>
       )}
 
-      <div className="grid gap-2 rounded-lg border bg-muted/50 p-3 text-sm sm:grid-cols-4">
-        {[
-          ["1. Tell it", <>Chat in Claude (see <Link href="/chat" className="underline">Ads Assistant</Link>), fill the form, or upload a sheet.</>],
-          ["2. Built PAUSED", "Agents follow the trainer playbooks and build in your ad account. Nothing spends."],
-          ["3. Check", "Open it in the Review queue: ads, spend per month and the checklist. Request changes if needed."],
-          ["4. You switch it on", "Turn it on yourself in Google Ads / Meta. The panel sees it within ~15 min, marks it Live and keeps optimising (changes only after your OK)."],
-        ].map(([h, b], i) => <div key={i}><div className="font-medium">{h}</div><div className="text-xs text-muted-foreground">{b}</div></div>)}
-      </div>
-
-      <Tabs value={tab ?? "new"} onValueChange={setTab}>
+      <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="h-auto max-w-full flex-wrap justify-start gap-y-1">
-          <TabsTrigger value="new"><Rocket className="mr-1 h-4 w-4" />Create & change</TabsTrigger>
-          <TabsTrigger value="review"><ListChecks className="mr-1 h-4 w-4" />Review queue {stats?.runs?.awaiting_review ? `(${stats.runs.awaiting_review})` : ""}</TabsTrigger>
-          <TabsTrigger value="campaigns"><Megaphone className="mr-1 h-4 w-4" />Campaigns</TabsTrigger>
-          <TabsTrigger value="runs"><Bot className="mr-1 h-4 w-4" />Runs</TabsTrigger>
-          <TabsTrigger value="knowledge"><Library className="mr-1 h-4 w-4" />Knowledge</TabsTrigger>
-          <TabsTrigger value="playbooks"><BookOpen className="mr-1 h-4 w-4" />Playbooks</TabsTrigger>
-          <TabsTrigger value="keys"><KeyRound className="mr-1 h-4 w-4" />AI keys</TabsTrigger>
+          <TabsTrigger value="home"><ListChecks className="mr-1 h-4 w-4" />Home</TabsTrigger>
+          <TabsTrigger value="new"><Rocket className="mr-1 h-4 w-4" />New campaign</TabsTrigger>
+          <TabsTrigger value="campaigns"><Megaphone className="mr-1 h-4 w-4" />My campaigns</TabsTrigger>
+          <TabsTrigger value="settings"><Settings2 className="mr-1 h-4 w-4" />Settings</TabsTrigger>
         </TabsList>
-        <TabsContent value="new"><CreateAndChange onOpen={setOpenRun} /></TabsContent>
-        <TabsContent value="campaigns"><Campaigns onOpen={setOpenRun} /></TabsContent>
-        <TabsContent value="knowledge"><Knowledge /></TabsContent>
-        <TabsContent value="review"><RunsTable status="awaiting_review" selectable onOpen={setOpenRun} /></TabsContent>
-        <TabsContent value="runs"><RunsTable onOpen={setOpenRun} /></TabsContent>
-        <TabsContent value="playbooks"><Playbooks /></TabsContent>
-        <TabsContent value="keys"><AiKeys /></TabsContent>
+        <TabsContent value="home"><Home runs={runs} accounts={accounts} playbooks={playbooks} onOpen={setOpenRun} onList={showList} onNew={() => setTab("new")} /></TabsContent>
+        <TabsContent value="new"><NewCampaign /></TabsContent>
+        <TabsContent value="campaigns"><MyCampaigns key={listGroup} initial={listGroup} runs={runs} accounts={accounts} playbooks={playbooks} onOpen={setOpenRun} /></TabsContent>
+        <TabsContent value="settings"><FactorySettings onOpen={setOpenRun} aiCost={stats?.llmCostUsd ?? 0} /></TabsContent>
       </Tabs>
 
-      <RunSheet runId={openRun} onClose={() => setOpenRun(null)} onOpen={setOpenRun} />
+      <RunSheet runId={openRun} onClose={() => setOpenRun(null)} onOpen={setOpenRun} runs={runs} accounts={accounts} playbooks={playbooks} />
     </div>
+  );
+}
+
+// ───────────── Home, My campaigns, Settings ─────────────
+
+function Home({ runs, accounts, playbooks, onOpen, onList, onNew }: {
+  runs: PlainRun[]; accounts: Map<string, PlainAccount>; playbooks?: Playbook[]; onOpen: (id: string) => void; onList: (g: Group | "all") => void; onNew: () => void;
+}) {
+  const todo = runs.filter((r) => groupOf(r) === "needs_you").sort((a, b) => +new Date(b.updatedAt) - +new Date(a.updatedAt));
+  const building = runs.filter((r) => groupOf(r) === "building");
+  return (
+    <div className="space-y-4">
+      <SummaryCards runs={runs} onPick={(g) => onList(g)} />
+      <div className="grid gap-2 rounded-xl border bg-muted/40 p-3 text-sm sm:grid-cols-3">
+        {[["1", "Tell us what you need", "Chat, a short form, or a spreadsheet for many campaigns."],
+          ["2", "We build it PAUSED and check it", "Plan, keywords, ads, then a launch checklist. Nothing spends."],
+          ["3", "You switch it on", "In Google Ads or Meta. The panel sees it, marks it Live and keeps improving it with your OK."]].map(([n, h, b]) => (
+          <div key={n} className="flex gap-2"><span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">{n}</span><div><div className="font-medium">{h}</div><div className="text-xs text-muted-foreground">{b}</div></div></div>
+        ))}
+      </div>
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
+          <div><CardTitle className="text-base">Needs you ({todo.length})</CardTitle><CardDescription>Open one to see exactly what to do.</CardDescription></div>
+          <Button size="sm" onClick={onNew}><Rocket className="mr-1 h-4 w-4" />New campaign</Button>
+        </CardHeader>
+        <CardContent>
+          {todo.length === 0 ? <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">All clear. Nothing needs you right now.</p> : (
+            <ul className="space-y-2">{todo.slice(0, 30).map((r) => <CampaignRow key={r.id} run={r} accounts={accounts} playbooks={playbooks} onOpen={onOpen} />)}</ul>
+          )}
+          {todo.length > 30 && <Button variant="link" className="mt-2 px-0" onClick={() => onList("needs_you")}>See all {todo.length}</Button>}
+        </CardContent>
+      </Card>
+      {building.length > 0 && (
+        <Card>
+          <CardHeader className="pb-3"><CardTitle className="text-base">Being built ({building.length})</CardTitle><CardDescription>Nothing to do. They move to “Needs you” when ready.</CardDescription></CardHeader>
+          <CardContent><ul className="space-y-2">{building.slice(0, 5).map((r) => <CampaignRow key={r.id} run={r} accounts={accounts} playbooks={playbooks} onOpen={onOpen} />)}</ul>
+            {building.length > 5 && <Button variant="link" className="mt-2 px-0" onClick={() => onList("building")}>See all {building.length}</Button>}</CardContent>
+        </Card>
+      )}
+    </div>
+  );
+}
+
+function MyCampaigns({ initial, runs, accounts, playbooks, onOpen }: {
+  initial: Group | "all"; runs: PlainRun[]; accounts: Map<string, PlainAccount>; playbooks?: Playbook[]; onOpen: (id: string) => void;
+}) {
+  // Edits/optimisations show as "N changes waiting" on their campaign; only open ones get their own row.
+  const pending = new Map<string, number>();
+  for (const r of runs) if (CHANGE.has(r.kind) && r.sourceCampaignId && ["needs_you", "building"].includes(groupOf(r))) pending.set(r.sourceCampaignId, (pending.get(r.sourceCampaignId) ?? 0) + 1);
+  const list = runs.filter((r) => !CHANGE.has(r.kind) || ["needs_you", "building"].includes(groupOf(r)));
+  const { shown, bar } = useCampaignFilters(list, accounts, initial);
+  return (
+    <Card>
+      <CardHeader className="space-y-3">
+        <div><CardTitle className="text-base">My campaigns</CardTitle>
+          <CardDescription>Everything in your ad accounts: built here or made outside the panel (brought in automatically). Click one to see it, change it or optimise it.</CardDescription></div>
+        {bar}
+      </CardHeader>
+      <CardContent>
+        {shown.length === 0 ? <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">Nothing matches.</p> : (
+          <ul className="space-y-2">{shown.slice(0, 300).map((r) => <CampaignRow key={r.id} run={r} accounts={accounts} playbooks={playbooks} pendingChanges={pending.get(r.id)} onOpen={onOpen} />)}</ul>
+        )}
+        {shown.length > 300 && <p className="mt-2 text-xs text-muted-foreground">Showing 300 of {shown.length}. Search to narrow down.</p>}
+      </CardContent>
+    </Card>
+  );
+}
+
+function FactorySettings({ onOpen, aiCost }: { onOpen: (id: string) => void; aiCost: number }) {
+  return (
+    <Tabs defaultValue="import">
+      <TabsList className="h-auto max-w-full flex-wrap justify-start gap-y-1">
+        <TabsTrigger value="import">Bring in campaigns</TabsTrigger>
+        <TabsTrigger value="activity"><Bot className="mr-1 h-4 w-4" />All activity</TabsTrigger>
+        <TabsTrigger value="knowledge"><Library className="mr-1 h-4 w-4" />Knowledge</TabsTrigger>
+        <TabsTrigger value="playbooks"><BookOpen className="mr-1 h-4 w-4" />Playbooks</TabsTrigger>
+        <TabsTrigger value="keys"><KeyRound className="mr-1 h-4 w-4" />AI keys</TabsTrigger>
+      </TabsList>
+      <p className="mt-2 text-xs text-muted-foreground">For admins and trainers. AI usage so far: ${aiCost.toFixed(2)} (billed by the AI provider in US dollars; ad spend is always in your account currency).</p>
+      <TabsContent value="import"><ImportCampaigns /></TabsContent>
+      <TabsContent value="activity"><RunsTable selectable onOpen={onOpen} /></TabsContent>
+      <TabsContent value="knowledge"><Knowledge /></TabsContent>
+      <TabsContent value="playbooks"><Playbooks /></TabsContent>
+      <TabsContent value="keys"><AiKeys /></TabsContent>
+    </Tabs>
   );
 }
 
@@ -454,11 +522,14 @@ function Preflight({ run, onRecheck, onConfirmQr, pending }: { run: any; onReche
   );
 }
 
-function RunSheet({ runId, onClose, onOpen }: { runId: string | null; onClose: () => void; onOpen: (id: string) => void }) {
+function RunSheet({ runId, onClose, onOpen, runs, accounts, playbooks }: {
+  runId: string | null; onClose: () => void; onOpen: (id: string) => void; runs: PlainRun[]; accounts: Map<string, PlainAccount>; playbooks?: Playbook[];
+}) {
   const { data: me } = useMe();
   const { toast } = useToast();
   const qc = useQueryClient();
   const [notes, setNotes] = useState("");
+  const [change, setChange] = useState("");
   const { data } = useQuery<any>({
     queryKey: ["agentic-run", runId], queryFn: () => api(`/runs/${runId}`), enabled: !!runId, refetchInterval: 60000,
   });
@@ -467,110 +538,167 @@ function RunSheet({ runId, onClose, onOpen }: { runId: string | null; onClose: (
   const act = useMutation({
     mutationFn: ({ path, body }: { path: string; body?: object }) => api(`/runs/${runId}/${path}`, { method: "POST", body: JSON.stringify(body ?? {}) }),
     onSuccess: (r: any, v) => {
-      toast({ title: "Done" });
-      setNotes("");
+      const msg: Record<string, string> = { edit: "Preparing the change. It appears under Needs you when ready.", optimize: "Optimiser started. Suggestions appear under Needs you.", recreate: "A new paused copy is being built.", retry: "Started again.", cancel: "Stopped.", "check-live": r?.status === "live" ? "It is on: marked Live." : "Still paused in the ad account.", preflight: "Checked again." };
+      toast({ title: v.path === "review" ? "Saved" : (msg[v.path] ?? "Done") });
+      setNotes(""); setChange("");
       qc.invalidateQueries({ queryKey: ["agentic-runs"] });
       qc.invalidateQueries({ queryKey: ["agentic-run", runId] });
-      if (r?.runId && r.runId !== runId && (v.path === "review" || v.path === "recreate")) onOpen(r.runId);
+      if (r?.runId && r.runId !== runId && ["review", "recreate", "edit", "optimize"].includes(v.path)) onOpen(r.runId);
     },
-    onError: (e: Error) => toast({ title: "Action failed", description: e.message, variant: "destructive" }),
+    onError: (e: Error) => toast({ title: "Not done", description: e.message, variant: "destructive" }),
   });
+
+  const plain = run ? plainStatus(run as PlainRun) : null;
+  const isChange = run ? CHANGE.has(run.kind) : false;
+  const related = run ? runs.filter((r) => r.sourceCampaignId === run.id && CHANGE.has(r.kind)) : [];
+  const parent = run?.sourceCampaignId ? runs.find((r) => r.id === run.sourceCampaignId) : null;
+  const manageable = run && ["live", "applied"].includes(run.status) && !isChange;
 
   return (
     <Sheet open={!!runId} onOpenChange={(o) => !o && onClose()}>
       <SheetContent className="w-full overflow-y-auto sm:max-w-3xl">
         <SheetHeader>
-          <SheetTitle>{run ? ((run.spec as { campaignName?: string } | null)?.campaignName ?? `${run.brief?.businessName} — ${run.brief?.product}`) : "Loading…"}</SheetTitle>
-          <SheetDescription>{run && <><StatusBadge status={run.status} /> · {run.campaignType} · {run.kind} · stage {run.stage}</>}</SheetDescription>
+          <SheetTitle className="pr-6 text-left">{run ? `${run.kind === "edit" ? "Edit: " : run.kind === "optimize" ? "Optimisation: " : ""}${campaignTitle({ ...run, campaignName: (run.spec as any)?.campaignName ?? run.createdEntities?.importedName } as PlainRun)}` : "Loading…"}</SheetTitle>
+          <SheetDescription asChild>
+            <div className="flex flex-wrap items-center gap-2 text-left">
+              {run && <><StatusPill run={run as PlainRun} /><span>{typeName(run, playbooks)} · {accountLabel(run.adAccountId, run.platform, accounts)}</span></>}
+            </div>
+          </SheetDescription>
         </SheetHeader>
-        {run && (
+        {run && plain && (
           <div className="mt-4 space-y-4">
+            {/* What happens next, in one sentence */}
+            <div className={`flex gap-3 rounded-xl border p-3 text-sm ${plain.tone === "red" ? "border-red-300 bg-red-50 dark:border-red-900 dark:bg-red-950/30" : plain.tone === "amber" ? "border-amber-300 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30" : plain.tone === "green" ? "border-emerald-200 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/30" : "bg-muted/40"}`}>
+              <div className="pt-0.5">{plain.icon}</div>
+              <div className="min-w-0"><div className="font-medium">What happens next</div><div>{plain.next}</div>
+                {run.error && <div className="mt-2"><FriendlyError text={run.error} plain={run.errorPlain} /></div>}
+                {parent && <button className="mt-1 text-xs underline" onClick={() => onOpen(parent.id)}>{isChange ? "Open the campaign this change is for" : "Open the earlier version"}</button>}
+              </div>
+            </div>
+
             {run.status === "awaiting_review" && (
               <Card className="border-amber-300">
-                <CardHeader><CardTitle className="text-base">{run.kind === "optimize" ? "Apply these optimizations?" : run.kind === "edit" ? "Apply this edit?" : "Built PAUSED — ready for you"}</CardTitle>
-                  <CardDescription>{CHANGE_KINDS.has(run.kind) ? "Changes are applied only after you click Apply. Nothing is switched on." : "Check it here. When you are happy, turn it on yourself in Google Ads / Meta. The panel never switches it on; it notices within ~15 minutes and marks it Live. Request changes to have the agents rebuild with your notes."}</CardDescription></CardHeader>
-                <CardContent className="space-y-2">
-                  {!["optimize", "edit"].includes(run.kind) && run.brief?.dailyBudget && (
-                    <div className="rounded bg-muted/50 p-2 text-sm">
-                      <b>Spend once you turn it on:</b> {money(run.brief.dailyBudget, run.brief.currency)}/day ≈ <b>{money(run.brief.dailyBudget * 30.4, run.brief.currency)}/month</b>
-                      {run.brief.monthlyBudget ? <> (plan {money(Number(run.brief.monthlyBudget), run.brief.currency)}/month)</> : null}
+                <CardHeader className="pb-3"><CardTitle className="text-base">{isChange ? "Your decision" : "Check it, then switch it on yourself"}</CardTitle>
+                  <CardDescription>{isChange ? "Read the change below. Apply puts it in the ad account. Nothing is switched on." : `Look through “What will run” below. When you are happy, open ${PLATFORM_NAME[run.platform]} and switch the campaign on. The panel notices within ~15 minutes and marks it Live. Want something different? Write it in the box and click Request changes.`}</CardDescription></CardHeader>
+                <CardContent className="space-y-3">
+                  {!isChange && run.brief?.dailyBudget && (
+                    <div className="rounded-lg bg-muted/50 p-2 text-sm">
+                      <b>It will spend:</b> {money(run.brief.dailyBudget, run.brief.currency)}/day ≈ <b>{money(run.brief.dailyBudget * 30.4, run.brief.currency)}/month</b> once you switch it on
+                      {run.brief.monthlyBudget ? <> (your limit {money(Number(run.brief.monthlyBudget), run.brief.currency)}/month)</> : null}
                     </div>
                   )}
-                  {!["optimize", "edit"].includes(run.kind) && <Preflight run={run} onRecheck={() => act.mutate({ path: "preflight" })} onConfirmQr={() => act.mutate({ path: "preflight", body: { confirmReraQr: true } })} pending={act.isPending} />}
+                  {!isChange && <Preflight run={run} onRecheck={() => act.mutate({ path: "preflight" })} onConfirmQr={() => act.mutate({ path: "preflight", body: { confirmReraQr: true } })} pending={act.isPending} />}
                   {run.validation?.warnings?.length > 0 && (
-                    <div className="rounded bg-amber-50 p-2 text-xs text-amber-950 dark:bg-amber-950/40 dark:text-amber-100"><b>Flags for reviewer:</b><ul className="list-disc pl-4">{run.validation.warnings.map((w: string, i: number) => <li key={i}><FriendlyError text={w} plain={run.warningsPlain?.[i]} /></li>)}</ul></div>
+                    <div className="rounded-lg bg-amber-50 p-2 text-xs text-amber-950 dark:bg-amber-950/40 dark:text-amber-100"><b>Good to know:</b><ul className="list-disc pl-4">{run.validation.warnings.map((w: string, i: number) => <li key={i}><FriendlyError text={w} plain={run.warningsPlain?.[i]} /></li>)}</ul></div>
                   )}
-                  {me?.canApprove === false && CHANGE_KINDS.has(run.kind) && <div className="rounded bg-muted/50 p-2 text-xs">{APPROVER_ONLY} You can still reject.</div>}
-                  {!CHANGE_KINDS.has(run.kind) && (
-                    <div className="flex flex-wrap items-center gap-2 rounded border border-emerald-300 bg-emerald-50 p-2 text-sm text-emerald-950 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-100">
-                      <span>Status in the ad account: <b>{String((run.createdEntities as any)?.__snapshot?.state?.campaign?.status ?? "PAUSED")}</b>{run.syncedAt ? <> · checked {new Date(run.syncedAt).toLocaleString()}</> : null}</span>
-                      <Button size="sm" variant="outline" className="ml-auto" onClick={() => act.mutate({ path: "check-live" })} disabled={act.isPending}>I turned it on — check now</Button>
+                  {me?.canApprove === false && isChange && <div className="rounded bg-muted/50 p-2 text-xs">{APPROVER_ONLY} You can still reject.</div>}
+                  {!isChange && (
+                    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-emerald-300 bg-emerald-50 p-2 text-sm text-emerald-950 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-100">
+                      <span>In {PLATFORM_NAME[run.platform]} right now: <b>{String((run.createdEntities as any)?.__snapshot?.state?.campaign?.status ?? "PAUSED").toLowerCase()}</b>{run.syncedAt ? <> · checked {new Date(run.syncedAt).toLocaleTimeString()}</> : null}</span>
+                      <Button size="sm" variant="outline" className="ml-auto" onClick={() => act.mutate({ path: "check-live" })} disabled={act.isPending}>I switched it on — check now</Button>
                     </div>
                   )}
-                  <Textarea placeholder="Notes (required for 'Request changes')" value={notes} onChange={(e) => setNotes(e.target.value)} />
-                  <div className="flex gap-2">
-                    {CHANGE_KINDS.has(run.kind) && <Button onClick={() => act.mutate({ path: "review", body: { decision: "approve", notes } })} disabled={act.isPending || me?.canApprove === false} title={me?.canApprove === false ? APPROVER_ONLY : undefined}><CheckCircle2 className="mr-1 h-4 w-4" />Apply changes</Button>}
-                    {!["optimize", "edit"].includes(run.kind) && <Button variant="outline" onClick={() => act.mutate({ path: "review", body: { decision: "revise", notes } })} disabled={act.isPending || !notes.trim()}><RotateCcw className="mr-1 h-4 w-4" />Request changes</Button>}
-                    <Button variant="ghost" onClick={() => act.mutate({ path: "review", body: { decision: "reject", notes } })} disabled={act.isPending}><XCircle className="mr-1 h-4 w-4" />Reject</Button>
+                  <Textarea placeholder={isChange ? "Note (optional)" : "What should be different? e.g. add Hinjewadi to locations, more family-focused headlines"} value={notes} onChange={(e) => setNotes(e.target.value)} />
+                  <div className="flex flex-wrap gap-2">
+                    {isChange && <Button onClick={() => act.mutate({ path: "review", body: { decision: "approve", notes } })} disabled={act.isPending || me?.canApprove === false} title={me?.canApprove === false ? APPROVER_ONLY : undefined}><CheckCircle2 className="mr-1 h-4 w-4" />Apply this change</Button>}
+                    {!isChange && <Button variant="outline" onClick={() => act.mutate({ path: "review", body: { decision: "revise", notes } })} disabled={act.isPending || !notes.trim()} title={!notes.trim() ? "Write what should change first" : undefined}><RotateCcw className="mr-1 h-4 w-4" />Request changes</Button>}
+                    <Button variant="ghost" onClick={() => act.mutate({ path: "review", body: { decision: "reject", notes } })} disabled={act.isPending}><XCircle className="mr-1 h-4 w-4" />{isChange ? "Reject" : "Don't use it"}</Button>
                   </div>
                 </CardContent>
               </Card>
             )}
+
+            {manageable && (
+              <Card>
+                <CardHeader className="pb-3"><CardTitle className="text-base">Change or improve this campaign</CardTitle>
+                  <CardDescription>The system reads the campaign live, prepares the change, and waits for your OK. It never switches anything on.</CardDescription></CardHeader>
+                <CardContent className="space-y-2">
+                  <Textarea placeholder="Describe the change in your words, e.g. raise budget to ₹2,000/day, block searches for rent and PG" value={change} onChange={(e) => setChange(e.target.value)} />
+                  <div className="flex flex-wrap gap-2">
+                    <Button onClick={() => act.mutate({ path: "edit", body: { instruction: change } })} disabled={act.isPending || !change.trim()}>Prepare this change</Button>
+                    {run.status === "live" && <Button variant="outline" onClick={() => act.mutate({ path: "optimize" })} disabled={act.isPending}>Suggest improvements from the numbers</Button>}
+                    {run.kind !== "import" && <Button variant="ghost" onClick={() => { if (confirm("Build a fresh PAUSED copy of this campaign? The current one is not touched.")) act.mutate({ path: "recreate", body: { notes: change } }); }} disabled={act.isPending}>Build a fresh copy</Button>}
+                  </div>
+                  {related.length > 0 && (
+                    <div className="pt-2 text-sm"><div className="mb-1 font-medium">Changes for this campaign</div>
+                      <ul className="space-y-1">{related.slice(0, 10).map((r) => <li key={r.id}><button className="flex w-full items-center gap-2 rounded border px-2 py-1 text-left hover:bg-muted/50" onClick={() => onOpen(r.id)}><StatusPill run={r} /><span className="truncate">{r.kind === "optimize" ? "Optimisation" : "Edit"} · {new Date(r.updatedAt).toLocaleDateString()}</span></button></li>)}</ul>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            )}
+
             <div className="flex flex-wrap gap-2">
-              {run.status === "failed" && <Button size="sm" variant="outline" onClick={() => act.mutate({ path: "retry" })}>Retry from {run.stage}</Button>}
-              {run.status === "live" && <Button size="sm" variant="outline" onClick={() => act.mutate({ path: "optimize" })}>Run optimizer now</Button>}
-              {run.status === "live" && notes.trim() && <Button size="sm" variant="outline" onClick={() => act.mutate({ path: "edit", body: { instruction: notes } })}>Propose edit from notes</Button>}
-              {run.status === "needs_input" && <Button size="sm" variant="outline" onClick={() => act.mutate({ path: "retry" })}>Retry after fixing</Button>}
+              {run.status === "failed" && <Button size="sm" variant="outline" onClick={() => act.mutate({ path: "retry" })}>Try again</Button>}
+              {run.status === "needs_input" && <Button size="sm" variant="outline" onClick={() => act.mutate({ path: "retry" })}>I fixed it — try again</Button>}
               {run.status === "needs_input" && (run.validation as any)?.duplicateOf && (
                 <Button size="sm" variant="outline" className="border-amber-500 text-amber-700 dark:text-amber-400"
-                  onClick={() => { if (confirm(`A campaign "${(run.validation as any).duplicateOf.name}" already exists in this account. Build a second one anyway (as a new name, PAUSED)?`)) act.mutate({ path: "retry", body: { allowDuplicate: true } }); }}>
-                  Build as a new campaign anyway
+                  onClick={() => { if (confirm(`A campaign "${(run.validation as any).duplicateOf.name}" already exists in this account. Build a second one anyway (new name, PAUSED)?`)) act.mutate({ path: "retry", body: { allowDuplicate: true } }); }}>
+                  Build a second one anyway
                 </Button>
               )}
-              {["live", "rejected", "failed"].includes(run.status) && !["optimize", "edit"].includes(run.kind) && <Button size="sm" variant="outline" onClick={() => act.mutate({ path: "recreate", body: { notes } })}>Recreate (new paused build)</Button>}
-              {["queued", "running", "awaiting_review", "failed"].includes(run.status) && <Button size="sm" variant="ghost" onClick={() => act.mutate({ path: "cancel" })}>Cancel</Button>}
+              {["rejected", "failed"].includes(run.status) && !isChange && <Button size="sm" variant="outline" onClick={() => act.mutate({ path: "recreate", body: { notes } })}>Build it again (paused)</Button>}
+              {["queued", "running", "awaiting_review", "failed", "awaiting_brain", "needs_input"].includes(run.status) && <Button size="sm" variant="ghost" onClick={() => { if (confirm("Stop this? Anything already built stays PAUSED in the ad account.")) act.mutate({ path: "cancel" }); }}>Stop</Button>}
             </div>
-            {run.error && <div className="rounded bg-red-50 p-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300"><FriendlyError text={run.error} plain={run.errorPlain} /></div>}
+
             {run.drift && (
-              <div className="rounded border border-amber-300 bg-amber-50 p-2 text-xs">
-                <b>Changed directly in the ad platform</b> ({new Date(run.driftAt).toLocaleString()}):
-                <ul className="list-disc pl-4">{(run.drift.changes ?? []).slice(0, 15).map((c: string, i: number) => <li key={i}>{c}</li>)}</ul>
+              <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-900 dark:bg-amber-950/30">
+                <b>Someone changed this directly in {PLATFORM_NAME[run.platform]}</b> ({new Date(run.driftAt).toLocaleString()}). The panel keeps their change and works from it.
+                <details className="mt-1 text-xs"><summary className="cursor-pointer">What changed</summary><ul className="list-disc pl-4">{(run.drift.changes ?? []).slice(0, 15).map((c: string, i: number) => <li key={i}>{c}</li>)}</ul></details>
               </div>
             )}
             {run.validation?.verification?.checked && (
-              <div className={`text-xs ${run.validation.verification.complete === false ? "text-red-700" : "text-muted-foreground"}`}>
-                After building, we checked the ad account: {run.validation.verification.campaignFound ? <>the campaign is there{run.validation.verification.status ? <> ({String(run.validation.verification.status).toLowerCase()})</> : null}</> : <b>the campaign was not found</b>}.
+              <div className={`rounded-lg border p-3 text-sm ${run.validation.verification.complete === false ? "border-red-300 text-red-700" : "text-muted-foreground"}`}>
+                <b className="text-foreground">Checked after building:</b> {run.validation.verification.campaignFound ? <>the campaign is in the ad account{run.validation.verification.status ? <> ({String(run.validation.verification.status).toLowerCase()})</> : null}</> : <b>the campaign was not found</b>}.
                 {run.validation.verification.found && <> It has {Object.entries(run.validation.verification.found).map(([k, n]) => `${n} ${String(k).replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase()}`).join(", ")}.</>}
-                {run.validation.verification.gaps?.length > 0 && <> <b>Something is missing:</b> {run.validation.verification.gaps.map((g: string) => g.replace(/expected (\d+), found (\d+)/, "planned $1, found $2")).join("; ")}. Rebuild, or add them in the ad account.</>}
+                {run.validation.verification.gaps?.length > 0 && <> <b>Something is missing:</b> {run.validation.verification.gaps.map((g: string) => g.replace(/expected (\d+), found (\d+)/, "planned $1, found $2")).join("; ")}. Build it again, or add them in the ad account.</>}
               </div>
             )}
 
-            <Tabs defaultValue="spec">
-              <TabsList className="h-auto max-w-full flex-wrap justify-start gap-y-1">
-                <TabsTrigger value="spec">{["optimize", "edit"].includes(run.kind) ? "Proposal" : "Campaign spec"}</TabsTrigger>
-                <TabsTrigger value="entities">Created IDs</TabsTrigger>
-                <TabsTrigger value="strategy">Strategy</TabsTrigger>
-                <TabsTrigger value="research">Research</TabsTrigger>
-                <TabsTrigger value="brief">Brief</TabsTrigger>
-                <TabsTrigger value="log">Audit log ({data.events.length})</TabsTrigger>
-              </TabsList>
-              <TabsContent value="spec"><Json value={run.spec} /></TabsContent>
-              <TabsContent value="entities"><Json value={run.createdEntities} /></TabsContent>
-              <TabsContent value="strategy"><Json value={run.strategy} /></TabsContent>
-              <TabsContent value="research"><Json value={run.research} /></TabsContent>
-              <TabsContent value="brief"><Json value={run.brief} /></TabsContent>
-              <TabsContent value="log">
-                <div className="space-y-1">
-                  {data.events.map((e: any) => (
-                    <details key={e.id} className={`rounded border p-2 text-xs ${e.type === "error" ? "border-red-300 bg-red-50" : ""}`}>
-                      <summary className="cursor-pointer"><span className="text-muted-foreground">{new Date(e.createdAt).toLocaleTimeString()} · {e.stage} · {e.type}</span> — {e.plain ? <FriendlyError text={e.message} plain={e.plain} compact /> : e.message}</summary>
-                      {e.plain && <div className="my-1"><FriendlyError text={e.message} plain={e.plain} /></div>}
-                      {e.data && <Json value={e.data} />}
-                    </details>
-                  ))}
-                </div>
-              </TabsContent>
-            </Tabs>
+            <Card>
+              <CardHeader className="pb-3"><CardTitle className="text-base">{isChange ? "The change, step by step" : run.kind === "import" ? "About this campaign" : "What will run"}</CardTitle>
+                {!isChange && run.kind !== "import" && <CardDescription>Exactly what the system wrote and built. Everything is PAUSED until you switch it on.</CardDescription>}</CardHeader>
+              <CardContent>
+                {isChange ? <PlainProposal spec={run.spec} currency={run.brief?.currency} />
+                  : run.kind === "import" ? <p className="text-sm text-muted-foreground">Made outside the panel{run.createdEntities?.importedName ? <> as <b className="text-foreground">{run.createdEntities.importedName}</b></> : null}. The panel manages it: you can change it or ask for improvements above. Its full settings stay in {PLATFORM_NAME[run.platform]}.</p>
+                  : <PlainSpec spec={run.spec} brief={run.brief} />}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="pb-3"><CardTitle className="text-base">What happened so far</CardTitle></CardHeader>
+              <CardContent>{data.events.length ? <PlainTimeline events={data.events} /> : <p className="text-sm text-muted-foreground">Nothing yet.</p>}</CardContent>
+            </Card>
+
+            <details className="rounded-lg border p-3">
+              <summary className="cursor-pointer text-sm font-medium">Expert details (raw data for trainers and support)</summary>
+              <Tabs defaultValue="spec" className="mt-3">
+                <TabsList className="h-auto max-w-full flex-wrap justify-start gap-y-1">
+                  <TabsTrigger value="spec">{isChange ? "Proposal" : "Spec"}</TabsTrigger>
+                  <TabsTrigger value="entities">IDs in the ad account</TabsTrigger>
+                  <TabsTrigger value="strategy">Plan</TabsTrigger>
+                  <TabsTrigger value="research">Research</TabsTrigger>
+                  <TabsTrigger value="brief">What was asked</TabsTrigger>
+                  <TabsTrigger value="log">Full log ({data.events.length})</TabsTrigger>
+                </TabsList>
+                <TabsContent value="spec"><Json value={run.spec} /></TabsContent>
+                <TabsContent value="entities"><Json value={run.createdEntities} /></TabsContent>
+                <TabsContent value="strategy"><Json value={run.strategy} /></TabsContent>
+                <TabsContent value="research"><Json value={run.research} /></TabsContent>
+                <TabsContent value="brief"><Json value={run.brief} /></TabsContent>
+                <TabsContent value="log">
+                  <div className="space-y-1">
+                    {data.events.map((e: any) => (
+                      <details key={e.id} className={`rounded border p-2 text-xs ${e.type === "error" ? "border-red-300 bg-red-50" : ""}`}>
+                        <summary className="cursor-pointer"><span className="text-muted-foreground">{new Date(e.createdAt).toLocaleTimeString()} · {e.stage} · {e.type}</span> — {e.message}</summary>
+                        {e.data && <Json value={e.data} />}
+                      </details>
+                    ))}
+                  </div>
+                </TabsContent>
+              </Tabs>
+              <div className="mt-2 text-xs text-muted-foreground">Reference: {run.id}</div>
+            </details>
           </div>
         )}
       </SheetContent>
@@ -730,180 +858,139 @@ function AiKeys() {
 
 // ───────────── Create & change: Chat · Form · Upload ─────────────
 
-function CreateAndChange({ onOpen }: { onOpen: (id: string) => void }) {
+function NewCampaign() {
+  const [mode, setMode] = useState<"form" | "sheet" | null>(null);
+  const choices = [
+    { k: "chat" as const, icon: <MessageSquare className="h-6 w-6" />, title: "Chat with the assistant", body: "Say it in your own words (Hinglish is fine). Best for one or a few campaigns, edits and questions." },
+    { k: "form" as const, icon: <FileText className="h-6 w-6" />, title: "Fill a short form", body: "One campaign. Pick the account and type, fill 6 basics, done." },
+    { k: "sheet" as const, icon: <Upload className="h-6 w-6" />, title: "Upload a spreadsheet", body: "Many campaigns at once from CSV or Excel. Every row is checked before anything starts." },
+  ];
   return (
-    <Tabs defaultValue="chat">
-      <TabsList className="h-auto max-w-full flex-wrap justify-start gap-y-1">
-        <TabsTrigger value="chat"><MessageSquare className="mr-1 h-4 w-4" />Chat</TabsTrigger>
-        <TabsTrigger value="form"><FileText className="mr-1 h-4 w-4" />Form</TabsTrigger>
-        <TabsTrigger value="upload"><Upload className="mr-1 h-4 w-4" />CSV / Excel upload</TabsTrigger>
-      </TabsList>
-      <TabsContent value="chat"><AssistantPointer /></TabsContent>
-      <TabsContent value="form"><BriefForm /></TabsContent>
-      <TabsContent value="upload"><NewBatch /></TabsContent>
-    </Tabs>
-  );
-}
-
-function AssistantPointer() {
-  return (
-    <Card>
-      <CardContent className="flex flex-col items-start gap-3 p-6 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <div className="font-medium">Chat with Claude</div>
-          <p className="text-sm text-muted-foreground">Describe what you want in plain words (Hinglish is fine) in the Claude app with the Digital Rubix connector, on your Claude subscription. It checks your accounts, suggests the plan and sends the campaigns here. The Ads Assistant page has the 2-minute setup, image uploads and ready-made prompts.</p>
-        </div>
-        <Link href="/chat"><Button><MessageSquare className="mr-1 h-4 w-4" />Open Ads Assistant</Button></Link>
-      </CardContent>
-    </Card>
-  );
-}
-
-// Older one-shot intake (kept for reference; the Ads Assistant replaces it in the UI).
-function ChatIntake({ onOpen }: { onOpen: (id: string) => void }) {
-  const { toast } = useToast();
-  const qc = useQueryClient();
-  const [messages, setMessages] = useState<{ role: "user" | "assistant"; content: string }[]>([]);
-  const [input, setInput] = useState("");
-  const [draft, setDraft] = useState<any>(null);
-  const endRef = useRef<HTMLDivElement>(null);
-  useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages, draft]);
-
-  const send = useMutation({
-    mutationFn: (msgs: typeof messages) => api("/chat", { method: "POST", body: JSON.stringify({ messages: msgs }) }),
-    onSuccess: (r: any) => {
-      setMessages((m) => [...m, { role: "assistant", content: [r.reply, ...(r.questions ?? []).map((q: string) => `• ${q}`)].join("\n") }]);
-      setDraft(r);
-    },
-    onError: (e: Error) => toast({ title: "Chat failed", description: e.message, variant: "destructive" }),
-  });
-  const submit = useMutation({
-    mutationFn: () => api("/operations", { method: "POST", body: JSON.stringify({ name: `Chat ${new Date().toLocaleString()}`, operations: draft.operations }) }),
-    onSuccess: (r: any) => {
-      const ok = r.results.filter((x: any) => x.ok);
-      toast({ title: `${ok.length} operation(s) started`, description: ok.length < r.results.length ? `${r.results.length - ok.length} need fixing` : "Track them in Runs" });
-      setMessages((m) => [...m, { role: "assistant", content: `Started ${ok.length} operation(s).${ok.length < r.results.length ? " Some failed: " + r.results.filter((x: any) => !x.ok).map((x: any) => x.errors?.join("; ")).join(" | ") : ""}` }]);
-      setDraft(null);
-      qc.invalidateQueries({ queryKey: ["agentic-runs"] });
-      const first = ok.find((x: any) => x.runId);
-      if (first && ok.length === 1) onOpen(first.runId);
-    },
-    onError: (e: Error) => toast({ title: "Not started", description: e.message, variant: "destructive" }),
-  });
-
-  const go = () => {
-    if (!input.trim()) return;
-    const msgs = [...messages, { role: "user" as const, content: input.trim() }];
-    setMessages(msgs); setInput(""); setDraft(null); send.mutate(msgs);
-  };
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">Tell the agents what you need</CardTitle>
-        <CardDescription>e.g. "Google Search + Demand Gen for Acme Baner 3BHK, ₹2000/day each, Pune, RERA P52100012345" · "Raise budget of the Baner campaign by 20%" · "Import my Meta campaigns from act_123". Nothing runs until you press Start.</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        <div className="max-h-[420px] space-y-2 overflow-y-auto rounded border p-3">
-          {messages.length === 0 && <p className="text-sm text-muted-foreground">No messages yet.</p>}
-          {messages.map((m, i) => (
-            <div key={i} className={`whitespace-pre-wrap rounded p-2 text-sm ${m.role === "user" ? "ml-12 bg-primary/10" : "mr-12 bg-muted"}`}>{m.content}</div>
-          ))}
-          {send.isPending && <div className="mr-12 rounded bg-muted p-2 text-sm text-muted-foreground">Thinking…</div>}
-          {draft?.operations?.length > 0 && (
-            <div className="rounded border border-primary/40 p-2 text-sm">
-              <b>Draft ({draft.operations.length} operation{draft.operations.length > 1 ? "s" : ""})</b>
-              <ul className="mt-1 space-y-1">
-                {draft.operations.map((o: any, i: number) => {
-                  const issues = draft.briefIssues?.find((b: any) => b.index === i)?.errors;
-                  return (
-                    <li key={i} className="rounded bg-muted/50 p-1">
-                      <code>{o.type}</code>{" "}
-                      {o.type === "create" && <>{o.brief.campaignType} — {o.brief.businessName} · {o.brief.product} · {o.brief.dailyBudget} {o.brief.currency ?? ""}/day · {(o.brief.locations ?? []).join(", ")}</>}
-                      {o.type === "edit" && <>{o.instruction}</>}
-                      {o.type === "import" && <>{o.platform} {o.adAccountId ?? ""}</>}
-                      {issues && <div className="text-xs text-red-600">Missing/invalid: {issues.join("; ")}</div>}
-                      <details className="text-xs"><summary className="cursor-pointer">details</summary><Json value={o} /></details>
-                    </li>
-                  );
-                })}
-              </ul>
-              <Button size="sm" className="mt-2" onClick={() => submit.mutate()} disabled={submit.isPending}>
-                <Rocket className="mr-1 h-4 w-4" />Start {draft.operations.length}
-              </Button>
+    <div className="space-y-4">
+      <div className="grid gap-3 md:grid-cols-3">
+        {choices.map((c) => {
+          const active = mode === c.k;
+          const inner = (
+            <div className={`flex h-full flex-col gap-2 rounded-xl border p-4 text-left transition hover:shadow-sm ${active ? "border-primary ring-2 ring-primary/30" : ""}`}>
+              <div className="text-primary">{c.icon}</div>
+              <div className="font-medium">{c.title}</div>
+              <div className="text-sm text-muted-foreground">{c.body}</div>
             </div>
-          )}
-          <div ref={endRef} />
-        </div>
-        <div className="flex gap-2">
-          <Textarea className="min-h-[60px]" placeholder="Type your request…" value={input} onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); go(); } }} />
-          <Button onClick={go} disabled={send.isPending || !input.trim()}><Send className="h-4 w-4" /></Button>
-        </div>
-      </CardContent>
-    </Card>
+          );
+          return c.k === "chat" ? <Link key={c.k} href="/chat">{inner}</Link> : <button key={c.k} onClick={() => setMode(c.k)}>{inner}</button>;
+        })}
+      </div>
+      {mode === "form" && <BriefForm />}
+      {mode === "sheet" && <NewBatch />}
+    </div>
   );
 }
 
-const FIELD_LABELS: Record<string, string> = {
-  adAccountId: "Ad account ID (Google customer ID or Meta act_…)", businessName: "Business / brand name", product: "Product or project",
-  landingPageUrl: "Landing page URL", dailyBudget: "Daily budget (account currency)", locations: "Locations (comma separated)",
-  imageUrls: "Landscape / main image URLs (comma separated)", squareImageUrls: "Square image URLs (comma separated)", logoUrl: "Square logo URL",
-  metaPageId: "Facebook Page ID", leadFormId: "Lead form ID", pixelId: "Pixel ID", merchantCenterId: "Merchant Center ID",
-  reraQrOnImages: "RERA QR code on images? (yes/no)",
-  monthlyBudget: "Monthly budget cap (optional; checked before go-live)", currency: "Currency (leave empty: taken from the ad account)",
-  appId: "App ID", appStore: "App store (GOOGLE_APP_STORE / APPLE_APP_STORE)", youtubeVideoUrl: "YouTube video URL",
+const FIELD_LABELS: Record<string, [string, string?]> = {
+  adAccountId: ["Ad account"], businessName: ["Client / brand name", "e.g. Acme Realty"], product: ["Project or product", "e.g. 3BHK apartments in Baner"],
+  landingPageUrl: ["Website page to send people to", "https://…"], dailyBudget: ["Daily budget"], locations: ["Where to show it", "Cities, comma separated, e.g. Pune, Wakad"],
+  imageUrls: ["Wide images (links)", "Comma separated image links"], squareImageUrls: ["Square images (links)", "Comma separated image links"], logoUrl: ["Square logo (link)"],
+  metaPageId: ["Facebook Page ID"], leadFormId: ["Lead form ID"], pixelId: ["Pixel ID"], merchantCenterId: ["Merchant Center ID"],
+  reraQrOnImages: ["RERA QR code is on the images?", "yes / no"], monthlyBudget: ["Monthly budget limit (optional)"],
+  appId: ["App ID"], appStore: ["App store", "GOOGLE_APP_STORE or APPLE_APP_STORE"], youtubeVideoUrl: ["YouTube video link"], videoUrls: ["Video links", "Comma separated"],
+  vertical: ["Industry", "e.g. real_estate"], reraNumber: ["RERA number"], reraWebsite: ["State RERA website"], audience: ["Who should see it", "e.g. Families looking to upgrade"],
+  usps: ["Selling points", "Comma separated, e.g. Near metro, Clubhouse"], offers: ["Offer (only if real)"], phone: ["Phone number"], competitors: ["Competitors", "Comma separated"],
+  startDate: ["Start date", "YYYY-MM-DD"], endDate: ["End date", "YYYY-MM-DD"], notes: ["Anything else the AI should know"], language: ["Ad language", "e.g. en, hi"],
 };
-const OPTIONAL_FIELDS = ["monthlyBudget", "currency", "vertical", "reraNumber", "reraWebsite", "reraQrOnImages", "audience", "usps", "offers", "phone", "competitors", "startDate", "endDate", "notes"];
+const BASIC_FIELDS = ["businessName", "product", "landingPageUrl", "dailyBudget", "locations"];
+const OPTIONAL_FIELDS = ["vertical", "reraNumber", "reraWebsite", "reraQrOnImages", "audience", "usps", "offers", "phone", "competitors", "monthlyBudget", "language", "startDate", "endDate", "notes"];
 const LIST_FIELDS = new Set(["locations", "imageUrls", "squareImageUrls", "usps", "competitors", "videoUrls"]);
 
 function BriefForm() {
   const { toast } = useToast();
   const qc = useQueryClient();
   const { data: pb } = useQuery<{ playbooks: Playbook[] }>({ queryKey: ["playbooks"], queryFn: () => api("/playbooks") });
+  const { list: accounts } = useAccountMap();
   const [type, setType] = useState("google_search");
   const [values, setValues] = useState<Record<string, string>>({});
+  const [errors, setErrors] = useState<string[]>([]);
   const playbook = pb?.playbooks.find((p) => p.key === type);
-  const required = playbook?.requiredBriefFields ?? [];
-  const fields = [...required, ...OPTIONAL_FIELDS.filter((f) => !required.includes(f))];
+  const platform = playbook?.platform ?? (type.startsWith("meta") ? "meta_ads" : "google_ads");
+  const myAccounts = accounts.filter((a) => a.platform === platform);
+  const account = myAccounts.find((a) => a.id === values.adAccountId);
+  const required = (playbook?.requiredBriefFields ?? []).filter((f) => f !== "adAccountId" && !BASIC_FIELDS.includes(f));
+  const optional = OPTIONAL_FIELDS.filter((f) => !required.includes(f));
+  const set = (k: string, v: string) => setValues((x) => ({ ...x, [k]: v }));
 
   const submit = useMutation({
     mutationFn: () => {
       const brief: Record<string, unknown> = { campaignType: type };
       for (const [k, v] of Object.entries(values)) {
         if (!v.trim()) continue;
-        brief[k] = LIST_FIELDS.has(k) ? v.split(",").map((x) => x.trim()).filter(Boolean) : NUMBER_FIELDS.has(k) ? Number(v) : v.trim();
+        brief[k] = LIST_FIELDS.has(k) ? v.split(",").map((x) => x.trim()).filter(Boolean) : NUMBER_FIELDS.has(k) ? Number(v.replace(/[^\d.]/g, "")) : v.trim();
       }
+      if (account?.currency) brief.currency = account.currency;
       return api("/operations", { method: "POST", body: JSON.stringify({ name: `Form ${new Date().toLocaleString()}`, operations: [{ type: "create", brief }] }) });
     },
     onSuccess: (r: any) => {
-      if (r.results[0]?.ok) { toast({ title: "Campaign started", description: "It will appear in the review queue once built (paused)." }); qc.invalidateQueries({ queryKey: ["agentic-runs"] }); }
-      else toast({ title: "Fix the form", description: r.results[0]?.errors?.join("; "), variant: "destructive" });
+      if (r.results[0]?.ok) { setErrors([]); setValues({}); toast({ title: "Started", description: "It is being built PAUSED. You will find it under Home → Being built." }); qc.invalidateQueries({ queryKey: ["agentic-runs"] }); }
+      else setErrors(r.results[0]?.errors ?? ["Something is not right. Check the fields."]);
     },
-    onError: (e: Error) => toast({ title: "Not started", description: e.message, variant: "destructive" }),
+    onError: (e: Error) => setErrors([e.message]),
   });
+
+  const field = (f: string, req: boolean) => {
+    const [label, hint] = FIELD_LABELS[f] ?? [f];
+    const isBudget = f === "dailyBudget" || f === "monthlyBudget";
+    return (
+      <label key={f} className="block text-sm">
+        <span className="font-medium">{label}{req ? <span className="text-red-600"> *</span> : null}</span>
+        {f === "notes" ? <Textarea className="mt-1" value={values[f] ?? ""} onChange={(e) => set(f, e.target.value)} />
+          : <div className="relative mt-1">
+              {isBudget && <span className="pointer-events-none absolute left-3 top-2 text-sm text-muted-foreground">{account?.currency === "INR" || !account ? "₹" : account.currency}</span>}
+              <Input className={isBudget ? "pl-8" : undefined} inputMode={isBudget ? "numeric" : undefined} placeholder={hint ?? ""} value={values[f] ?? ""} onChange={(e) => set(f, e.target.value)} />
+            </div>}
+      </label>
+    );
+  };
 
   return (
     <Card>
-      <CardHeader><CardTitle className="text-base">New campaign</CardTitle><CardDescription>Fields marked * are required by the {playbook?.name ?? ""} playbook.</CardDescription></CardHeader>
-      <CardContent className="space-y-3">
-        <Select value={type} onValueChange={setType}>
-          <SelectTrigger className="w-80"><SelectValue /></SelectTrigger>
-          <SelectContent>{(pb?.playbooks ?? []).map((p) => <SelectItem key={p.key} value={p.key}>{p.name}{p.status === "beta" ? " (beta)" : ""}</SelectItem>)}</SelectContent>
-        </Select>
-        <div className="grid gap-2 md:grid-cols-2">
-          {fields.map((f) => (
-            <label key={f} className="text-sm">
-              <span className="text-muted-foreground">{FIELD_LABELS[f] ?? f}{required.includes(f) ? " *" : ""}</span>
-              {f === "notes" ? (
-                <Textarea value={values[f] ?? ""} onChange={(e) => setValues({ ...values, [f]: e.target.value })} />
-              ) : (
-                <Input value={values[f] ?? ""} onChange={(e) => setValues({ ...values, [f]: e.target.value })} />
-              )}
-            </label>
-          ))}
+      <CardHeader><CardTitle className="text-base">New campaign</CardTitle><CardDescription>It is built PAUSED and checked. Nothing spends until you switch it on in {PLATFORM_NAME[platform]}.</CardDescription></CardHeader>
+      <CardContent className="space-y-5">
+        <div className="grid gap-3 md:grid-cols-2">
+          <label className="block text-sm"><span className="font-medium">Campaign type <span className="text-red-600">*</span></span>
+            <select className="mt-1 h-9 w-full rounded-md border bg-background px-2 text-sm" value={type} onChange={(e) => { setType(e.target.value); set("adAccountId", ""); }}>
+              {(["google_ads", "meta_ads"] as const).map((pl) => (
+                <optgroup key={pl} label={PLATFORM_NAME[pl]}>
+                  {(pb?.playbooks ?? []).filter((p) => p.platform === pl).map((p) => <option key={p.key} value={p.key}>{p.name}{p.status === "beta" ? " (beta)" : ""}</option>)}
+                </optgroup>
+              ))}
+            </select>
+            {playbook?.description && <span className="mt-1 block text-xs text-muted-foreground">{playbook.description}</span>}
+          </label>
+          <label className="block text-sm"><span className="font-medium">Ad account <span className="text-red-600">*</span></span>
+            {myAccounts.length ? (
+              <select className="mt-1 h-9 w-full rounded-md border bg-background px-2 text-sm" value={values.adAccountId ?? ""} onChange={(e) => set("adAccountId", e.target.value)}>
+                <option value="">Choose…</option>
+                {myAccounts.map((a) => <option key={a.id} value={a.id}>{a.name && a.name !== a.id ? `${a.name} · ` : ""}{a.id}{a.currency ? ` · ${a.currency}` : ""}</option>)}
+              </select>
+            ) : <Input className="mt-1" placeholder={platform === "meta_ads" ? "act_…" : "10-digit customer ID"} value={values.adAccountId ?? ""} onChange={(e) => set("adAccountId", e.target.value)} />}
+            {!myAccounts.length && <span className="mt-1 block text-xs text-muted-foreground">No {PLATFORM_NAME[platform]} accounts loaded. Connect it under Ad Networks, or type the ID.</span>}
+          </label>
         </div>
-        <Button onClick={() => submit.mutate()} disabled={submit.isPending}><Rocket className="mr-1 h-4 w-4" />Start campaign</Button>
+        <div className="grid gap-3 md:grid-cols-2">{BASIC_FIELDS.map((f) => field(f, true))}</div>
+        {required.length > 0 && (
+          <div className="space-y-3 rounded-lg border p-3">
+            <div className="text-sm font-medium">Also needed for {playbook?.name}</div>
+            <div className="grid gap-3 md:grid-cols-2">{required.map((f) => field(f, true))}</div>
+          </div>
+        )}
+        <details className="rounded-lg border p-3">
+          <summary className="cursor-pointer text-sm font-medium">More options (optional): RERA, audience, selling points, dates…</summary>
+          <div className="mt-3 grid gap-3 md:grid-cols-2">{optional.map((f) => field(f, false))}</div>
+        </details>
+        {errors.length > 0 && (
+          <div className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">
+            <b>Please fix:</b><ul className="mt-1 list-disc pl-5">{errors.map((x, i) => <li key={i}>{x}</li>)}</ul>
+          </div>
+        )}
+        <Button onClick={() => submit.mutate()} disabled={submit.isPending || !values.adAccountId}><Rocket className="mr-1 h-4 w-4" />{submit.isPending ? "Checking…" : "Build it (paused)"}</Button>
       </CardContent>
     </Card>
   );
@@ -911,69 +998,30 @@ function BriefForm() {
 
 // ───────────── Campaigns (live + imported) ─────────────
 
-function Campaigns({ onOpen }: { onOpen: (id: string) => void }) {
+function ImportCampaigns() {
   const { toast } = useToast();
   const qc = useQueryClient();
-  const [importAcct, setImportAcct] = useState({ platform: "google_ads", adAccountId: "" });
-  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
-  const { data } = useQuery<{ runs: any[] }>({ queryKey: ["agentic-campaigns"], queryFn: () => api("/runs?status=live&limit=1000"), refetchInterval: 60000 });
-  const runs = (data?.runs ?? []).filter((r) => r.kind !== "optimize" && r.kind !== "edit");
-
+  const { list: accounts } = useAccountMap();
+  const [sel, setSel] = useState({ platform: "google_ads", adAccountId: "" });
   const doImport = useMutation({
-    mutationFn: () => api("/import", { method: "POST", body: JSON.stringify(importAcct) }),
-    onSuccess: (r: any) => { toast({ title: `Imported ${r.imported} campaign(s)` }); qc.invalidateQueries({ queryKey: ["agentic-campaigns"] }); },
-    onError: (e: Error) => toast({ title: "Import failed", description: e.message, variant: "destructive" }),
+    mutationFn: () => api("/import", { method: "POST", body: JSON.stringify(sel) }),
+    onSuccess: (r: any) => { toast({ title: `Brought in ${r.imported} campaign(s)` }); qc.invalidateQueries({ queryKey: ["agentic-runs"] }); },
+    onError: (e: Error) => toast({ title: "Could not bring them in", description: e.message, variant: "destructive" }),
   });
-  const act = useMutation({
-    mutationFn: ({ id, path, body }: { id: string; path: string; body?: object }) => api(`/runs/${id}/${path}`, { method: "POST", body: JSON.stringify(body ?? {}) }),
-    onSuccess: (r: any) => { toast({ title: "Started — result goes to the review queue" }); setEditing(null); if (r?.runId) onOpen(r.runId); },
-    onError: (e: Error) => toast({ title: "Not started", description: e.message, variant: "destructive" }),
-  });
-
+  const list = accounts.filter((a) => a.platform === sel.platform);
   return (
     <Card>
-      <CardHeader className="flex flex-row items-center justify-between space-y-0">
-        <div><CardTitle className="text-base">Live and imported campaigns</CardTitle>
-          <CardDescription>Synced daily. Changes made directly in Google Ads or Meta are flagged here and never overwritten without approval.</CardDescription></div>
-        <div className="flex items-center gap-2">
-          <Select value={importAcct.platform} onValueChange={(v) => setImportAcct({ ...importAcct, platform: v })}>
-            <SelectTrigger className="w-36"><SelectValue /></SelectTrigger>
-            <SelectContent><SelectItem value="google_ads">Google Ads</SelectItem><SelectItem value="meta_ads">Meta Ads</SelectItem></SelectContent>
-          </Select>
-          <Input className="w-48" placeholder="Account ID (optional for Google)" value={importAcct.adAccountId} onChange={(e) => setImportAcct({ ...importAcct, adAccountId: e.target.value })} />
-          <Button size="sm" variant="outline" onClick={() => doImport.mutate()} disabled={doImport.isPending}>Import existing</Button>
-        </div>
-      </CardHeader>
-      <CardContent>
-        {runs.length === 0 ? <p className="text-sm text-muted-foreground">No live campaigns yet.</p> : (
-          <Table>
-            <TableHeader><TableRow><TableHead>Campaign</TableHead><TableHead>Type</TableHead><TableHead>Source</TableHead><TableHead>Sync</TableHead><TableHead /></TableRow></TableHeader>
-            <TableBody>
-              {runs.map((r) => (
-                <TableRow key={r.id}>
-                  <TableCell className="cursor-pointer" onClick={() => onOpen(r.id)}>
-                    <div className="font-medium">{r.campaignName ?? `${r.brief?.businessName} — ${r.brief?.product}`}</div>
-                    {r.campaignName && <div className="max-w-md truncate text-xs text-muted-foreground">{r.brief?.businessName} — {r.brief?.product}</div>}
-                    {editing && editing.id === r.id && (
-                      <div className="mt-2 flex gap-2" onClick={(e) => e.stopPropagation()}>
-                        <Input autoFocus placeholder="e.g. raise budget 20%, add negatives for rentals" value={editing.text} onChange={(e) => setEditing({ id: r.id, text: e.target.value })} />
-                        <Button size="sm" onClick={() => act.mutate({ id: r.id, path: "edit", body: { instruction: editing.text } })} disabled={!editing.text.trim()}>Propose</Button>
-                      </div>
-                    )}
-                  </TableCell>
-                  <TableCell><code className="text-xs">{r.campaignType}</code></TableCell>
-                  <TableCell className="text-xs">{r.kind === "import" ? "imported" : "built by engine"}</TableCell>
-                  <TableCell className="text-xs">{r.driftAt ? <span className="inline-flex items-center gap-1 text-amber-700"><AlertTriangle className="h-3 w-3" />changed in ad panel</span> : "in sync"}</TableCell>
-                  <TableCell className="space-x-1 text-right">
-                    <Button size="sm" variant="ghost" onClick={() => setEditing({ id: r.id, text: "" })}>Edit</Button>
-                    <Button size="sm" variant="ghost" onClick={() => act.mutate({ id: r.id, path: "optimize" })}>Optimize</Button>
-                    <Button size="sm" variant="ghost" onClick={() => act.mutate({ id: r.id, path: "recreate" })}>Rebuild</Button>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        )}
+      <CardHeader><CardTitle className="text-base">Bring in campaigns made outside the panel</CardTitle>
+        <CardDescription>This already happens by itself when you pick accounts in a chat or submit work. Use it to refresh one account now. Campaigns removed in the ad platform are closed here.</CardDescription></CardHeader>
+      <CardContent className="flex flex-col gap-2 sm:flex-row">
+        <select className="h-9 rounded-md border bg-background px-2 text-sm" value={sel.platform} onChange={(e) => setSel({ platform: e.target.value, adAccountId: "" })}>
+          <option value="google_ads">Google Ads</option><option value="meta_ads">Meta</option>
+        </select>
+        <select className="h-9 flex-1 rounded-md border bg-background px-2 text-sm" value={sel.adAccountId} onChange={(e) => setSel({ ...sel, adAccountId: e.target.value })}>
+          <option value="">Choose an account…</option>
+          {list.map((a) => <option key={a.id} value={a.id}>{a.name && a.name !== a.id ? `${a.name} · ` : ""}{a.id}</option>)}
+        </select>
+        <Button onClick={() => doImport.mutate()} disabled={doImport.isPending || !sel.adAccountId}>{doImport.isPending ? "Bringing in…" : "Bring in now"}</Button>
       </CardContent>
     </Card>
   );

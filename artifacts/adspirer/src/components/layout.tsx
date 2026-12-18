@@ -681,10 +681,11 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
               {/* 3-Tier Breadcrumb (Matches Reference Image 3: Home > Section > Title) */}
               <nav className="flex items-center gap-2 text-[13px] text-muted-foreground font-medium truncate">
-                <Link href="/chat" className="hover:text-foreground transition-colors">
+                {/* Phones show only the page name (there is no room for "Home ›"). */}
+                <Link href="/chat" className="hidden sm:inline hover:text-foreground transition-colors">
                   Home
                 </Link>
-                <ChevronRight className="w-3 h-3 text-muted-foreground/60 shrink-0" />
+                <ChevronRight className="w-3 h-3 text-muted-foreground/60 shrink-0 hidden sm:inline" />
                 <span className="hidden sm:inline text-muted-foreground">
                   {breadcrumb.section}
                 </span>

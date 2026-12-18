@@ -1,13 +1,15 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { RULE_ORDER, skillConflicts } from "../agentic/skills.js";
 import { checkToolMedia } from "../agentic/mediaGuard.js";
+import { accessOf, checkOperationsAccess, checkToolAccess, runAllowed } from "../lib/access.js";
+import { actorInfo, logActivity } from "../lib/activity.js";
 import { notConnectedPlatform, tagCurrency } from "./currency.js";
 import { checkToolScope, type ChatScope } from "../agentic/chat/scope.js";
 import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { Request, Response } from "express";
 import { db } from "@workspace/db";
-import { apiKeys, toolCalls, users, userSkills } from "@workspace/db";
+import { apiKeys, toolCalls, users, userSkills, agentRuns } from "@workspace/db";
 import { eq, sql, and } from "drizzle-orm";
 import { createHash } from "crypto";
 import { registerGoogleAdsTools } from "./tools/google.js";
@@ -291,6 +293,24 @@ export async function createMcpServerForSession(auth: AuthContext) {
           if (placeholder) {
             return { content: [{ type: "text" as const, text: `${placeholder} is not available yet: the panel does not have a working connection to the ${placeholder} API, so nothing was read or created. Tell the user plainly; do not estimate or invent ${placeholder} data.` }], isError: true };
           }
+          // Team access: a member may use only the platforms / ad accounts the owner gave them (Team page).
+          if (auth.actorId && auth.actorId !== auth.userId) {
+            const access = await accessOf(auth.actorId);
+            const a0 = (handlerArgs[0] ?? {}) as Record<string, any>;
+            let denied = checkToolAccess(access, toolName, a0);
+            if (!denied && toolName === "factory_submit_operations" && Array.isArray(a0.operations)) {
+              const p = await checkOperationsAccess(access, auth.userId, a0.operations); if (p.length) denied = `Not submitted (no access). ${p.join(" ")}`;
+            }
+            if (!denied && toolName.startsWith("factory_") && a0.runId) {
+              const [r] = await db.select({ platform: agentRuns.platform, adAccountId: agentRuns.adAccountId }).from(agentRuns).where(eq(agentRuns.id, String(a0.runId))).limit(1);
+              if (r && !runAllowed(access, r)) denied = "No access to that campaign's ad account. The account owner can change access on the Team page.";
+            }
+            if (denied) {
+              const who = await actorInfo(auth.actorId);
+              logActivity({ workspaceId: auth.userId, actorId: auth.actorId, actorEmail: who?.email, kind: "denied", action: `AI tool refused: ${toolName}`, target: denied.slice(0, 200), ok: false, via: auth.scope ? "chat" : "claude" });
+              return { content: [{ type: "text" as const, text: denied }], isError: true };
+            }
+          }
           // A panel chat works only on the accounts chosen for it.
           if (auth.scope) {
             const chk = await checkToolScope(auth.userId, auth.scope, toolName, (handlerArgs[0] ?? {}) as Record<string, unknown>);
@@ -309,6 +329,11 @@ export async function createMcpServerForSession(auth: AuthContext) {
                 c.text = await tagCurrency(auth.userId, toolName, handlerArgs[0] as Record<string, unknown>, c.text).catch(() => c.text as string);
               }
             }
+          }
+          if (auth.actorId && toolName !== "factory_next_brain_tasks" && toolName !== "factory_submit_brain_result") {
+            const a0 = (handlerArgs[0] ?? {}) as Record<string, any>; const acct = a0.customerId ?? a0.accountId ?? a0.adAccountId;
+            const isErr = !!(result as { isError?: boolean } | undefined)?.isError;
+            void actorInfo(auth.actorId).then((who) => logActivity({ workspaceId: auth.userId, actorId: auth.actorId, actorEmail: who?.email, kind: "tool", action: `AI used ${toolName}`, target: acct ? `account ${String(acct)}` : null, ok: !isErr, via: auth.scope ? "chat" : "claude" }));
           }
           recordToolCall(auth.userId, auth.apiKeyId, toolName, platform, "success", Date.now() - startMs).catch(
             (e) => logger.error({ err: e }, "recordToolCall failed")

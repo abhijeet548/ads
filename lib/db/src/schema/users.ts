@@ -21,6 +21,8 @@ export const users = pgTable("users", {
   // campaigns. role: "member" (create, edit, chat) | "reviewer" (also approves go-live).
   teamOwnerId: varchar("team_owner_id", { length: 36 }),
   teamRole: varchar("team_role", { length: 20 }),
+  // Team member access (Team page): { platforms: [...], accounts?: { google_ads: [ids], meta_ads: [ids] } }. null = everything.
+  access: json("access"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });

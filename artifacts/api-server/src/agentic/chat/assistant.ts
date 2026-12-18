@@ -1,4 +1,5 @@
 import fs from "fs/promises";
+import { accessOf, checkOperationsAccess, runAllowed } from "../../lib/access.js";
 import { skillsBlock } from "../skills.js";
 import { scopeContext } from "./scopeContext.js";
 import path from "path";
@@ -173,7 +174,8 @@ ${catalogue}`;
 
 const asObj = (v: unknown) => { if (typeof v === "string") { try { return JSON.parse(v); } catch { return v; } } return v; };
 
-export async function runTool(userId: string, block: { name: string; input: unknown }, draftRef: { draft?: Draft }, scope?: ChatScope | null): Promise<{ content: string; isError?: boolean; detail?: string }> {
+export async function runTool(userId: string, block: { name: string; input: unknown }, draftRef: { draft?: Draft }, scope?: ChatScope | null, actorId?: string): Promise<{ content: string; isError?: boolean; detail?: string }> {
+  const access = await accessOf(actorId);
   const input = { ...((block.input ?? {}) as Record<string, any>) };
   // Some models send nested objects as JSON text.
   if ("args" in input) input.args = asObj(input.args);
@@ -193,19 +195,19 @@ export async function runTool(userId: string, block: { name: string; input: unkn
     case "read_ads_data": {
       const name = String(input.tool ?? "");
       if (!isReadOnlyTool(name)) return { content: `"${name}" is not allowed here: only read-only tools. Changes go through draft_operations.`, isError: true, detail: name };
-      const r = await callTool({ userId, allowGoLive: false, scope }, name, (input.args ?? {}) as Record<string, unknown>);
+      const r = await callTool({ userId, allowGoLive: false, scope, actorId }, name, (input.args ?? {}) as Record<string, unknown>);
       return { content: r.text.slice(0, 60_000), isError: !r.ok, detail: name };
     }
     case "factory_runs": {
       if (input.runId) {
         const [r] = await db.select().from(agentRuns).where(and(eq(agentRuns.id, String(input.runId)), eq(agentRuns.userId, userId))).limit(1);
-        if (!r) return { content: "Run not found", isError: true };
+        if (!r || !runAllowed(access, r)) return { content: "Run not found (or not in your access)", isError: true };
         return { content: JSON.stringify({ id: r.id, kind: r.kind, status: r.status, platform: r.platform, campaignType: r.campaignType, adAccountId: r.adAccountId, brief: r.brief, validation: r.validation, createdEntities: r.createdEntities, error: r.error, updatedAt: r.updatedAt }).slice(0, 60_000), detail: r.id };
       }
       const where = input.status ? and(eq(agentRuns.userId, userId), eq(agentRuns.status, String(input.status))) : eq(agentRuns.userId, userId);
       const rows = await db.select({ id: agentRuns.id, kind: agentRuns.kind, status: agentRuns.status, platform: agentRuns.platform, campaignType: agentRuns.campaignType, adAccountId: agentRuns.adAccountId, brief: agentRuns.brief, entities: agentRuns.createdEntities, updatedAt: agentRuns.updatedAt })
         .from(agentRuns).where(where).orderBy(desc(agentRuns.updatedAt)).limit(30);
-      return { content: JSON.stringify(rows.map((r) => ({ ...r, brief: undefined, entities: undefined, business: (r.brief as any)?.businessName, product: (r.brief as any)?.product, campaignId: (r.entities as any)?.campaignId }))) };
+      return { content: JSON.stringify(rows.filter((r) => runAllowed(access, r)).map((r) => ({ ...r, brief: undefined, entities: undefined, business: (r.brief as any)?.businessName, product: (r.brief as any)?.product, campaignId: (r.entities as any)?.campaignId }))) };
     }
     case "draft_operations": {
       const ops = Array.isArray(input.operations) ? input.operations : [];
@@ -217,6 +219,8 @@ export async function runTool(userId: string, block: { name: string; input: unkn
         const missing = runIds.filter((id) => !own.some((o) => o.id === id));
         if (missing.length) return { content: `Unknown runId(s): ${missing.join(", ")}. Use factory_runs to find the right run.`, isError: true };
       }
+      const accessProblems = await checkOperationsAccess(access, userId, parsed.data as Record<string, any>[]);
+      if (accessProblems.length) return { content: `Draft not saved (no access). ${accessProblems.join(" ")} Tell the user; the account owner can change access on the Team page.`, isError: true };
       const scopeProblems = await checkOperationsScope(userId, scope, parsed.data as Record<string, any>[]);
       if (scopeProblems.length) return { content: `Draft not saved. ${scopeProblems.join(" ")}`, isError: true };
       const issues = parsed.data.flatMap((o, index) => {
@@ -339,7 +343,7 @@ export async function chatEngines(userId: string, ownClaude = false): Promise<{ 
 
 /** Claude engine: history + new user content → tool loop → final reply. */
 export async function runClaudeTurn(opts: {
-  userId: string; sessionId: string;
+  userId: string; actorId?: string; sessionId: string;
   onProgress: (step: string) => void;
 }): Promise<TurnResult> {
   const rows = await db.select({ apiMessages: chatMessages.apiMessages }).from(chatMessages)
@@ -390,7 +394,7 @@ export async function runClaudeTurn(opts: {
       if (b.type !== "tool_use") continue;
       opts.onProgress(b.name === "read_ads_data" ? `Checking ${String((b.input as any)?.tool ?? "account")}…` : b.name === "draft_operations" ? "Preparing the draft…" : `Running ${b.name}…`);
       let out: Awaited<ReturnType<typeof runTool>>;
-      try { out = await runTool(opts.userId, b, draftRef, scope); }
+      try { out = await runTool(opts.userId, b, draftRef, scope, opts.actorId); }
       catch (e) { out = { content: `Error: ${(e as Error).message}`.slice(0, 2000), isError: true }; }
       meta.tools.push({ name: b.name, detail: out.detail, ok: !out.isError });
       results.push({ type: "tool_result", tool_use_id: b.id, content: out.content, ...(out.isError ? { is_error: true } : {}) });

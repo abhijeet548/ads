@@ -122,10 +122,17 @@ export function StatusPill({ run }: { run: PlainRun }) {
 export function SummaryCards({ runs, onPick }: { runs: PlainRun[]; onPick: (g: Group) => void }) {
   const main = runs.filter((r) => !CHANGE.has(r.kind) || groupOf(r) !== "live");
   const count = (g: Group) => main.filter((r) => groupOf(r) === g).length;
+  // The third card must not call paused or brought-in campaigns "live": say what they really are.
+  const inAccounts = main.filter((r) => groupOf(r) === "live");
+  const isOn = (r: PlainRun) => ["ENABLED", "ACTIVE"].includes(String(r.platformStatus ?? "").toUpperCase()) || (r.kind !== "import" && r.status === "live");
+  const on = inAccounts.filter(isOn).length;
+  const builtHere = inAccounts.filter((r) => r.kind !== "import").length;
+  const liveHint = inAccounts.length === 0 ? "Nothing yet"
+    : `${on} running · ${inAccounts.length - on} paused · ${builtHere ? `${builtHere} built here` : "all brought in from your accounts"}`;
   const cards: { g: Group; title: string; hint: string; cls: string; icon: ReactNode }[] = [
     { g: "needs_you", title: "Needs you", hint: "Check, decide or fix", cls: "border-amber-300 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30", icon: <AlertTriangle className="h-5 w-5 text-amber-600 dark:text-amber-300" /> },
     { g: "building", title: "Being built", hint: "Nothing to do, just wait", cls: "border-blue-200 bg-blue-50 dark:border-blue-900 dark:bg-blue-950/30", icon: <Hammer className="h-5 w-5 text-blue-600 dark:text-blue-300" /> },
-    { g: "live", title: "Live & managed", hint: "Running or managed here", cls: "border-emerald-200 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/30", icon: <PlayCircle className="h-5 w-5 text-emerald-600 dark:text-emerald-300" /> },
+    { g: "live", title: "In your ad accounts", hint: liveHint, cls: "border-emerald-200 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/30", icon: <PlayCircle className="h-5 w-5 text-emerald-600 dark:text-emerald-300" /> },
   ];
   return (
     <div className="grid gap-3 sm:grid-cols-3">
@@ -199,7 +206,7 @@ export function useCampaignFilters(runs: PlainRun[], accounts: Map<string, Plain
         {acctOptions.map((k) => { const [p, id] = k.split(":"); return <option key={k} value={k}>{accountLabel(id, p, accounts)}</option>; })}
       </select>
       <div className="flex flex-wrap gap-1">
-        {([["all", "All open"], ["needs_you", "Needs you"], ["building", "Being built"], ["live", "Live"], ["closed", "Closed"]] as const).map(([g, l]) => (
+        {([["all", "All open"], ["needs_you", "Needs you"], ["building", "Being built"], ["live", "In ad accounts"], ["closed", "Closed"]] as const).map(([g, l]) => (
           <Button key={g} size="sm" variant={group === g ? "default" : "outline"} onClick={() => setGroup(g)}>{l}</Button>
         ))}
       </div>

@@ -222,5 +222,22 @@ export async function runAgenticMigrations(): Promise<void> {
     CREATE INDEX IF NOT EXISTS tool_calls_created_idx ON tool_calls (created_at DESC);
     CREATE INDEX IF NOT EXISTS tool_calls_user_created_idx ON tool_calls (user_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS user_skills_user_idx ON user_skills (user_id);
+    -- Team access per person + activity log (Team page).
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS access JSON;
+    CREATE TABLE IF NOT EXISTS activity_log (
+      id SERIAL PRIMARY KEY,
+      workspace_id VARCHAR(36) NOT NULL,
+      actor_id VARCHAR(36),
+      actor_email VARCHAR(255),
+      kind VARCHAR(20) NOT NULL,
+      action VARCHAR(200) NOT NULL,
+      target VARCHAR(300),
+      ok INTEGER NOT NULL DEFAULT 1,
+      via VARCHAR(20),
+      ip VARCHAR(64),
+      created_at TIMESTAMP NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS activity_log_ws_idx ON activity_log (workspace_id, id);
+    CREATE INDEX IF NOT EXISTS activity_log_actor_idx ON activity_log (actor_id, id);
   `);
 }

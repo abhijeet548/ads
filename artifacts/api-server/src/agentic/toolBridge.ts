@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { checkToolMedia } from "./mediaGuard.js";
+import { accessOf, checkToolAccess } from "../lib/access.js";
+import { actorInfo, logActivity } from "../lib/activity.js";
 import type { Brief } from "./types.js";
 import { checkToolScope, type ChatScope } from "./chat/scope.js";
 import { tagCurrency } from "../mcp/currency.js";
@@ -64,6 +66,8 @@ export interface CallContext {
   scope?: ChatScope | null;
   /** Campaign build: uploads used must be tagged for this brief's project. */
   brief?: Partial<Brief>;
+  /** The person acting (panel chat): their Team access is enforced and the call goes into the activity log. */
+  actorId?: string;
 }
 
 export function listToolNames(userId: string): string[] {
@@ -91,6 +95,15 @@ export async function callTool(ctx: CallContext, name: string, rawArgs: Record<s
     if ("error" in chk) return { ok: false, text: chk.error, json: null };
     scoped = chk.args;
   }
+  // Team access: a member may use only the platforms / ad accounts the owner gave them.
+  if (ctx.actorId) {
+    const denied = checkToolAccess(await accessOf(ctx.actorId), name, scoped);
+    if (denied) {
+      const who = await actorInfo(ctx.actorId);
+      logActivity({ workspaceId: ctx.userId, actorId: ctx.actorId, actorEmail: who?.email, kind: "denied", action: `AI tool refused: ${name}`, target: denied.slice(0, 200), ok: false, via: "chat" });
+      return { ok: false, text: denied, json: null };
+    }
+  }
   const args = { ...scoped, ...(FORCE_PAUSED_ARGS[name] ?? {}) };
   // Wrong-photo guard: panel uploads must be the team's own, tagged, and (in a build) for this project.
   const mediaErrors = await checkToolMedia(ctx.userId, args, ctx.brief);
@@ -110,6 +123,12 @@ export async function callTool(ctx: CallContext, name: string, rawArgs: Record<s
     .catch(() => (res.content ?? []).map((c) => c.text ?? "").join("\n"));
   let json: unknown = null;
   try { json = JSON.parse(text); } catch { /* plain-text result */ }
+  if (ctx.actorId) {
+    const a = parsed.data as Record<string, unknown>;
+    const acct = a.customerId ?? a.accountId ?? a.adAccountId;
+    const who = await actorInfo(ctx.actorId);
+    logActivity({ workspaceId: ctx.userId, actorId: ctx.actorId, actorEmail: who?.email, kind: "tool", action: `AI used ${name}`, target: acct ? `account ${String(acct)}` : null, ok: !res.isError, via: "chat" });
+  }
   return { ok: !res.isError, text, json };
 }
 

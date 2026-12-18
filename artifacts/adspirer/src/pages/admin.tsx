@@ -644,7 +644,7 @@ function CopyButton({ value }: { value: string }) {
   return (
     <button
       onClick={() => { navigator.clipboard.writeText(value); toast({ title: "Copied to clipboard" }); }}
-      className="ml-1 p-0.5 text-muted-foreground hover:text-foreground transition-colors"
+      className="tap relative ml-1 p-0.5 text-muted-foreground hover:text-foreground transition-colors"
       title="Copy"
     >
       <Copy className="w-3 h-3" />
@@ -723,7 +723,7 @@ function CredentialField({
           <code className="flex-1 truncate text-xs font-mono">{revealed ?? info?.preview ?? "••••"}</code>
           {revealed
             ? <><CopyButton value={revealed} /><button type="button" onClick={() => setRevealed(null)} className="p-0.5 text-muted-foreground hover:text-foreground" title="Hide"><EyeOff className="w-3.5 h-3.5" /></button></>
-            : <button type="button" onClick={() => setAskReveal(true)} className="inline-flex items-center gap-1 text-[11px] text-blue-600 hover:underline dark:text-blue-300" title="Show the full value (asks for your password)"><Eye className="w-3.5 h-3.5" />Show</button>}
+            : <button type="button" onClick={() => setAskReveal(true)} className="tap relative inline-flex items-center gap-1 text-[11px] text-blue-600 hover:underline dark:text-blue-300" title="Show the full value (asks for your password)"><Eye className="w-3.5 h-3.5" />Show</button>}
           {info?.updatedAt && <span className="hidden text-[10px] text-muted-foreground sm:inline">· {new Date(info.updatedAt).toLocaleDateString()}</span>}
         </div>
       )}
@@ -752,7 +752,7 @@ function CredentialField({
           <button
             type="button"
             onClick={() => setShow((s) => !s)}
-            className="absolute right-1.5 top-1.5 text-muted-foreground hover:text-foreground"
+            className="tap absolute right-1.5 top-1.5 text-muted-foreground hover:text-foreground"
           >
             {show ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
           </button>
@@ -879,7 +879,7 @@ function IntegrationCard({
         )}
 
         {consoleUrl && (
-          <a href={consoleUrl} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-xs text-blue-600 hover:underline dark:text-blue-300">
+          <a href={consoleUrl} target="_blank" rel="noreferrer" className="tap relative flex items-center gap-1 text-xs text-blue-600 hover:underline dark:text-blue-300">
             <ExternalLink className="w-3 h-3" />Open Developer Console
           </a>
         )}

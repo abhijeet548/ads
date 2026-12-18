@@ -652,7 +652,7 @@ function PlatformCard({ platform, isConnected, account, onConnect, onDisconnect,
               </span>
               <button
                 type="button"
-                className="text-xs text-primary hover:underline flex items-center gap-1 font-medium ml-auto"
+                className="tap relative text-xs text-primary hover:underline flex items-center gap-1 font-medium ml-auto"
                 onClick={() => { window.history.pushState(null, "", `/prompts?p=${platform.id}`); window.dispatchEvent(new PopStateEvent("popstate")); }}
               >
                 <MessageSquare className="w-3 h-3" /> See what you can ask →

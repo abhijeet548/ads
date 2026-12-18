@@ -118,7 +118,7 @@ function toContents(history: Anthropic.Beta.BetaMessageParam[]): Content[] {
   return out;
 }
 
-export async function runGeminiTurn(opts: { userId: string; sessionId: string; onProgress: (step: string) => void }): Promise<TurnResult> {
+export async function runGeminiTurn(opts: { userId: string; actorId?: string; sessionId: string; onProgress: (step: string) => void }): Promise<TurnResult> {
   const rows = await db.select({ apiMessages: chatMessages.apiMessages }).from(chatMessages)
     .where(eq(chatMessages.sessionId, opts.sessionId)).orderBy(asc(chatMessages.id));
   const history = rows.flatMap((r) => (r.apiMessages ?? []) as Anthropic.Beta.BetaMessageParam[]);
@@ -158,7 +158,7 @@ export async function runGeminiTurn(opts: { userId: string; sessionId: string; o
     for (const { functionCall: fc } of calls) {
       opts.onProgress(fc.name === "read_ads_data" ? `Checking ${String(fc.args?.tool ?? "account")}…` : fc.name === "draft_operations" ? "Preparing the draft…" : `Running ${fc.name}…`);
       let out: Awaited<ReturnType<typeof runTool>>;
-      try { out = await runTool(opts.userId, { name: fc.name, input: fc.args ?? {} }, draftRef, scope); }
+      try { out = await runTool(opts.userId, { name: fc.name, input: fc.args ?? {} }, draftRef, scope, opts.actorId); }
       catch (e) { out = { content: `Error: ${(e as Error).message}`.slice(0, 2000), isError: true }; }
       meta.tools.push({ name: fc.name, detail: out.detail, ok: !out.isError });
       responses.push({ functionResponse: { ...(fc.id ? { id: fc.id } : {}), name: fc.name, response: out.isError ? { error: out.content } : { result: out.content } } });

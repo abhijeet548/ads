@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { accessOf, runAllowed } from "../../lib/access.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { db, pool, agentRuns, agentRunEvents, knowledgeItems, users, chatFiles } from "@workspace/db";
 import { and, asc, desc, eq, inArray, isNull, or } from "drizzle-orm";
@@ -123,8 +124,11 @@ export function registerFactoryTools(server: McpServer, auth: AuthContext) {
       const runs = await db.select({
         id: agentRuns.id, kind: agentRuns.kind, campaignType: agentRuns.campaignType, status: agentRuns.status, stage: agentRuns.stage,
         brief: agentRuns.brief, error: agentRuns.error, driftAt: agentRuns.driftAt, updatedAt: agentRuns.updatedAt,
+        platform: agentRuns.platform, adAccountId: agentRuns.adAccountId,
       }).from(agentRuns).where(and(...conds)).orderBy(desc(agentRuns.updatedAt)).limit(limit);
-      return text(runs.map((r) => ({ ...r, brief: { businessName: (r.brief as any)?.businessName, product: (r.brief as any)?.product, dailyBudget: (r.brief as any)?.dailyBudget } })));
+      // Team access: a member sees only campaigns of the platforms / accounts they may use.
+      const access = await accessOf(auth.actorId && auth.actorId !== auth.userId ? auth.actorId : null);
+      return text(runs.filter((r) => runAllowed(access, r)).map((r) => ({ ...r, brief: { businessName: (r.brief as any)?.businessName, product: (r.brief as any)?.product, dailyBudget: (r.brief as any)?.dailyBudget } })));
     },
   );
 

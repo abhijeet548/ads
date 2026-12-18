@@ -1,4 +1,5 @@
 import { platformEnabled, platformsOff } from "../lib/platformKeys.js";
+import { accessOf, accountAllowed, checkOperationsAccess, runAllowed, type Access } from "../lib/access.js";
 import { runPreflight } from "../agentic/accountChecks.js";
 import { explainError, looksTechnical } from "../utils/plainError.js";
 import { actorOf } from "../lib/team.js";
@@ -40,11 +41,13 @@ async function userOr401(req: Request, res: Response) {
   const user = await getSessionUser(req);
   if (!user) { res.status(401).json({ error: "Unauthorized" }); return null; }
   const a = await actorOf(user);
-  return { ...user, id: a.workspaceId, actorId: a.actorId, canApprove: a.canApprove, role: a.role };
+  return { ...user, id: a.workspaceId, actorId: a.actorId, canApprove: a.canApprove, role: a.role, access: await accessOf(a.actorId) };
 }
 
-async function ownRun(userId: string, runId: string): Promise<AgentRun | null> {
+async function ownRun(userId: string, runId: string, access?: Access): Promise<AgentRun | null> {
   const [run] = await db.select().from(agentRuns).where(and(eq(agentRuns.id, runId), eq(agentRuns.userId, userId))).limit(1);
+  // Team access: a member only sees / acts on campaigns of the platforms and accounts they may use.
+  if (run && access && !runAllowed(access, run)) return null;
   return run ?? null;
 }
 
@@ -106,6 +109,8 @@ router.post("/batches", async (req, res) => {
   const briefs = Array.isArray(req.body?.briefs) ? req.body.briefs : null;
   if (!briefs || briefs.length === 0) { res.status(400).json({ error: "briefs[] is required" }); return; }
   if (briefs.length > MAX_BATCH) { res.status(400).json({ error: `Max ${MAX_BATCH} briefs per batch` }); return; }
+  const noAccess = await checkOperationsAccess(user.access, user.id, briefs.map((b: unknown) => ({ type: "create", brief: b })));
+  if (noAccess.length) { res.status(403).json({ error: `No access. ${noAccess.join(" ")}` }); return; }
   const r = await createBatch(user.id, String(req.body?.name ?? `Batch ${new Date().toISOString().slice(0, 16)}`), briefs);
   if (!r.batchId) { res.status(400).json({ error: "No valid briefs", rejected: r.rejected }); return; }
   res.status(201).json({ batchId: r.batchId, accepted: r.accepted, rejected: r.rejected });
@@ -119,6 +124,8 @@ router.post("/operations", async (req, res) => {
   if (ops.length > MAX_BATCH) { res.status(400).json({ error: `Max ${MAX_BATCH} operations` }); return; }
   const bad = ops.findIndex((o) => !o || !["create", "edit", "optimize", "import"].includes((o as { type?: string }).type ?? ""));
   if (bad >= 0) { res.status(400).json({ error: `operations[${bad}].type must be create | edit | optimize | import` }); return; }
+  const noAccess = await checkOperationsAccess(user.access, user.id, ops as unknown as Record<string, any>[]);
+  if (noAccess.length) { res.status(403).json({ error: `No access. ${noAccess.join(" ")}` }); return; }
   const results = await submitOperations(user.id, ops, String(req.body?.name ?? `Operations ${new Date().toISOString().slice(0, 16)}`));
   res.status(201).json({ results });
 });
@@ -191,12 +198,12 @@ router.get("/runs", async (req, res) => {
     importedName: sql<string | null>`${agentRuns.createdEntities}->>'importedName'`,
     platformStatus: sql<string | null>`coalesce(${agentRuns.createdEntities}->'__snapshot'->'state'->'campaign'->>'effective_status', ${agentRuns.createdEntities}->'__snapshot'->'state'->'campaign'->>'status', ${agentRuns.createdEntities}->>'liveStatus')`,
   }).from(agentRuns).where(and(...conds)).orderBy(desc(agentRuns.updatedAt)).limit(limit);
-  res.json({ runs: runs.map((r) => ({ ...r, errorPlain: r.error ? explainError(r.error) : null })) });
+  res.json({ runs: runs.filter((r) => runAllowed(user.access, r)).map((r) => ({ ...r, errorPlain: r.error ? explainError(r.error) : null })) });
 });
 
 router.get("/runs/:id", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
-  const run = await ownRun(user.id, req.params.id);
+  const run = await ownRun(user.id, req.params.id, user.access);
   if (!run) { res.status(404).json({ error: "Run not found" }); return; }
   const events = await db.select().from(agentRunEvents).where(eq(agentRunEvents.runId, run.id)).orderBy(asc(agentRunEvents.id));
   const approvals = await db.select().from(agentApprovals).where(eq(agentApprovals.runId, run.id)).orderBy(asc(agentApprovals.id));
@@ -215,7 +222,7 @@ router.get("/runs/:id", async (req, res) => {
 
 router.post("/runs/:id/review", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
-  const run = await ownRun(user.id, req.params.id);
+  const run = await ownRun(user.id, req.params.id, user.access);
   if (!run) { res.status(404).json({ error: "Run not found" }); return; }
   const decision = req.body?.decision as Decision;
   if (!["approve", "reject", "revise"].includes(decision)) { res.status(400).json({ error: "decision must be approve | reject | revise" }); return; }
@@ -230,7 +237,7 @@ router.post("/runs/:id/review", async (req, res) => {
 // Re-run the go-live preflight on fresh account data (e.g. after fixing something in the ad panel). Read-only.
 router.post("/runs/:id/preflight", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
-  const run = await ownRun(user.id, req.params.id);
+  const run = await ownRun(user.id, req.params.id, user.access);
   if (!run) { res.status(404).json({ error: "Run not found" }); return; }
   if (run.status !== "awaiting_review" || run.kind === "optimize" || run.kind === "edit") {
     res.status(409).json({ error: "Preflight applies to new builds awaiting review" }); return;
@@ -256,7 +263,7 @@ router.post("/runs/bulk-review", async (req, res) => {
     res.status(400).json({ error: "runIds[] and decision (approve | reject) required" }); return;
   }
   if (decision === "approve" && !user.canApprove) { res.status(403).json({ error: "Only the account owner or a reviewer can approve go-live." }); return; }
-  const runs = await db.select().from(agentRuns).where(and(eq(agentRuns.userId, user.id), inArray(agentRuns.id, ids)));
+  const runs = (await db.select().from(agentRuns).where(and(eq(agentRuns.userId, user.id), inArray(agentRuns.id, ids)))).filter((r) => runAllowed(user.access, r));
   const results = [];
   for (const run of runs) {
     try { results.push({ id: run.id, ok: true, ...(await review(user.actorId, run, decision, req.body?.notes)) }); }
@@ -276,7 +283,7 @@ const LEAD_ACTIONS = new Set(["lead", "onsite_conversion.lead_grouped", "offsite
 router.get("/performance", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
   const days = PERF_RANGES[String(req.query.days ?? "7")] ? String(req.query.days ?? "7") : "7";
-  const key = `${user.id}:${days}`;
+  const key = `${user.id}:${user.access.full ? "all" : user.actorId}:${days}`;
   const hit = perfCache.get(key);
   if (hit && req.query.fresh !== "1" && Date.now() - hit.at < 30 * 60_000) { res.json(hit.data); return; }
   const { rows } = await pool.query(
@@ -287,7 +294,7 @@ router.get("/performance", async (req, res) => {
   const known = await listWorkspaceAccounts(user.id).catch(() => []);
   const ctx = { userId: user.id, allowGoLive: false };
   const n = (v: unknown) => Number(String(v ?? "0").replace(/,/g, "")) || 0;
-  const accounts = await Promise.all(rows.filter((r: any) => platformEnabled(r.platform)).map(async (r: any) => {
+  const accounts = await Promise.all(rows.filter((r: any) => platformEnabled(r.platform) && accountAllowed(user.access, r.platform, r.ad_account_id)).map(async (r: any) => {
     const acc = known.find((k) => k.platform === r.platform && k.id === r.ad_account_id);
     const base = { platform: r.platform, id: r.ad_account_id, name: acc?.name ?? null, currency: acc?.currency ?? null, liveCampaigns: r.live, campaigns: r.total };
     try {
@@ -344,7 +351,7 @@ router.post("/brain/work", async (req, res) => {
 /** Launch watch on demand: look at the ad platform now (switched on there → Live here). */
 router.post("/runs/:id/check-live", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
-  const run = await ownRun(user.id, req.params.id);
+  const run = await ownRun(user.id, req.params.id, user.access);
   if (!run) { res.status(404).json({ error: "Run not found" }); return; }
   if (!["awaiting_review", "live"].includes(run.status)) { res.status(409).json({ error: `Run is ${run.status.replace(/_/g, " ")}` }); return; }
   try { await processJob({ id: `manual-${run.id}`, run_id: run.id, stage: "sync", attempts: 0, max_attempts: 1, approval_id: null } as never); }
@@ -355,7 +362,7 @@ router.post("/runs/:id/check-live", async (req, res) => {
 
 router.post("/runs/:id/cancel", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
-  const run = await ownRun(user.id, req.params.id);
+  const run = await ownRun(user.id, req.params.id, user.access);
   if (!run) { res.status(404).json({ error: "Run not found" }); return; }
   if (["live", "applied"].includes(run.status)) { res.status(409).json({ error: "Run is live; pause it in the ad platform instead" }); return; }
   await cancelRunJobs(run.id);
@@ -365,7 +372,7 @@ router.post("/runs/:id/cancel", async (req, res) => {
 
 router.post("/runs/:id/retry", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
-  const run = await ownRun(user.id, req.params.id);
+  const run = await ownRun(user.id, req.params.id, user.access);
   if (!run) { res.status(404).json({ error: "Run not found" }); return; }
   if (!["failed", "needs_input"].includes(run.status)) { res.status(409).json({ error: "Only failed or needs-input runs can be retried" }); return; }
   if (run.stage === "go_live") { res.status(409).json({ error: "Go-live failures need a fresh approval: review the run again" }); return; }
@@ -378,12 +385,14 @@ router.post("/runs/:id/retry", async (req, res) => {
 
 router.post("/runs/:id/optimize", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
+  if (!(await ownRun(user.id, req.params.id, user.access))) { res.status(404).json({ error: "Run not found" }); return; }
   try { await triggerOptimize(user.id, req.params.id); res.json({ ok: true }); }
   catch (e) { res.status(409).json({ error: (e as Error).message }); }
 });
 
 router.post("/runs/:id/edit", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
+  if (!(await ownRun(user.id, req.params.id, user.access))) { res.status(404).json({ error: "Run not found" }); return; }
   const r = await submitOperations(user.id, [{ type: "edit", runId: req.params.id, instruction: String(req.body?.instruction ?? "") }], "Edit");
   if (!r[0]?.ok) { res.status(409).json({ error: r[0]?.errors?.join("; ") ?? "Edit failed" }); return; }
   res.status(201).json({ runId: r[0].runId });
@@ -393,6 +402,8 @@ router.post("/import", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
   const platform = req.body?.platform;
   if (!["google_ads", "meta_ads"].includes(platform)) { res.status(400).json({ error: "platform must be google_ads or meta_ads" }); return; }
+  const noAccess = await checkOperationsAccess(user.access, user.id, [{ type: "import", platform, adAccountId: req.body?.adAccountId || undefined }]);
+  if (noAccess.length) { res.status(403).json({ error: `No access. ${noAccess.join(" ")}` }); return; }
   const r = await submitOperations(user.id, [{ type: "import", platform, adAccountId: req.body?.adAccountId || undefined }], "Import");
   if (!r[0]?.ok) { res.status(502).json({ error: r[0]?.errors?.join("; ") }); return; }
   res.json({ imported: r[0].imported });
@@ -401,7 +412,7 @@ router.post("/import", async (req, res) => {
 /** Rebuild a campaign (e.g. a live one) with an updated brief. Result is a new PAUSED build awaiting review. */
 router.post("/runs/:id/recreate", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
-  const run = await ownRun(user.id, req.params.id);
+  const run = await ownRun(user.id, req.params.id, user.access);
   if (!run) { res.status(404).json({ error: "Run not found" }); return; }
   const parsed = BriefSchema.safeParse({ ...(run.brief as object), ...(req.body?.briefPatch ?? {}) });
   if (!parsed.success) { res.status(400).json({ error: "Invalid brief", details: parsed.error.issues }); return; }

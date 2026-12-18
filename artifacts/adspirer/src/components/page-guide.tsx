@@ -121,16 +121,20 @@ export const GUIDES: Record<string, Guide> = {
   },
   "/team": {
     title: "Team",
-    what: "Add people who use the panel on your ad accounts, with the right permissions.",
+    what: "Add people who use the panel, choose exactly which ad platforms and accounts each one may use, and see who did what.",
     steps: [
-      { icon: UserPlus, title: "Add a member", text: "Email + password. There is no public sign-up: only you add people." },
+      { icon: UserPlus, title: "Add a member", text: "Email + temporary password. There is no public sign-up: only you add people." },
+      { icon: Lock, title: "Choose access", text: "Tick platforms (Google, Meta…) and, if needed, only some ad accounts." },
       { icon: Shield, title: "Pick a role", text: "Member makes campaigns; Reviewer can also approve changes." },
-      { icon: Eye, title: "See activity", text: "Logins and who did what are recorded." },
+      { icon: Eye, title: "Watch activity", text: "Activity log: every change and AI action, by person." },
     ],
     terms: [
-      { icon: Users, term: "Member", meaning: "Can chat and create campaigns; changes to live campaigns wait for approval." },
+      { icon: Users, term: "Member", meaning: "Can chat and create campaigns (built PAUSED); changes to running campaigns wait for approval." },
       { icon: ShieldCheck, term: "Reviewer", meaning: "Can also approve edits and optimisations." },
-      { icon: Lock, term: "Owner (you)", meaning: "Full control: keys, team, playbooks." },
+      { icon: Lock, term: "Access", meaning: "Platforms and accounts this person may use. The server refuses everything else, in the panel chat, Campaigns and the Claude app." },
+      { icon: Layers, term: "Only some accounts", meaning: "For Google / Meta: the person sees and works only on the ticked client accounts." },
+      { icon: ListChecks, term: "Activity log", meaning: "Who changed what, which AI actions ran on which account, and what was refused. No passwords or keys are stored." },
+      { icon: Bell, term: "Login activity", meaning: "Every sign-in (and failed attempt) with IP and device." },
     ],
   },
   "/settings": {
@@ -271,7 +275,7 @@ export function PageGuideCard() {
       </div>
       <Body guide={guide} withTerms={more} />
       {guide.terms?.length ? (
-        <button type="button" onClick={() => setMore((m) => !m)} className="mt-2 text-xs font-medium text-primary hover:underline">
+        <button type="button" onClick={() => setMore((m) => !m)} className="tap relative mt-2 text-xs font-medium text-primary hover:underline">
           {more ? "Hide the meanings" : `What do the options on this page mean? (${guide.terms.length})`}
         </button>
       ) : null}

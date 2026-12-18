@@ -324,3 +324,10 @@
   .min-h-screen { min-height: 100dvh; }
   .max-h-screen { max-height: 100dvh; }
 }
+
+
+/* Bigger tap area on phones/tablets without changing the look (WCAG 2.5.8: 24px+; we aim ~40px).
+   .tap needs a positioned element: add `relative` unless it is already absolute. */
+@media (pointer: coarse) {
+  .tap::after { content: ""; position: absolute; inset: -10px; }
+}

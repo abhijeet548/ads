@@ -1,10 +1,11 @@
 import express, { Router, type Request, type Response } from "express";
+import { ACCESS_PLATFORMS, PLATFORM_LABEL, accessOf, accessSummary, accountAllowed, checkOperationsAccess, cleanAccess, forgetAccess } from "../lib/access.js";
 import fs from "fs/promises";
 import path from "path";
 import { randomUUID } from "crypto";
 import { hash, compare } from "bcryptjs";
-import { db, pool, users, chatSessions, chatMessages, chatFiles, loginEvents } from "@workspace/db";
-import { and, asc, desc, eq, gt, inArray, or } from "drizzle-orm";
+import { db, pool, users, chatSessions, chatMessages, chatFiles, loginEvents, activityLog } from "@workspace/db";
+import { and, asc, count, desc, eq, gt, ilike, inArray, or } from "drizzle-orm";
 import { getSessionUser } from "../middlewares/sessionAuth.js";
 import { actorOf } from "../lib/team.js";
 import { isAdminUser } from "../middlewares/adminOnly.js";
@@ -39,7 +40,8 @@ const busy = new Map<string, Progress[]>();
 
 router.get("/me", async (req, res) => {
   const a = await actorOr401(req, res); if (!a) return;
-  res.json({ email: a.email, name: a.name, role: a.role, canApprove: a.canApprove, isOwner: a.isOwner });
+  const access = await accessOf(a.actorId);
+  res.json({ email: a.email, name: a.name, role: a.role, canApprove: a.canApprove, isOwner: a.isOwner, access: access.full ? null : access.spec, accessSummary: accessSummary(access) });
 });
 
 // What the panel should offer: the in-panel chat needs a Claude API key; without one, chat happens in the Claude app
@@ -250,6 +252,8 @@ router.post("/sessions/:id/messages/:mid/submit", async (req, res) => {
     .where(and(eq(chatMessages.sessionId, s.id), gt(chatMessages.id, mid)));
   if (later.some((x) => (x.meta as any)?.drafts)) { res.status(409).json({ error: "A newer draft exists further down this chat. Submit that one." }); return; }
   const ops = JSON.parse(JSON.stringify(meta.drafts.operations)) as Record<string, any>[];
+  const noAccess = await checkOperationsAccess(await accessOf(a.actorId), a.workspaceId, ops);
+  if (noAccess.length) { res.status(403).json({ error: `Not submitted (no access): ${noAccess.join(" ")}` }); return; }
   const scopeProblems = await checkOperationsScope(a.workspaceId, s.scope as ChatScope | null, ops);
   if (scopeProblems.length) { res.status(409).json({ error: `Not submitted: ${scopeProblems.join(" ")}` }); return; }
   submitting.add(mid);
@@ -267,7 +271,9 @@ router.post("/sessions/:id/messages/:mid/submit", async (req, res) => {
 router.get("/accounts", async (req, res) => {
   const a = await actorOr401(req, res); if (!a) return;
   try {
-    const accounts = await listWorkspaceAccounts(a.workspaceId, req.query.fresh === "1");
+    const access = await accessOf(a.actorId);
+    // Team access: a member only sees (and can pick) the platforms / accounts they may use.
+    const accounts = (await listWorkspaceAccounts(a.workspaceId, req.query.fresh === "1")).filter((x) => accountAllowed(access, x.platform, x.id));
     res.json({ accounts, warnings: accountWarnings.get(a.workspaceId) ?? [] });
   } catch (e) { res.status(502).json({ error: `Could not load your ad accounts: ${(e as Error).message}` }); }
 });
@@ -279,6 +285,9 @@ router.put("/sessions/:id/scope", async (req, res) => {
   if (busy.has(s.id)) { res.status(409).json({ error: "This chat is still working. Change the accounts when it is done." }); return; }
   const v = await validateScope(a.workspaceId, { mode: "accounts", accounts: req.body?.accounts });
   if (!v.scope) { res.status(400).json({ error: v.error }); return; }
+  const access = await accessOf(a.actorId);
+  const blocked = v.scope.accounts.filter((x) => !accountAllowed(access, x.platform, x.id));
+  if (blocked.length) { res.status(403).json({ error: `No access to: ${blocked.map((x) => x.name ?? x.id).join(", ")}. The account owner can change your access on the Team page.` }); return; }
   const [u] = await db.update(chatSessions).set({ scope: v.scope, updatedAt: new Date() }).where(eq(chatSessions.id, s.id)).returning();
   // Campaigns made outside the panel become Factory campaigns too (edit, optimise, duplicate checks). Background.
   void autoImport(a.workspaceId, v.scope.accounts);
@@ -343,6 +352,8 @@ router.post("/sessions/:id/bulk/submit", async (req, res) => {
     const pick = Array.isArray(req.body?.rows) ? new Set((req.body.rows as unknown[]).map(Number)) : null;
     const good = r.check.rows.filter((x) => x.ok && (!pick || pick.has(x.row)));
     if (!good.length) { res.status(409).json({ error: "No correct rows to submit. Fix the red rows (or ask the assistant) and upload the sheet again." }); return; }
+    const noAccess = await checkOperationsAccess(await accessOf(a.actorId), a.workspaceId, good.map((x) => x.op!) as Record<string, any>[]);
+    if (noAccess.length) { res.status(403).json({ error: `Not submitted (no access): ${noAccess.join(" ")}` }); return; }
     const results = await submitOperations(a.workspaceId, good.map((x) => x.op!) as Operation[], `Sheet: ${sc.bulk.name}`.slice(0, 120));
     const out = results.map((x) => ({ ...x, row: good[x.index].row }));
     const okN = out.filter((x) => x.ok).length;
@@ -428,9 +439,9 @@ router.get("/files/:id", async (req, res) => {
 router.get("/team", async (req, res) => {
   const a = await actorOr401(req, res); if (!a) return;
   if (!a.isOwner) { res.json({ members: [], owner: false }); return; }
-  const rows = await db.select({ id: users.id, email: users.email, name: users.name, role: users.teamRole, createdAt: users.createdAt })
+  const rows = await db.select({ id: users.id, email: users.email, name: users.name, role: users.teamRole, access: users.access, createdAt: users.createdAt })
     .from(users).where(eq(users.teamOwnerId, a.actorId)).orderBy(asc(users.createdAt));
-  res.json({ members: rows, owner: true });
+  res.json({ members: rows.map((r) => ({ ...r, access: cleanAccess(r.access) })), owner: true, platforms: ACCESS_PLATFORMS.map((p) => ({ id: p, name: PLATFORM_LABEL[p] })) });
 });
 
 // Login activity (panel + Claude connector) of the owner and their team, newest first.
@@ -458,6 +469,8 @@ router.post("/team", async (req, res) => {
   const [u] = await db.insert(users).values({
     id: createId(), email, name: String(req.body?.name ?? "").trim().slice(0, 200) || null,
     passwordHash: await hash(password, 12), teamOwnerId: a.actorId, teamRole: role, plan: a.user.plan,
+    // Access chosen while adding the person; null only when the owner explicitly picks "everything".
+    access: req.body?.access === "all" ? null : (cleanAccess(req.body?.access) ?? { platforms: [], accounts: {} }),
   }).returning({ id: users.id, email: users.email, name: users.name, role: users.teamRole });
   logger.info({ owner: a.actorId, member: u.id, role }, "team member added");
   res.status(201).json({ member: u });
@@ -468,13 +481,40 @@ router.patch("/team/:id", async (req, res) => {
   if (!a.isOwner) { res.status(403).json({ error: "Only the account owner can change roles" }); return; }
   const set: Record<string, unknown> = { updatedAt: new Date() };
   if (req.body?.role) set.teamRole = req.body.role === "reviewer" ? "reviewer" : "member";
+  if (req.body?.access !== undefined) set.access = req.body.access === "all" ? null : (cleanAccess(req.body.access) ?? { platforms: [], accounts: {} });
   if (req.body?.password) {
     if (String(req.body.password).length < 10) { res.status(400).json({ error: "Password must be at least 10 characters" }); return; }
     set.passwordHash = await hash(String(req.body.password), 12);
   }
   const [u] = await db.update(users).set(set).where(and(eq(users.id, req.params.id), eq(users.teamOwnerId, a.actorId))).returning({ id: users.id });
   if (!u) { res.status(404).json({ error: "Team member not found" }); return; }
+  forgetAccess(u.id);
   res.json({ ok: true });
+});
+
+/**
+ * Activity log: who did what. The owner (and admins) see the whole team; a member sees only their own lines.
+ * Filters: actor (person id), kind (action | tool | denied), q (text), from/to dates. 50 a page (offset).
+ */
+router.get("/team/activity", async (req, res) => {
+  const a = await actorOr401(req, res); if (!a) return;
+  const seeAll = a.isOwner || (await isAdminUser(a.actorId));
+  const limit = Math.min(Math.max(Number(req.query.limit) || 50, 10), 200);
+  const offset = Math.max(Number(req.query.offset) || 0, 0);
+  const conds = [eq(activityLog.workspaceId, a.workspaceId)];
+  if (!seeAll) conds.push(eq(activityLog.actorId, a.actorId));
+  else if (typeof req.query.actor === "string" && req.query.actor) conds.push(eq(activityLog.actorId, req.query.actor));
+  if (typeof req.query.kind === "string" && ["action", "tool", "denied"].includes(req.query.kind)) conds.push(eq(activityLog.kind, req.query.kind));
+  const q = String(req.query.q ?? "").trim().slice(0, 100);
+  if (q) conds.push(or(ilike(activityLog.action, `%${q}%`), ilike(activityLog.target, `%${q}%`), ilike(activityLog.actorEmail, `%${q}%`))!);
+  const where = and(...conds);
+  const [rows, [{ n }]] = await Promise.all([
+    db.select().from(activityLog).where(where).orderBy(desc(activityLog.id)).limit(limit).offset(offset),
+    db.select({ n: count() }).from(activityLog).where(where),
+  ]);
+  const people = seeAll ? await db.select({ id: users.id, email: users.email, name: users.name }).from(users)
+    .where(or(eq(users.id, a.workspaceId), eq(users.teamOwnerId, a.workspaceId))) : [];
+  res.json({ rows, total: Number(n), limit, offset, people });
 });
 
 router.delete("/team/:id", async (req, res) => {

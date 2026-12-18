@@ -67,3 +67,19 @@ export const claudeLinks = pgTable("claude_links", {
   lastUsedAt: timestamp("last_used_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
+
+/** Who did what (Team → Activity log): panel changes, AI tool actions, campaign submissions. Never stores secrets. */
+export const activityLog = pgTable("activity_log", {
+  id: serial("id").primaryKey(),
+  workspaceId: varchar("workspace_id", { length: 36 }).notNull(),
+  actorId: varchar("actor_id", { length: 36 }),
+  actorEmail: varchar("actor_email", { length: 255 }),
+  kind: varchar("kind", { length: 20 }).notNull(), // action | tool | denied
+  action: varchar("action", { length: 200 }).notNull(),
+  target: varchar("target", { length: 300 }),
+  ok: integer("ok").default(1).notNull(),
+  via: varchar("via", { length: 20 }), // panel | chat | claude
+  ip: varchar("ip", { length: 64 }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [index("activity_log_ws_idx").on(t.workspaceId, t.id), index("activity_log_actor_idx").on(t.actorId, t.id)]);
+export type ActivityLogRow = typeof activityLog.$inferSelect;

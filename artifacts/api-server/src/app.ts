@@ -1,4 +1,5 @@
 import express, { type Express } from "express";
+import { activityMiddleware } from "./lib/activity.js";
 import cors from "cors";
 import helmet from "helmet";
 import { rateLimit, ipKeyGenerator } from "express-rate-limit";
@@ -132,6 +133,8 @@ app.use(
 app.use("/api/auth", authIpLimiter, authLimiter);
 app.use("/api", apiLimiter);
 app.use("/api", csrfOriginCheck);
+// Team → Activity log: one line per change made by a signed-in person (no request bodies stored).
+app.use("/api", activityMiddleware);
 app.use("/api", router);
 app.use("/", oauthServerRouter);
 

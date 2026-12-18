@@ -471,3 +471,22 @@ broad scopes) with a new classic token with only "repo".
     violet, indigo, pink, rose, sky, teal, slate, gray…) now maps to its brand twin. Card/dialog/sheet titles use
     Outfit like headings + buttons. Checked 16 pages × desktop/phone × light/dark: no overflow, no JS/API errors,
     0 purple/pink pixels painted. All activity: no doubled names for imports, plain status filter names.
+- Team access + activity log (18 Dec, owner: "platform access per team member, not everyone gets everything; user
+  activity log"):
+  - `lib/access.ts`: users.access JSON { platforms[], accounts{google_ads|meta_ads: ids[]} }; null = everything
+    (owners; members created before this, e.g. Diksha — owner to set). Chosen when adding a member (default Google
+    only, "Everything" must be ticked explicitly) and editable per member (Team → Access). Cached 30 s.
+  - Enforced on the server: toolBridge (panel chat tools, CallContext.actorId), MCP wrapper (Claude app / Claude
+    Code engine; factory runIds; factory_submit_operations), factory_list_runs, chat account picker + scope PUT,
+    chat/bulk submit, /agentic runs list / run detail / actions / bulk-review / operations / batches / import /
+    performance. Refusals are plain ("No access to Google Ads account X. You can use only: …").
+  - `lib/activity.ts` + table activity_log: middleware logs every POST/PUT/PATCH/DELETE by a signed-in person in
+    plain words (no bodies, no secrets), AI tool use (chat + Claude app, with account), and refusals. API
+    GET /api/assistant/team/activity (owner/admin: everyone; member: own), filters person/type/search, 50 a page.
+    UI: components/team-access.tsx (AccessPicker, account search), components/activity-log.tsx; Team page.
+  - Tested with a temporary member (Google, only 7104880929): sees 28/35 campaigns, other account 404, Meta / other
+    account submit 403, chat scope on other account 403, log lines recorded; member removed afterwards.
+  - Also: Home card "Live & managed" → "In your ad accounts" with "N running · N paused · built here/brought in"
+    (the 31 were imports, 22 of them paused); phone tap targets (checkbox/icon buttons get an invisible 40 px area
+    on touch screens); phone breadcrumb shows the page name only. Device audit: 22 pages × 9 sizes (320–1920 px)
+    Chromium + WebKit: no overflow, no clipped text, no JS errors.

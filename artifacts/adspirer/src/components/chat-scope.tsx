@@ -163,7 +163,7 @@ function AccountChooser({ sessionId, initial, onDone, onCancel }: { sessionId: s
           <div key={g}>
             <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b bg-muted/80 px-3 py-1.5 text-xs font-semibold backdrop-blur">
               <span className="truncate">{g} <span className="font-normal text-muted-foreground">({list.length})</span></span>
-              <button className="shrink-0 text-blue-600 hover:underline dark:text-blue-400" onClick={() => addGroup(list)}>Select all</button>
+              <button className="tap relative shrink-0 text-blue-600 hover:underline dark:text-blue-400" onClick={() => addGroup(list)}>Select all</button>
             </div>
             {list.map((a) => (
               <label key={key(a)} className="flex cursor-pointer items-center gap-3 border-b px-3 py-2 text-sm last:border-b-0 hover:bg-muted/40">

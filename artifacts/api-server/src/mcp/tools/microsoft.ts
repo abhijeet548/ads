@@ -1,3 +1,4 @@
+import { platformEnabled, platformOffMessage } from "../../lib/platformKeys.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { getFreshAccessToken } from "../../lib/oauthRefresh.js";
 import { z } from "zod";
@@ -8,6 +9,7 @@ import type { AuthContext } from "../server.js";
 import { decryptAccountTokens } from "../../lib/tokenCrypto.js";
 
 async function getMicrosoftAccount(userId: string) {
+  if (!platformEnabled("microsoft_ads")) return null; // app keys removed in Admin → Integrations
   const [account] = await db.select().from(connectedAccounts)
     .where(and(eq(connectedAccounts.userId, userId), eq(connectedAccounts.platform, "microsoft_ads")))
     .limit(1);
@@ -22,7 +24,7 @@ function noAccount() {
   return {
     content: [{
       type: "text" as const,
-      text: "No Microsoft Ads account connected. Visit your dashboard or /onboarding to connect Microsoft Advertising.",
+      text: platformEnabled("microsoft_ads") ? "No Microsoft Ads account connected. Visit your dashboard or /onboarding to connect Microsoft Advertising." : platformOffMessage("microsoft_ads"),
     }],
     isError: true,
   };

@@ -1,3 +1,4 @@
+import { platformEnabled, platformsOff } from "../lib/platformKeys.js";
 import { runPreflight } from "../agentic/accountChecks.js";
 import { explainError, looksTechnical } from "../utils/plainError.js";
 import { actorOf } from "../lib/team.js";
@@ -286,7 +287,7 @@ router.get("/performance", async (req, res) => {
   const known = await listWorkspaceAccounts(user.id).catch(() => []);
   const ctx = { userId: user.id, allowGoLive: false };
   const n = (v: unknown) => Number(String(v ?? "0").replace(/,/g, "")) || 0;
-  const accounts = await Promise.all(rows.map(async (r: any) => {
+  const accounts = await Promise.all(rows.filter((r: any) => platformEnabled(r.platform)).map(async (r: any) => {
     const acc = known.find((k) => k.platform === r.platform && k.id === r.ad_account_id);
     const base = { platform: r.platform, id: r.ad_account_id, name: acc?.name ?? null, currency: acc?.currency ?? null, liveCampaigns: r.live, campaigns: r.total };
     try {
@@ -304,7 +305,7 @@ router.get("/performance", async (req, res) => {
         leads: list.reduce((s, c) => s + (c.actions ?? []).filter((x: any) => LEAD_ACTIONS.has(x.action_type)).reduce((a: number, x: any) => a + n(x.value), 0), 0) };
     } catch (e) { return { ...base, error: (e as Error).message.slice(0, 300) }; }
   }));
-  const data = { days: Number(days), checkedAt: new Date().toISOString(), accounts };
+  const data = { days: Number(days), checkedAt: new Date().toISOString(), accounts, platformsOff: platformsOff() };
   perfCache.set(key, { at: Date.now(), data });
   res.json(data);
 });

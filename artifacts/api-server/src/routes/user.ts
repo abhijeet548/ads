@@ -1,3 +1,4 @@
+import { platformEnabled, platformsOff } from "../lib/platformKeys.js";
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { users, toolCalls, apiKeys, systemAnnouncements } from "@workspace/db";
@@ -34,6 +35,8 @@ router.get("/me", requireSession, async (req, res) => {
   // Connections that can't refresh themselves (Meta) must be reconnected before the token expires.
   const accounts = rows.map(({ refreshToken, tokenExpiresAt, ...a }) => ({
     ...a, reconnectBy: !refreshToken && tokenExpiresAt ? tokenExpiresAt : null,
+    // Switched off when its app keys were removed in Admin → Integrations (login kept).
+    switchedOff: !platformEnabled(a.platform),
   }));
 
   const keys = await db.select({
@@ -50,6 +53,7 @@ router.get("/me", requireSession, async (req, res) => {
     user: { ...safeUser, isAdmin: admin, toolCallsUsed: used },
     usage: { used, limit, plan: user.plan },
     connectedAccounts: accounts,
+    platformsOff: platformsOff(),
     apiKeys: keys,
   });
 });

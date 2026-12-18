@@ -1,3 +1,4 @@
+import { platformEnabled, platformOffMessage } from "../lib/platformKeys.js";
 import { db, agentRuns, agentApprovals, type AgentRun } from "@workspace/db";
 import { and, eq } from "drizzle-orm";
 import { randomUUID } from "crypto";
@@ -68,6 +69,11 @@ export async function syncRun(run: AgentRun): Promise<Snapshot | null> {
 export async function processJob(job: Job): Promise<void> {
   const run = await loadRun(job.run_id);
   if (["cancelled", "rejected"].includes(run.status)) return; // stale job for a stopped run
+  // Platform switched off in Admin → Integrations: background passes skip quietly, real work stops with a plain reason.
+  if (!platformEnabled(run.platform)) {
+    if (["sync", "optimize"].includes(job.stage)) return;
+    throw new FatalRunError(platformOffMessage(run.platform));
+  }
   // An optimiser pass that parked for the AI comes back as awaiting_brain/running: let it finish.
   if (job.stage === "optimize" && !(run.status === "live" || (["awaiting_brain", "running"].includes(run.status) && run.stage === "optimize"))) return;
   if (job.stage === "sync" && !(run.status === "live" || (run.status === "awaiting_review" && !CHANGE_KINDS.has(run.kind)))) return;

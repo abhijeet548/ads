@@ -1,3 +1,4 @@
+import { platformEnabled, platformOffMessage } from "../../lib/platformKeys.js";
 import { withRetry, formatApiError, isRejectedBeforeWrite } from "../../utils/retry.js";
 import { getFreshAccessToken } from "../../lib/oauthRefresh.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -9,6 +10,7 @@ import type { AuthContext } from "../server.js";
 import { decryptAccountTokens } from "../../lib/tokenCrypto.js";
 
 async function getLinkedInAccount(userId: string) {
+  if (!platformEnabled("linkedin_ads")) return null; // app keys removed in Admin → Integrations
   const [account] = await db.select().from(connectedAccounts)
     .where(and(eq(connectedAccounts.userId, userId), eq(connectedAccounts.platform, "linkedin_ads")))
     .limit(1);
@@ -72,7 +74,7 @@ async function callLinkedInApi(accessToken: string, path: string, method = "GET"
 }
 
 function noAccount() {
-  return { content: [{ type: "text" as const, text: "No LinkedIn Ads account connected. Visit your Digital Rubix dashboard to connect LinkedIn Ads." }], isError: true };
+  return { content: [{ type: "text" as const, text: platformEnabled("linkedin_ads") ? "No LinkedIn Ads account connected. Visit your Digital Rubix dashboard to connect LinkedIn Ads." : platformOffMessage("linkedin_ads") }], isError: true };
 }
 
 export function registerLinkedInAdsTools(server: McpServer, auth: AuthContext) {

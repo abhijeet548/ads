@@ -695,7 +695,11 @@ function PlatformCard({ platform, isConnected, account, onConnect, onDisconnect,
                 <CardTitle className="text-sm font-bold text-zinc-900 dark:text-zinc-100 truncate">
                   {platform.name}
                 </CardTitle>
-                {isConnected ? (
+                {isConnected && account?.switchedOff ? (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/60 border border-amber-300/70 dark:border-amber-800 rounded-md px-1.5 py-0.2" title="App keys removed in Admin → Integrations">
+                    Switched off
+                  </span>
+                ) : isConnected ? (
                   <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/60 dark:border-emerald-800 rounded-md px-1.5 py-0.2">
                     <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Active
                   </span>
@@ -706,7 +710,7 @@ function PlatformCard({ platform, isConnected, account, onConnect, onDisconnect,
                 )}
               </div>
               <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 line-clamp-1 leading-tight">
-                {platform.description}
+                {isConnected && account?.switchedOff ? "Off: app keys removed in Admin → Integrations. Login kept." : platform.description}
               </p>
             </div>
           </div>
@@ -975,6 +979,13 @@ export default function ConnectionsPage() {
           </Badge>
         </div>
       </div>
+
+      {(data?.connectedAccounts ?? []).filter((a: any) => a.switchedOff).map((a: any) => (
+        <div key={a.platform} className="flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
+          <span className="font-semibold">{PLATFORMS.find((p) => p.id === a.platform)?.name ?? a.platform} is switched off.</span>
+          <span>Its app keys were removed in Admin → Integrations, so the AI, campaigns, sync and performance don't use it. Your login is kept: add the keys back to switch it on again (no reconnect needed).</span>
+        </div>
+      ))}
 
       {connectedCount === 0 && (
         <div className="rounded-2xl border border-dashed border-zinc-300 dark:border-zinc-800 p-8 text-center bg-white dark:bg-zinc-900">

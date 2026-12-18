@@ -1,3 +1,6 @@
+import { compare } from "bcryptjs";
+import { getSessionUser } from "../middlewares/sessionAuth.js";
+import { logger } from "../lib/logger.js";
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { users, connectedAccounts, apiKeys, toolCalls, systemAnnouncements, platformSettings, campaignDrafts, assets } from "@workspace/db";
@@ -492,22 +495,64 @@ const ALLOWED_CRED_KEYS = new Set([
   "STRIPE_PLUS_PRICE_ID", "STRIPE_PRO_PRICE_ID", "STRIPE_MAX_PRICE_ID",
   "RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET",
   "PAYPAL_CLIENT_ID", "PAYPAL_CLIENT_SECRET", "PAYPAL_WEBHOOK_ID",
+  "AMAZON_ADS_CLIENT_ID", "AMAZON_ADS_CLIENT_SECRET",
+  "MICROSOFT_ADS_CLIENT_ID", "MICROSOFT_ADS_CLIENT_SECRET",
+  "OPENAI_API_KEY",
   "PUBLIC_URL",
 ]);
+/** Saved in place of a value when a key is removed in the panel: the panel wins over the server file (.env). */
+export const CRED_REMOVED = "__removed__";
+const SECRETISH = /SECRET|TOKEN|PASSWORD|_KEY$|WEBHOOK_ID/;
+/** Masked preview: ids show start and end, secrets only the last 4 characters. */
+function maskCred(key: string, v: string): string {
+  if (!v) return "";
+  if (key === "PUBLIC_URL") return v;
+  if (SECRETISH.test(key)) return v.length <= 8 ? "••••" : `••••••${v.slice(-4)}`;
+  return v.length <= 10 ? `${v.slice(0, 2)}…${v.slice(-2)}` : `${v.slice(0, 4)}…${v.slice(-4)}`;
+}
+const revealTries = new Map<string, { n: number; until: number }>();
 
 router.get("/credentials", ...adminOnly, async (_req, res) => {
   const rows = await db.select().from(platformSettings)
     .where(sql`${platformSettings.key} LIKE 'cred.%'`);
+  const inDb = new Map(rows.map((r) => [r.key.slice(CRED_PREFIX.length), r]));
   const saved: Record<string, boolean> = {};
-  for (const row of rows) {
-    const envKey = row.key.slice(CRED_PREFIX.length);
-    saved[envKey] = true;
-  }
   const fromEnv: Record<string, boolean> = {};
+  const info: Record<string, { source: "panel" | "server file" | "removed" | "none"; preview: string; updatedAt: string | null }> = {};
   for (const k of ALLOWED_CRED_KEYS) {
-    if (process.env[k]) fromEnv[k] = true;
+    const row = inDb.get(k);
+    const removed = row?.value === CRED_REMOVED;
+    const live = process.env[k] ?? "";
+    if (row && !removed) saved[k] = true;
+    else if (live && !removed) fromEnv[k] = true;
+    info[k] = {
+      source: removed ? "removed" : row ? "panel" : live ? "server file" : "none",
+      preview: removed ? "" : maskCred(k, live),
+      updatedAt: row?.updatedAt ? new Date(row.updatedAt).toISOString() : null,
+    };
   }
-  res.json({ saved, fromEnv });
+  res.json({ saved, fromEnv, info });
+});
+
+/** Full value of one key, only after the admin types their password again. Logged; 5 wrong tries = 10 min block. */
+router.post("/credentials/reveal", ...adminOnly, async (req, res) => {
+  const user = await getSessionUser(req);
+  if (!user) { res.status(401).json({ error: "Unauthorized" }); return; }
+  const key = String(req.body?.key ?? "");
+  if (!ALLOWED_CRED_KEYS.has(key)) { res.status(400).json({ error: "Invalid credential key" }); return; }
+  const t = revealTries.get(user.id);
+  if (t && t.n >= 5 && t.until > Date.now()) { res.status(429).json({ error: "Too many wrong passwords. Wait 10 minutes." }); return; }
+  const [row] = await db.select({ h: users.passwordHash }).from(users).where(eq(users.id, user.id)).limit(1);
+  const pw = String(req.body?.password ?? "");
+  if (!pw || !row?.h || !(await compare(pw, row.h))) {
+    const cur = t && t.until > Date.now() ? t : { n: 0, until: Date.now() + 10 * 60_000 };
+    revealTries.set(user.id, { n: cur.n + 1, until: cur.until });
+    logger.warn({ admin: user.id, key }, "Credential reveal refused: wrong password");
+    res.status(403).json({ error: "Wrong password." }); return;
+  }
+  revealTries.delete(user.id);
+  logger.info({ admin: user.id, key }, "Credential revealed to admin");
+  res.json({ key, value: process.env[key] ?? "" });
 });
 
 router.post("/credentials", ...adminOnly, async (req, res) => {
@@ -516,7 +561,7 @@ router.post("/credentials", ...adminOnly, async (req, res) => {
     res.status(400).json({ error: "Invalid credential key" });
     return;
   }
-  if (!value || typeof value !== "string") {
+  if (!value || typeof value !== "string" || value.trim() === CRED_REMOVED) {
     res.status(400).json({ error: "Value is required" });
     return;
   }
@@ -527,9 +572,11 @@ router.post("/credentials", ...adminOnly, async (req, res) => {
     .values({ key: dbKey, value: encrypted, updatedAt: new Date() })
     .onConflictDoUpdate({ target: platformSettings.key, set: { value: encrypted, updatedAt: new Date() } });
   process.env[key] = trimmed;
+  logger.info({ key }, "Credential saved in panel");
   res.json({ success: true });
 });
 
+/** Remove = really off: a marker is saved so a copy in the server file (.env) is ignored too, also after restarts. */
 router.delete("/credentials/:key", ...adminOnly, async (req, res) => {
   const key = String(req.params.key ?? "");
   if (!ALLOWED_CRED_KEYS.has(key)) {
@@ -537,8 +584,11 @@ router.delete("/credentials/:key", ...adminOnly, async (req, res) => {
     return;
   }
   const dbKey = `${CRED_PREFIX}${key}`;
-  await db.delete(platformSettings).where(eq(platformSettings.key, dbKey));
+  await db.insert(platformSettings)
+    .values({ key: dbKey, value: CRED_REMOVED, updatedAt: new Date() })
+    .onConflictDoUpdate({ target: platformSettings.key, set: { value: CRED_REMOVED, updatedAt: new Date() } });
   delete process.env[key];
+  logger.info({ key }, "Credential removed in panel");
   res.json({ success: true });
 });
 

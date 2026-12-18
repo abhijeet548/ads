@@ -22,6 +22,7 @@ import {
   Key, ExternalLink, Copy, Link2, ShieldCheck, Eye, EyeOff, Save, BookOpen, ChevronDown, ChevronUp, AlertCircle, Image, FileVideo, Layers, BarChart3,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 
 const TABS = ["Overview", "Users", "Payments", "Payment Settings", "Integrations", "Looker Templates", "Alerts", "Tool Calls", "MCP Tools", "Campaign Log", "Asset Library", "Token Expiry"] as const;
 type Tab = typeof TABS[number];
@@ -1158,20 +1159,48 @@ function CredentialField({
     onError: (e: any) => toast({ title: "Remove failed", description: e.message, variant: "destructive" }),
   });
 
+  const { data: credAll } = useQuery<any>({ queryKey: ["admin", "credentials"], queryFn: () => apiFetch("/api/admin/credentials").then((r) => r.json()) });
+  const info = credAll?.info?.[envKey] as { source: string; preview: string; updatedAt: string | null } | undefined;
   const isSet = isSaved || isFromEnv;
+  const [askReveal, setAskReveal] = useState(false);
+  const [revealed, setRevealed] = useState<string | null>(null);
+  const [askRemove, setAskRemove] = useState(false);
+  useEffect(() => { if (!revealed) return; const t = setTimeout(() => setRevealed(null), 60_000); return () => clearTimeout(t); }, [revealed]);
+  const sourceText = info?.source === "panel" ? "Saved here" : info?.source === "server file" ? "From the server file (.env)" : info?.source === "removed" ? "Removed here (off)" : "Not set";
 
   return (
     <div className="space-y-1">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <code className="text-xs font-mono text-muted-foreground">{label ?? envKey}</code>
         {isSet ? (
           <span className="inline-flex items-center gap-1 text-[10px] text-green-600 font-medium">
-            <CheckCircle2 className="w-3 h-3" />{isSaved ? "Saved in app" : "From Replit secrets"}
+            <CheckCircle2 className="w-3 h-3" />{sourceText}
           </span>
         ) : (
-          <span className="text-[10px] text-red-500 font-medium">Not set</span>
+          <span className={cn("text-[10px] font-medium", info?.source === "removed" ? "text-amber-600" : "text-red-500")}>{sourceText}</span>
         )}
       </div>
+      {isSet && (
+        <div className="flex items-center gap-1 rounded-md border bg-muted/40 px-2 py-1">
+          <code className="flex-1 truncate text-xs font-mono">{revealed ?? info?.preview ?? "••••"}</code>
+          {revealed
+            ? <><CopyButton value={revealed} /><button type="button" onClick={() => setRevealed(null)} className="p-0.5 text-muted-foreground hover:text-foreground" title="Hide"><EyeOff className="w-3.5 h-3.5" /></button></>
+            : <button type="button" onClick={() => setAskReveal(true)} className="inline-flex items-center gap-1 text-[11px] text-blue-600 hover:underline" title="Show the full value (asks for your password)"><Eye className="w-3.5 h-3.5" />Show</button>}
+          {info?.updatedAt && <span className="hidden text-[10px] text-muted-foreground sm:inline">· {new Date(info.updatedAt).toLocaleDateString()}</span>}
+        </div>
+      )}
+      <ConfirmDialog open={askReveal} onOpenChange={setAskReveal} tone="default" requirePassword passwordLabel="Your password"
+        title={`Show ${label ?? envKey}?`} description="The full value is shown for 1 minute. Don't share your screen while it is visible."
+        confirmLabel="Show"
+        onConfirm={async (password) => {
+          const r = await apiFetch("/api/admin/credentials/reveal", { method: "POST", body: JSON.stringify({ key: envKey, password }) });
+          const j = await r.json(); if (!r.ok) throw new Error(j.error ?? "Not allowed");
+          setRevealed(j.value || "(empty)");
+        }} />
+      <ConfirmDialog open={askRemove} onOpenChange={setAskRemove}
+        title={`Remove ${label ?? envKey}?`}
+        description={/^(GOOGLE|META|LINKEDIN|TIKTOK|AMAZON|MICROSOFT)_/.test(envKey) ? "This platform switches OFF everywhere in the panel (chat, campaigns, sync, performance). Your login to it is kept: add the key again to switch it back on." : "The key stops working right away, also if the server file has a copy."}
+        confirmLabel="Remove" onConfirm={async () => { await clearMut.mutateAsync(); }} />
       <div className="flex gap-1">
         <div className="relative flex-1">
           <input
@@ -1197,12 +1226,12 @@ function CredentialField({
         >
           <Save className="w-3 h-3" />Save
         </button>
-        {isSaved && (
+        {isSet && (
           <button
-            onClick={() => clearMut.mutate()}
+            onClick={() => setAskRemove(true)}
             disabled={clearMut.isPending}
             className="h-8 px-2 text-xs border border-red-200 text-red-600 rounded-md hover:bg-red-50 disabled:opacity-40 flex items-center gap-1 shrink-0"
-            title="Remove saved value (falls back to Replit secret if set)"
+            title="Remove: switches it off"
           >
             <Trash2 className="w-3 h-3" />
           </button>
@@ -1362,7 +1391,7 @@ function IntegrationsTab() {
               label="PUBLIC_URL — your app's domain"
               isSaved={!!saved.PUBLIC_URL}
               isFromEnv={!!fromEnv.PUBLIC_URL}
-              placeholder="https://your-domain.replit.app"
+              placeholder="https://digitalrubix.co"
             />
             {BASE && (
               <p className="text-xs text-muted-foreground">

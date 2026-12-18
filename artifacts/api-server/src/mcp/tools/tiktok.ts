@@ -1,3 +1,4 @@
+import { platformEnabled, platformOffMessage } from "../../lib/platformKeys.js";
 import { withRetry, formatApiError, isRejectedBeforeWrite } from "../../utils/retry.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
@@ -8,6 +9,7 @@ import type { AuthContext } from "../server.js";
 import { decryptAccountTokens } from "../../lib/tokenCrypto.js";
 
 async function getTikTokAccount(userId: string) {
+  if (!platformEnabled("tiktok_ads")) return null; // app keys removed in Admin → Integrations
   const [account] = await db.select().from(connectedAccounts)
     .where(and(eq(connectedAccounts.userId, userId), eq(connectedAccounts.platform, "tiktok_ads")))
     .limit(1);
@@ -29,7 +31,7 @@ async function callTikTokApi(accessToken: string, path: string, method = "GET", 
 }
 
 function noAccount() {
-  return { content: [{ type: "text" as const, text: "No TikTok Ads account connected. Visit your Digital Rubix dashboard to connect TikTok Ads." }], isError: true };
+  return { content: [{ type: "text" as const, text: platformEnabled("tiktok_ads") ? "No TikTok Ads account connected. Visit your Digital Rubix dashboard to connect TikTok Ads." : platformOffMessage("tiktok_ads") }], isError: true };
 }
 
 export function registerTikTokAdsTools(server: McpServer, auth: AuthContext) {

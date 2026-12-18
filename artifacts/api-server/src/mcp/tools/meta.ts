@@ -1,3 +1,4 @@
+import { platformEnabled, platformOffMessage } from "../../lib/platformKeys.js";
 import { withRetry, formatApiError, isRejectedBeforeWrite } from "../../utils/retry.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
@@ -9,6 +10,7 @@ import type { AuthContext } from "../server.js";
 import { decryptAccountTokens } from "../../lib/tokenCrypto.js";
 
 async function getMetaAccount(userId: string) {
+  if (!platformEnabled("meta_ads")) return null; // app keys removed in Admin → Integrations
   const [account] = await db.select().from(connectedAccounts)
     .where(and(eq(connectedAccounts.userId, userId), eq(connectedAccounts.platform, "meta_ads")))
     .limit(1);
@@ -54,7 +56,7 @@ export function metaGeoLocations(t: { countries?: string[]; cities?: { key: stri
 }
 
 function noAccount() {
-  return { content: [{ type: "text" as const, text: "No Meta Ads account connected. Visit your Digital Rubix dashboard to connect Meta Ads." }], isError: true };
+  return { content: [{ type: "text" as const, text: platformEnabled("meta_ads") ? "No Meta Ads account connected. Visit your Digital Rubix dashboard to connect Meta Ads." : platformOffMessage("meta_ads") }], isError: true };
 }
 
 export function registerMetaAdsTools(server: McpServer, auth: AuthContext) {

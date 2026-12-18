@@ -1,3 +1,4 @@
+import { platformEnabled, platformOffMessage } from "../../lib/platformKeys.js";
 import { db, connectedAccounts, agentRuns, chatSessions } from "@workspace/db";
 import { and, eq, inArray } from "drizzle-orm";
 import { callTool } from "../toolBridge.js";
@@ -41,6 +42,7 @@ export async function listWorkspaceAccounts(userId: string, fresh = false): Prom
   const seen = new Set<string>();
   const warn: string[] = [];
   for (const r of rows) {
+    if (!platformEnabled(r.platform)) { warn.push(platformOffMessage(r.platform)); continue; }
     if (r.platform === "google_ads") {
       const all = flatten(((r.metadata as any)?.customerAccounts ?? []) as any[]);
       for (const a of all) {

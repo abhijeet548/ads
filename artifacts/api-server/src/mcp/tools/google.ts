@@ -1,3 +1,4 @@
+import { platformEnabled, platformOffMessage } from "../../lib/platformKeys.js";
 import { getFreshGoogleAccessToken } from "../../lib/googleToken.js";
 import { withRetry, formatApiError, isRejectedBeforeWrite, isGoogleAdsRead } from "../../utils/retry.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -14,6 +15,7 @@ import { accountCurrency } from "../currency.js";
 export const GOOGLE_ADS_API_VERSION = process.env.GOOGLE_ADS_API_VERSION ?? "v26";
 
 async function getGoogleAccount(userId: string) {
+  if (!platformEnabled("google_ads")) return null; // app keys removed in Admin → Integrations
   const [account] = await db.select().from(connectedAccounts)
     .where(and(eq(connectedAccounts.userId, userId), eq(connectedAccounts.platform, "google_ads")))
     .limit(1);
@@ -121,7 +123,7 @@ export function youtubeVideoId(input: string): string | null {
 }
 
 function noAccount() {
-  return { content: [{ type: "text" as const, text: "No Google Ads account connected. Visit your Digital Rubix dashboard to connect Google Ads." }], isError: true };
+  return { content: [{ type: "text" as const, text: platformEnabled("google_ads") ? "No Google Ads account connected. Visit your Digital Rubix dashboard to connect Google Ads." : platformOffMessage("google_ads") }], isError: true };
 }
 
 /**

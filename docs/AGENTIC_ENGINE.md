@@ -258,13 +258,9 @@ at `/chat` (anyone with a panel login, e.g. agency employees without Claude).
   letters) or हि (Hindi) toggle, remembered per browser. Hidden in browsers without support (Firefox).
 - Removed the stale "Claude Code workspace (Pro)" links (Remote Control not used).
 
-### Voice typing v2 (18 Dec 2026, owner: "? nahi lagta, tone ke hisaab se, Hinglish samjhe")
-- `adspirer/src/components/voice.tsx`. Two engines, picked automatically:
-  - **AI voice** (workspace has a Gemini key): browser records 16 kHz mono WAV (max 2 min) → `POST /api/assistant/transcribe`
-    → Gemini (`transcribeAudio` in gemini.ts) hears the tone: "?" for questions incl. rising tone, Hinglish in Roman
-    letters (or Devanagari in हिंदी mode), digits for money/IDs, spoken commands applied. Audio is not stored.
-  - **Browser voice** (free, no key): Web Speech API; each pause = one sentence; "?" from question words
-    (kya, kaise, kitna, what, how, is…), "." otherwise; spoken commands ("question mark", "full stop", "comma",
-    "nayi line"); Hinglish mode = hi-IN recognition → Devanagari→Roman (schwa deletion, WhatsApp-style vowels,
-    word list for common words and ad terms: Google, campaign, budget, leads…).
-- Modes under the mic: Hinglish (default) · EN · हिंदी; "· AI" shows when AI voice is on. Timer while recording.
+### Voice typing (18 Dec 2026, owner: "one setup only, best and free")
+- One free setup: the browser's speech recognition (`adspirer/src/components/voice.tsx`), hi-IN so mixed Hindi/English
+  speech is understood, written as Hinglish in Roman letters (Devanagari→Roman with schwa deletion, WhatsApp-style
+  vowels, word list for common words and ad terms). Each pause = a sentence: "?" for question words (kya, kaise,
+  kitna, what, how, is…), "." otherwise; spoken commands "question mark", "full stop", "comma", "nayi line".
+- No key, no server call, no audio stored. Not available in Firefox (mic hidden). The AI-voice variant was removed.

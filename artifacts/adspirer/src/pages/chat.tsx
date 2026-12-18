@@ -135,9 +135,6 @@ function Conversation({ sessionId }: { sessionId: string }) {
   const qc = useQueryClient();
   const { toast } = useToast();
   const [text, setText] = useState("");
-  // AI voice (tone-aware, Hinglish) needs a Gemini key in the workspace; otherwise the browser's voice typing is used.
-  const { data: voiceStatus } = useQuery({ queryKey: ["assistant-status"], queryFn: () => api<{ engines?: { gemini: number } }>("/status") });
-  const voiceAi = (voiceStatus?.engines?.gemini ?? 0) > 0;
   const [pending, setPending] = useState<Pending[]>([]);
   const [drag, setDrag] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -230,7 +227,7 @@ function Conversation({ sessionId }: { sessionId: string }) {
           <div className="flex items-end gap-2">
             <Button variant="outline" size="icon" title="Attach files (images, PDF, Excel, CSV, text)" onClick={() => fileInput.current?.click()}><Paperclip className="h-4 w-4" /></Button>
             <input ref={fileInput} type="file" multiple accept={ACCEPT} className="hidden" onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
-            <VoiceButton text={text} aiVoice={!!voiceAi} setText={(v) => { setText(v); if (box.current) { box.current.style.height = "auto"; box.current.style.height = `${Math.min(box.current.scrollHeight, 192)}px`; } }} />
+            <VoiceButton text={text} setText={(v) => { setText(v); if (box.current) { box.current.style.height = "auto"; box.current.style.height = `${Math.min(box.current.scrollHeight, 192)}px`; } }} />
             <Textarea
               ref={box} value={text} rows={1} placeholder={isTouch ? "Message the Ads Assistant…" : "Message the Ads Assistant… (Shift+Enter for a new line)"}
               className="max-h-48 min-h-[42px] resize-none"

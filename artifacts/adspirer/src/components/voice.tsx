@@ -1,22 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import { Loader2, Mic, Square } from "lucide-react";
+import { Mic, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 
 /**
- * Voice typing for the chat.
- * - AI voice (workspace has a Gemini key): records WAV in the browser, the server asks Gemini, which hears the tone
- *   (questions get "?") and writes Hinglish in Roman letters. Nothing is stored.
- * - Browser voice (free, no key): live speech recognition + punctuation from pauses and question words, spoken
- *   commands ("question mark", "nayi line"...), and Hindi → Hinglish (Roman letters) conversion.
+ * Voice typing for the chat: the browser's own speech recognition (free, no key). Speak Hindi, English or Hinglish;
+ * it is written in Hinglish (Roman letters), each pause ends a sentence with "?" (question words) or ".", and spoken
+ * commands work ("question mark", "full stop", "comma", "nayi line").
  */
 
-export type VoiceMode = "hinglish" | "en" | "hi";
-const MODES: { id: VoiceMode; label: string; name: string }[] = [
-  { id: "hinglish", label: "Hinglish", name: "Hinglish (Roman letters)" },
-  { id: "en", label: "EN", name: "English" },
-  { id: "hi", label: "हिंदी", name: "हिंदी (Devanagari)" },
-];
+export type VoiceMode = "hinglish" | "hi";
 
 // ── Hindi (Devanagari) → Hinglish (Roman), the way people type on WhatsApp ──
 const CONS: Record<string, string> = {
@@ -127,136 +120,44 @@ function join(base: string, add: string) {
   return /\n$/.test(base) || /^\n/.test(add) ? base + add : `${base} ${add}`;
 }
 
-// ── WAV recorder (16 kHz mono) for AI voice ──
-class WavRecorder {
-  private ctx?: AudioContext; private stream?: MediaStream; private node?: ScriptProcessorNode; private src?: MediaStreamAudioSourceNode;
-  private chunks: Float32Array[] = []; private rate = 48000;
-  async start() {
-    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } });
-    this.ctx = new AudioContext();
-    this.rate = this.ctx.sampleRate;
-    this.src = this.ctx.createMediaStreamSource(this.stream);
-    this.node = this.ctx.createScriptProcessor(4096, 1, 1);
-    this.node.onaudioprocess = (e) => this.chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
-    this.src.connect(this.node); this.node.connect(this.ctx.destination);
-  }
-  async stop(): Promise<Blob> {
-    this.node?.disconnect(); this.src?.disconnect();
-    this.stream?.getTracks().forEach((t) => t.stop());
-    await this.ctx?.close().catch(() => {});
-    const len = this.chunks.reduce((n, c) => n + c.length, 0);
-    const all = new Float32Array(len); let o = 0;
-    for (const c of this.chunks) { all.set(c, o); o += c.length; }
-    this.chunks = [];
-    // Downsample to 16 kHz.
-    const ratio = this.rate / 16000, outLen = Math.floor(all.length / ratio), pcm = new Int16Array(outLen);
-    for (let i = 0; i < outLen; i++) {
-      const start = Math.floor(i * ratio), end = Math.min(all.length, Math.floor((i + 1) * ratio));
-      let sum = 0; for (let j = start; j < end; j++) sum += all[j];
-      const v = Math.max(-1, Math.min(1, sum / Math.max(1, end - start)));
-      pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
-    }
-    const buf = new ArrayBuffer(44 + pcm.length * 2), dv = new DataView(buf);
-    const w = (p: number, s: string) => { for (let i = 0; i < s.length; i++) dv.setUint8(p + i, s.charCodeAt(i)); };
-    w(0, "RIFF"); dv.setUint32(4, 36 + pcm.length * 2, true); w(8, "WAVE"); w(12, "fmt ");
-    dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true); dv.setUint32(24, 16000, true);
-    dv.setUint32(28, 32000, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); w(36, "data"); dv.setUint32(40, pcm.length * 2, true);
-    new Int16Array(buf, 44).set(pcm);
-    return new Blob([buf], { type: "audio/wav" });
-  }
-  cancel() { this.node?.disconnect(); this.src?.disconnect(); this.stream?.getTracks().forEach((t) => t.stop()); this.ctx?.close().catch(() => {}); this.chunks = []; }
-}
-
-const MAX_SECONDS = 120;
-
-export function VoiceButton({ text, setText, aiVoice, disabled }: { text: string; setText: (t: string) => void; aiVoice: boolean; disabled?: boolean }) {
+export function VoiceButton({ text, setText, disabled }: { text: string; setText: (t: string) => void; disabled?: boolean }) {
   const { toast } = useToast();
   const SR = typeof window !== "undefined" ? ((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition) : null;
-  const canRecord = typeof window !== "undefined" && !!navigator.mediaDevices?.getUserMedia && typeof AudioContext !== "undefined";
-  const useAi = aiVoice && canRecord;
-  const [state, setState] = useState<"idle" | "listening" | "writing">("idle");
-  const [secs, setSecs] = useState(0);
-  const [mode, setMode] = useState<VoiceMode>(() => (localStorage.getItem("voiceMode") as VoiceMode) || "hinglish");
+  const [listening, setListening] = useState(false);
   const rec = useRef<any>(null);
-  const wav = useRef<WavRecorder | null>(null);
   const base = useRef("");
-  const finals = useRef("");
-  const timer = useRef<number | null>(null);
   const textRef = useRef(text); textRef.current = text;
+  useEffect(() => () => rec.current?.abort?.(), []);
+  if (!SR) return null; // browsers without voice typing (e.g. Firefox)
 
-  useEffect(() => () => { rec.current?.abort?.(); wav.current?.cancel(); if (timer.current) clearInterval(timer.current); }, []);
-  if (!useAi && !SR) return null; // e.g. Firefox without a Gemini key
-
-  const micError = (name?: string) => {
-    if (name === "NotAllowedError" || name === "not-allowed" || name === "service-not-allowed") toast({ title: "Microphone blocked", description: "Allow the microphone for this site (lock icon next to the address), then press the mic again.", variant: "destructive" });
-    else if (name === "no-speech") toast({ title: "Didn't hear anything", description: "Press the mic and speak again." });
-    else if (name && name !== "aborted") toast({ title: "Voice typing stopped", description: name });
-  };
-  const startClock = () => { setSecs(0); timer.current = window.setInterval(() => setSecs((s) => { if (s + 1 >= MAX_SECONDS) stop(); return s + 1; }), 1000); };
-  const stopClock = () => { if (timer.current) clearInterval(timer.current); timer.current = null; };
-
-  async function start() {
-    base.current = textRef.current.trim(); finals.current = "";
-    if (useAi) {
-      try { wav.current = new WavRecorder(); await wav.current.start(); setState("listening"); startClock(); }
-      catch (e) { wav.current = null; micError((e as Error).name); }
-      return;
-    }
+  function start() {
+    base.current = textRef.current.trim();
     const r = new SR();
-    r.lang = mode === "en" ? "en-IN" : "hi-IN"; r.continuous = true; r.interimResults = true;
+    r.lang = "hi-IN"; r.continuous = true; r.interimResults = true; // understands Hindi + English mixed speech
     r.onresult = (e: any) => {
-      let interim = ""; let fin = "";
+      let fin = ""; let interim = "";
       for (let i = 0; i < e.results.length; i++) {
-        let t = e.results[i][0].transcript;
-        if (mode === "hinglish") t = devanagariToHinglish(t);
-        if (e.results[i].isFinal) fin = join(fin, punctuate(t, mode)); else interim += t;
+        const t = devanagariToHinglish(e.results[i][0].transcript);
+        if (e.results[i].isFinal) fin = join(fin, punctuate(t, "hinglish")); else interim += t;
       }
-      finals.current = fin;
       setText(join(join(base.current, fin), interim.trim()));
     };
-    r.onerror = (e: any) => micError(e.error);
-    r.onend = () => { setState("idle"); stopClock(); };
+    r.onerror = (e: any) => {
+      if (e.error === "not-allowed" || e.error === "service-not-allowed") toast({ title: "Microphone blocked", description: "Allow the microphone for this site (lock icon next to the address), then press the mic again.", variant: "destructive" });
+      else if (e.error === "no-speech") toast({ title: "Didn't hear anything", description: "Press the mic and speak again." });
+      else if (e.error !== "aborted") toast({ title: "Voice typing stopped", description: e.error });
+    };
+    r.onend = () => setListening(false);
     rec.current = r;
-    try { r.start(); setState("listening"); startClock(); } catch { setState("idle"); }
+    try { r.start(); setListening(true); } catch { setListening(false); }
   }
+  function stop() { rec.current?.stop(); setListening(false); }
 
-  async function stop() {
-    stopClock();
-    if (!useAi) { rec.current?.stop(); setState("idle"); return; }
-    const w = wav.current; wav.current = null;
-    if (!w) { setState("idle"); return; }
-    setState("writing");
-    try {
-      const blob = await w.stop();
-      if (blob.size < 16000) { toast({ title: "Too short", description: "Hold on a moment longer while speaking." }); return; }
-      const res = await fetch(`/api/assistant/transcribe?script=${mode === "hi" ? "devanagari" : "roman"}`, { method: "POST", credentials: "include", headers: { "Content-Type": "audio/wav" }, body: blob });
-      const j = await res.json().catch(() => ({}));
-      if (!res.ok) { toast({ title: "Voice not converted", description: j.error ?? res.statusText, variant: "destructive" }); return; }
-      if (!j.text) { toast({ title: "Didn't hear anything", description: "Press the mic and speak again." }); return; }
-      setText(join(base.current, String(j.text)));
-    } catch (e) { toast({ title: "Voice not converted", description: (e as Error).message, variant: "destructive" }); }
-    finally { setState("idle"); }
-  }
-
-  function switchMode() {
-    if (state !== "idle") return;
-    const next = MODES[(MODES.findIndex((m) => m.id === mode) + 1) % MODES.length];
-    setMode(next.id); localStorage.setItem("voiceMode", next.id);
-    toast({ title: `Voice: ${next.name}`, description: useAi ? "AI voice: understands tone and Hinglish." : "Browser voice. Tip: say \"question mark\" or \"nayi line\"." });
-  }
-  const cur = MODES.find((m) => m.id === mode) ?? MODES[0];
-  const mmss = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
   return (
-    <div className="flex flex-col items-center gap-0.5">
-      <Button type="button" size="icon" disabled={disabled || state === "writing"}
-        variant={state === "listening" ? "destructive" : "outline"} className={state === "listening" ? "animate-pulse" : ""}
-        title={state === "listening" ? "Stop and write" : `Speak instead of typing: ${cur.name}${useAi ? " (AI voice)" : ""}`}
-        onClick={() => (state === "listening" ? stop() : start())}>
-        {state === "writing" ? <Loader2 className="h-4 w-4 animate-spin" /> : state === "listening" ? <Square className="h-3.5 w-3.5" /> : <Mic className="h-4 w-4" />}
-      </Button>
-      {state === "listening"
-        ? <span className="text-[10px] leading-none text-red-600">{mmss}</span>
-        : <button type="button" onClick={switchMode} className="text-[10px] leading-none text-muted-foreground underline" title="Change voice language">{cur.label}{useAi ? " · AI" : ""}</button>}
-    </div>
+    <Button type="button" size="icon" disabled={disabled} variant={listening ? "destructive" : "outline"} className={listening ? "animate-pulse" : ""}
+      title={listening ? "Stop" : "Speak instead of typing (Hindi, English or Hinglish). Say \"question mark\" or \"nayi line\" if needed."}
+      onClick={() => (listening ? stop() : start())}>
+      {listening ? <Square className="h-3.5 w-3.5" /> : <Mic className="h-4 w-4" />}
+    </Button>
   );
 }

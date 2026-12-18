@@ -1,7 +1,8 @@
 import { getAccountFacts, isAssetField, runPreflight } from "./accountChecks.js";
 import { randomUUID } from "crypto";
 import { db, agentBatches, agentRuns, agentApprovals, type AgentRun } from "@workspace/db";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, notInArray } from "drizzle-orm";
+import { listWorkspaceAccounts, normId } from "./chat/scope.js";
 import { BriefSchema, type Brief, type PlaybookDefinition } from "./types.js";
 import { enqueue, enqueueMany } from "./queue.js";
 import { getActivePlaybook, resolvePlaybookKey } from "./playbooks/store.js";
@@ -23,7 +24,57 @@ export type Operation =
 
 export interface OperationResult { index: number; type: string; ok: boolean; runId?: string; batchId?: string; errors?: string[]; imported?: number }
 
-export async function createBatch(userId: string, name: string, briefs: unknown[]) {
+/** Same account + type + business + product + locations = the same campaign. */
+export function briefFingerprint(b: Partial<Brief>, typeKey: string, platform: string): string {
+  const acct = b.adAccountId ? normId(platform === "meta_ads" ? "meta_ads" : "google_ads", b.adAccountId) : "";
+  const norm = (s: unknown) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  return [acct, typeKey, norm(b.businessName), norm(b.product), (b.locations ?? []).map(norm).sort().join(",")].join("|");
+}
+
+/**
+ * Checks done before anything is queued, for every input mode: the account is one of this workspace's client accounts,
+ * the currency matches the account, and the same campaign is not already in the Factory (or twice in this batch).
+ */
+async function preSubmitChecks(userId: string, items: { index: number; brief: Brief; platform: string; key: string }[]) {
+  const errors = new Map<number, string[]>();
+  const add = (i: number, e: string) => errors.set(i, [...(errors.get(i) ?? []), e]);
+  const known = items.some((x) => x.brief.adAccountId) ? await listWorkspaceAccounts(userId).catch(() => null) : null;
+  for (const x of items) {
+    if (!x.brief.adAccountId || !known) continue;
+    const plat = x.platform === "meta_ads" ? "meta_ads" : "google_ads";
+    const id = normId(plat, x.brief.adAccountId);
+    let acc = known.find((k) => k.platform === plat && k.id === id);
+    if (!acc) acc = (await listWorkspaceAccounts(userId, true).catch(() => [])).find((k) => k.platform === plat && k.id === id);
+    if (!acc) { add(x.index, `Account ${id} is not one of your connected ${plat === "meta_ads" ? "Meta ad accounts" : "Google client accounts"} (manager/MCC accounts cannot hold campaigns).`); continue; }
+    x.brief.adAccountId = id;
+    if (acc.currency) {
+      if (!x.brief.currency) x.brief.currency = acc.currency;
+      else if (x.brief.currency.toUpperCase() !== acc.currency.toUpperCase()) add(x.index, `Account ${id} uses ${acc.currency}, but the row says ${x.brief.currency}. Budgets are in the account's currency.`);
+    }
+  }
+  // Duplicates: inside this batch, then against Factory runs that are not rejected/failed.
+  const seen = new Map<string, number>();
+  for (const x of items) {
+    if (x.brief.allowDuplicate) continue;
+    const fp = briefFingerprint(x.brief, x.key, x.platform);
+    if (seen.has(fp)) add(x.index, `Same campaign as row ${seen.get(fp)! + 1} of this batch (same account, type, project, product and locations).`);
+    else seen.set(fp, x.index);
+  }
+  const accts = [...new Set(items.map((x) => x.brief.adAccountId).filter(Boolean) as string[])];
+  const existing = await db.select({ id: agentRuns.id, status: agentRuns.status, brief: agentRuns.brief, platform: agentRuns.platform, campaignType: agentRuns.campaignType, adAccountId: agentRuns.adAccountId })
+    .from(agentRuns).where(and(eq(agentRuns.userId, userId), inArray(agentRuns.kind, ["create", "recreate", "import"]), notInArray(agentRuns.status, ["rejected", "failed", "cancelled"]),
+      ...(accts.length ? [inArray(agentRuns.adAccountId, accts)] : [])));
+  const prints = new Map(existing.map((r) => [briefFingerprint((r.brief ?? {}) as Brief, r.campaignType ?? "", r.platform), r]));
+  for (const x of items) {
+    if (x.brief.allowDuplicate || errors.has(x.index)) continue;
+    const r = prints.get(briefFingerprint(x.brief, x.key, x.platform));
+    if (r) add(x.index, `Already in Campaign Factory: run ${r.id.slice(0, 8)} (${r.status.replace(/_/g, " ")}). To change it, use edit; to really build a second one, set allowDuplicate = yes.`);
+  }
+  return errors;
+}
+
+/** Dry run of createBatch: which briefs would be accepted, and why the others would not. Nothing is saved. */
+export async function prepareBriefs(userId: string, briefs: unknown[]) {
   const rejected: { index: number; errors: string[] }[] = [];
   const accepted: { index: number; brief: Brief; playbookId: number; platform: string; key: string }[] = [];
   const cache = new Map<string, Awaited<ReturnType<typeof getActivePlaybook>>>();
@@ -45,6 +96,17 @@ export async function createBatch(userId: string, name: string, briefs: unknown[
     if (blockingMissing.length) { rejected.push({ index: i, errors: [`Missing for ${pb.name}: ${blockingMissing.join(", ")}`] }); continue; }
     accepted.push({ index: i, brief: parsed.data, playbookId: pb.id, platform: pb.platform, key: pb.key });
   }
+  if (accepted.length) {
+    const bad = await preSubmitChecks(userId, accepted);
+    for (const [i, errs] of bad) rejected.push({ index: i, errors: errs });
+    for (let k = accepted.length - 1; k >= 0; k--) if (bad.has(accepted[k].index)) accepted.splice(k, 1);
+    rejected.sort((x, y) => x.index - y.index);
+  }
+  return { accepted, rejected };
+}
+
+export async function createBatch(userId: string, name: string, briefs: unknown[]) {
+  const { accepted, rejected } = await prepareBriefs(userId, briefs);
   if (accepted.length === 0) return { batchId: null, accepted: 0, rejected, runIds: [] as { index: number; runId: string }[] };
 
   const batchId = randomUUID();
@@ -65,12 +127,21 @@ async function ownRun(userId: string, runId: string): Promise<AgentRun | null> {
   return run ?? null;
 }
 
+/** Two open change proposals for one campaign would be built on the same old state and clash: allow one at a time. */
+async function noPendingChange(userId: string, campaignRunId: string) {
+  const open = await db.select({ id: agentRuns.id, kind: agentRuns.kind, status: agentRuns.status }).from(agentRuns)
+    .where(and(eq(agentRuns.userId, userId), eq(agentRuns.sourceCampaignId, campaignRunId), inArray(agentRuns.kind, ["edit", "optimize"]),
+      inArray(agentRuns.status, ["queued", "running", "awaiting_brain", "awaiting_review", "approved"])));
+  if (open.length) throw new Error(`This campaign already has an open ${open[0].kind} (run ${open[0].id.slice(0, 8)}, ${open[0].status.replace(/_/g, " ")}). Approve or reject it in Campaign Factory → Review queue first, so changes do not clash.`);
+}
+
 /** An edit is its own run (kind "edit") pointing at the campaign's run; it ends awaiting review. */
 export async function createEdit(userId: string, runId: string, instruction: string): Promise<string> {
   const parent = await ownRun(userId, runId);
   if (!parent) throw new Error("Campaign not found");
   if (!["live", "applied"].includes(parent.status) && parent.kind !== "import") throw new Error(`Campaign is ${parent.status}; only live or imported campaigns can be edited (use "Request changes" during review)`);
   if (!instruction.trim()) throw new Error("Describe the change");
+  await noPendingChange(userId, parent.id);
   const id = randomUUID();
   await db.insert(agentRuns).values({
     id, batchId: parent.batchId, userId, kind: "edit", platform: parent.platform, campaignType: parent.campaignType,
@@ -85,6 +156,7 @@ export async function createEdit(userId: string, runId: string, instruction: str
 export async function triggerOptimize(userId: string, runId: string) {
   const run = await ownRun(userId, runId);
   if (!run || run.status !== "live") throw new Error("Only live campaigns can be optimized");
+  await noPendingChange(userId, run.id);
   await enqueue({ runId: run.id, stage: "optimize", groupKey: accountGroupKey(run), priority: 80 });
 }
 

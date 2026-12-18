@@ -297,6 +297,22 @@ broad scopes) with a new classic token with only "repo".
   and the dialog has "Update token" (replaces it); failed replies get a "Continue where it stopped" button
   (POST /assistant/sessions/:id/continue) that re-answers the saved message, nothing retyped or lost.
   Owner todo: connect own token on own login (replaces Abhijeet's), delete "gauravkey" in AI keys, add a Gemini key.
+- Chat accounts (owner-approved plan): every chat starts with "What are we working on?" —
+  **Accounts** (searchable checkbox list of all 1,977 Google client accounts + Meta, max 50, "Select all" per MCC) or
+  **Bulk sheet** (CSV/Excel ≤500 rows, header aliases, ₹1,500 → 1500). Stored on `chat_sessions.scope`.
+  - Server lock (`agentic/chat/scope.ts`): turn MCP keys carry the scope (`api_keys.scope`); MCP wrapper + toolBridge
+    refuse other accounts, fill the only account when there is one, block google_switch_account (no more global
+    "active account" clashes between chats), check factory_submit_operations / drafts (account in chat, currency).
+  - Duplicate/data guard for ALL inputs (`service.prepareBriefs`): account must be a connected client account, currency
+    filled/matched, same campaign (account+type+business+product+locations) twice in a batch or already in the Factory
+    (not rejected/failed/cancelled) is refused unless `allowDuplicate`. Build stage: a NEW campaign whose exact name already
+    exists live in Google stops as needs_input ("Build as a new campaign anyway" button); revisions still take vN.
+    One open edit/optimize per campaign. Edit/optimize already re-sync live state before proposing.
+  - Bulk: `agentic/bulkSheet.ts` checks rows (dry run), preview table in chat, "Submit N ready rows" (re-checked at submit,
+    double-click safe; resubmits are refused as duplicates). The AI gets the row check in its prompt to help fix rows.
+  - Tested live: 13 lock checks, 9-row sheet (all error kinds), double submit, cancel → ready again, real Claude turn
+    on 2 accounts (explicit customerIds, refused a non-chat account), desktop + iPhone screens, no overflow/errors.
+  - Meta accounts list fails until Meta permission is fixed; the picker shows that warning.
 
 ## Open items / next steps (updated 18 Dec 2026 night)
 1. Owner: change the admin password (gaurav@) — still the one shared in chat (verified it still works).

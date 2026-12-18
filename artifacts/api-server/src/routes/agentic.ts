@@ -254,7 +254,9 @@ router.post("/runs/:id/retry", async (req, res) => {
   if (!run) { res.status(404).json({ error: "Run not found" }); return; }
   if (!["failed", "needs_input"].includes(run.status)) { res.status(409).json({ error: "Only failed or needs-input runs can be retried" }); return; }
   if (run.stage === "go_live") { res.status(409).json({ error: "Go-live failures need a fresh approval: review the run again" }); return; }
-  await db.update(agentRuns).set({ status: "queued", error: null, updatedAt: new Date() }).where(eq(agentRuns.id, run.id));
+  // "Build as a new campaign anyway" after the duplicate check stopped a build.
+  const brief = req.body?.allowDuplicate === true ? { ...((run.brief as object) ?? {}), allowDuplicate: true } : run.brief;
+  await db.update(agentRuns).set({ status: "queued", error: null, brief: brief as never, updatedAt: new Date() }).where(eq(agentRuns.id, run.id));
   await enqueue({ runId: run.id, stage: run.stage as Stage, groupKey: accountGroupKey(run) });
   res.json({ ok: true });
 });

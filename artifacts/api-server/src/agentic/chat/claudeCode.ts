@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { scopeContext } from "./scopeContext.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { createHash, randomBytes } from "node:crypto";
@@ -9,6 +10,7 @@ import { logger } from "../../lib/logger.js";
 import { filePath, type TurnResult } from "./assistant.js";
 import { AllKeysBusyError, CcKeyProblemError } from "./errors.js";
 import ExcelJS from "exceljs";
+import { scopePrompt, sessionScope, type ChatScope } from "./scope.js";
 
 /**
  * Panel chat on Claude Code (the official CLI, headless `claude -p`) with the server's Claude login = the OWNER's
@@ -112,9 +114,9 @@ async function childEnv(id: CcIdentity, mcpKey: string): Promise<NodeJS.ProcessE
 }
 
 /** A connector key for this one turn, as the PERSON (members get member tools), deleted afterwards. */
-async function turnMcpKey(actorId: string): Promise<{ raw: string; drop: () => Promise<void> }> {
+async function turnMcpKey(actorId: string, scope?: ChatScope | null): Promise<{ raw: string; drop: () => Promise<void> }> {
   const raw = `drx_${randomBytes(24).toString("hex")}`;
-  const [row] = await db.insert(apiKeys).values({ userId: actorId, keyHash: createHash("sha256").update(raw).digest("hex"), keyPrefix: raw.slice(0, 12), name: "Panel chat turn" }).returning({ id: apiKeys.id });
+  const [row] = await db.insert(apiKeys).values({ userId: actorId, keyHash: createHash("sha256").update(raw).digest("hex"), keyPrefix: raw.slice(0, 12), name: "Panel chat turn", scope: scope ?? null }).returning({ id: apiKeys.id });
   return { raw, drop: async () => { await db.delete(apiKeys).where(eq(apiKeys.id, row.id)).catch(() => {}); } };
 }
 
@@ -174,13 +176,14 @@ export async function runClaudeCodeTurn(opts: { userId: string; sessionId: strin
     .map((r) => `${r.role === "user" ? "Owner" : "You"}: ${String(r.text ?? "").slice(0, 2000)}`).join("\n\n");
 
   const { allow, deny } = await permissionLists();
-  const extra = "You are answering inside the Digital Rubix panel chat (the user reads your reply as Markdown). Files the user attaches are copied to ./files. Before factory_submit_operations, show a short summary and wait for the user's OK in the next message. If a tool is not available to this user, say the owner or a reviewer of their workspace handles that step.";
+  const scope = await sessionScope(opts.sessionId);
+  const extra = (await scopeContext(opts.userId, scope)).trim() + "\n\nYou are answering inside the Digital Rubix panel chat (the user reads your reply as Markdown). Files the user attaches are copied to ./files. Before factory_submit_operations, show a short summary and wait for the user's OK in the next message. If a tool is not available to this user, say the owner or a reviewer of their workspace handles that step.";
   const base = ["-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "default",
     "--mcp-config", path.join(CC_DIR, ".mcp-panel.json"), "--strict-mcp-config",
     "--allowedTools", allow.join(","), "--disallowedTools", deny.join(","), "--append-system-prompt", extra];
 
   const meta: TurnResult["meta"] = { tools: [], usage: { input: 0, output: 0, cacheRead: 0 }, provider: "claude-code" as any };
-  const mcp = await turnMcpKey(opts.cc.actorId);
+  const mcp = await turnMcpKey(opts.cc.actorId, scope);
   const env = await childEnv(opts.cc, mcp.raw);
   const attempt = async (args: string[], prompt: string) => {
     let result: any = null; let session: string | undefined;

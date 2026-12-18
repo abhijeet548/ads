@@ -193,7 +193,17 @@ export async function processJob(job: Job): Promise<void> {
         const candidates = [specName, ...Array.from({ length: 20 }, (_, i) => `${base} v${i + 2}`)].filter((n, i, a) => a.indexOf(n) === i);
         const taken = await callTool({ userId: run.userId, allowGoLive: false }, "google_list_campaigns", { customerId: run.adAccountId ?? undefined, nameEquals: candidates });
         if (taken.ok && Array.isArray(taken.json)) {
-          const used = new Set((taken.json as { name?: string }[]).map((c) => c.name));
+          const live = taken.json as { id?: string; name?: string; status?: string }[];
+          const used = new Set(live.map((c) => c.name));
+          // A brand-new campaign whose exact name already exists in the account is probably a duplicate: ask first.
+          // Revisions (recreate) keep the old paused build, so they take the next free "vN" name.
+          const same = live.find((c) => c.name === specName);
+          if (same && run.kind === "create" && !(brief as { allowDuplicate?: boolean }).allowDuplicate) {
+            const msg = `A campaign called "${specName}" already exists in account ${run.adAccountId} (id ${same.id}, ${String(same.status ?? "").toLowerCase()}). Nothing was created. If it is the same campaign, import it and edit it instead. If you really want a second one, click "Build as a new campaign anyway".`;
+            await updateRun(run.id, { status: "needs_input", error: msg, validation: { ...((run.validation as object) ?? {}), duplicateOf: { campaignId: same.id, name: specName, status: same.status } } as never });
+            await log("info", msg);
+            return;
+          }
           const free = candidates.find((n) => !used.has(n));
           if (free && free !== specName) {
             run.spec = { ...(run.spec as object), campaignName: free };

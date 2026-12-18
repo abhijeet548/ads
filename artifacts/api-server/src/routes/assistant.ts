@@ -11,6 +11,8 @@ import { createId } from "../lib/id.js";
 const PANEL_CHAT_OFF = process.env.PANEL_CHAT === "off";
 
 import { submitOperations, type Operation } from "../agentic/service.js";
+import { accountWarnings, checkOperationsScope, listWorkspaceAccounts, validateScope, type ChatScope } from "../agentic/chat/scope.js";
+import { checkSheet } from "../agentic/bulkSheet.js";
 import { ccIdentity, claudeCodeEnabled, testClaudeToken } from "../agentic/chat/claudeCode.js";
 import { claudeLinks } from "@workspace/db";
 import { encryptToken } from "../lib/tokenCrypto.js";
@@ -167,6 +169,8 @@ router.post("/sessions/:id/messages", async (req, res) => {
   if (!s) { res.status(404).json({ error: "Chat not found" }); return; }
   if (busy.has(s.id)) { res.status(409).json({ error: "Still answering the last message." }); return; }
   if (PANEL_CHAT_OFF) { res.status(409).json({ error: "This workspace uses the Claude app (subscription) for chat. Open claude.ai with the Digital Rubix connector." }); return; }
+  const sc0 = s.scope as ChatScope | null;
+  if (!sc0 || (sc0.mode === "accounts" && !sc0.accounts?.length)) { res.status(409).json({ error: "Choose the ad accounts for this chat first (Accounts button at the top).", needScope: true }); return; }
   const text = String(req.body?.text ?? "").slice(0, 50_000);
   const fileIds: string[] = Array.isArray(req.body?.fileIds) ? req.body.fileIds.map(String) : [];
   if (!text.trim() && !fileIds.length) { res.status(400).json({ error: "Type a message or attach a file" }); return; }
@@ -217,15 +221,105 @@ router.post("/sessions/:id/messages/:mid/submit", async (req, res) => {
   const later = await db.select({ id: chatMessages.id, meta: chatMessages.meta }).from(chatMessages)
     .where(and(eq(chatMessages.sessionId, s.id), gt(chatMessages.id, mid)));
   if (later.some((x) => (x.meta as any)?.drafts)) { res.status(409).json({ error: "A newer draft exists further down this chat. Submit that one." }); return; }
+  const ops = JSON.parse(JSON.stringify(meta.drafts.operations)) as Record<string, any>[];
+  const scopeProblems = await checkOperationsScope(a.workspaceId, s.scope as ChatScope | null, ops);
+  if (scopeProblems.length) { res.status(409).json({ error: `Not submitted: ${scopeProblems.join(" ")}` }); return; }
   submitting.add(mid);
   try {
-    const results = await submitOperations(a.workspaceId, meta.drafts.operations as Operation[], `Chat: ${s.title}`.slice(0, 120));
+    const results = await submitOperations(a.workspaceId, ops as unknown as Operation[], `Chat: ${s.title}`.slice(0, 120));
     const submitted = { at: new Date().toISOString(), by: a.email, results };
     await db.update(chatMessages).set({ meta: { ...meta, submitted } }).where(eq(chatMessages.id, mid));
     res.json({ submitted });
   } catch (e) {
     res.status(500).json({ error: (e as Error).message });
   } finally { submitting.delete(mid); }
+});
+
+// ── Accounts of a chat ──
+router.get("/accounts", async (req, res) => {
+  const a = await actorOr401(req, res); if (!a) return;
+  try {
+    const accounts = await listWorkspaceAccounts(a.workspaceId, req.query.fresh === "1");
+    res.json({ accounts, warnings: accountWarnings.get(a.workspaceId) ?? [] });
+  } catch (e) { res.status(502).json({ error: `Could not load your ad accounts: ${(e as Error).message}` }); }
+});
+
+router.put("/sessions/:id/scope", async (req, res) => {
+  const a = await actorOr401(req, res); if (!a) return;
+  const s = await ownSession(a.actorId, req.params.id);
+  if (!s) { res.status(404).json({ error: "Chat not found" }); return; }
+  if (busy.has(s.id)) { res.status(409).json({ error: "This chat is still working. Change the accounts when it is done." }); return; }
+  const v = await validateScope(a.workspaceId, { mode: "accounts", accounts: req.body?.accounts });
+  if (!v.scope) { res.status(400).json({ error: v.error }); return; }
+  const [u] = await db.update(chatSessions).set({ scope: v.scope, updatedAt: new Date() }).where(eq(chatSessions.id, s.id)).returning();
+  const prev = (s.scope as ChatScope | null)?.accounts ?? [];
+  if (prev.length) {
+    const names = v.scope.accounts.map((x) => x.name ? `${x.name} (${x.id})` : x.id).join(", ");
+    await db.insert(chatMessages).values({ sessionId: s.id, role: "assistant", text: `Accounts for this chat changed to: ${names}.`, meta: { notice: true } });
+  }
+  res.json({ session: u });
+});
+
+// Bulk sheet: checked by code (accounts, currency, required fields, duplicates) before anything is built.
+async function sheetFor(a: { actorId: string; workspaceId: string }, fileId: string) {
+  const [f] = await ownFiles(a.actorId, [fileId]);
+  if (!f) return { error: "File not found. Upload the sheet again." } as const;
+  const buf = await fs.readFile(filePath(f)).catch(() => null);
+  if (!buf) return { error: "The file could not be read. Upload it again." } as const;
+  return { f, check: await checkSheet(a.workspaceId, buf, f.name, f.mime) } as const;
+}
+
+router.post("/sessions/:id/bulk", async (req, res) => {
+  const a = await actorOr401(req, res); if (!a) return;
+  const s = await ownSession(a.actorId, req.params.id);
+  if (!s) { res.status(404).json({ error: "Chat not found" }); return; }
+  if (busy.has(s.id)) { res.status(409).json({ error: "This chat is still working." }); return; }
+  const r = await sheetFor(a, String(req.body?.fileId ?? ""));
+  if ("error" in r) { res.status(400).json({ error: r.error }); return; }
+  if (r.check.error) { res.status(400).json({ error: r.check.error }); return; }
+  const scope: ChatScope = { mode: "bulk", accounts: r.check.accounts, bulk: { fileId: r.f.id, name: r.f.name, rows: r.check.rows.length } };
+  await db.update(chatSessions).set({ scope, updatedAt: new Date(), ...(s.title === "New chat" ? { title: `Bulk: ${r.f.name}`.slice(0, 60) } : {}) }).where(eq(chatSessions.id, s.id));
+  res.json({ scope, rows: r.check.rows });
+});
+
+router.get("/sessions/:id/bulk", async (req, res) => {
+  const a = await actorOr401(req, res); if (!a) return;
+  const s = await ownSession(a.actorId, req.params.id);
+  const sc = s?.scope as ChatScope | null;
+  if (!s || sc?.mode !== "bulk" || !sc.bulk) { res.status(404).json({ error: "No sheet in this chat" }); return; }
+  const r = await sheetFor(a, sc.bulk.fileId);
+  if ("error" in r) { res.status(400).json({ error: r.error }); return; }
+  res.json({ scope: sc, rows: r.check.rows, error: r.check.error });
+});
+
+const bulkSubmitting = new Set<string>();
+router.post("/sessions/:id/bulk/submit", async (req, res) => {
+  const a = await actorOr401(req, res); if (!a) return;
+  const s = await ownSession(a.actorId, req.params.id);
+  const sc = s?.scope as ChatScope | null;
+  if (!s || sc?.mode !== "bulk" || !sc.bulk) { res.status(404).json({ error: "No sheet in this chat" }); return; }
+  if (bulkSubmitting.has(s.id)) { res.status(409).json({ error: "This sheet is already being submitted." }); return; }
+  bulkSubmitting.add(s.id);
+  try {
+    // Checked again right now: the Factory or the accounts may have changed since the preview.
+    const r = await sheetFor(a, sc.bulk.fileId);
+    if ("error" in r) { res.status(400).json({ error: r.error }); return; }
+    if (r.check.error) { res.status(400).json({ error: r.check.error }); return; }
+    const pick = Array.isArray(req.body?.rows) ? new Set((req.body.rows as unknown[]).map(Number)) : null;
+    const good = r.check.rows.filter((x) => x.ok && (!pick || pick.has(x.row)));
+    if (!good.length) { res.status(409).json({ error: "No correct rows to submit. Fix the red rows (or ask the assistant) and upload the sheet again." }); return; }
+    const results = await submitOperations(a.workspaceId, good.map((x) => x.op!) as Operation[], `Sheet: ${sc.bulk.name}`.slice(0, 120));
+    const out = results.map((x) => ({ ...x, row: good[x.index].row }));
+    const okN = out.filter((x) => x.ok).length;
+    const failed = out.filter((x) => !x.ok).map((x) => `- Row ${x.row}: ${(x.errors ?? []).join("; ")}`);
+    await db.insert(chatMessages).values({ sessionId: s.id, role: "assistant",
+      text: `Sheet submitted: ${okN} of ${good.length} row(s) went to Campaign Factory. Everything is built PAUSED; check it in Campaign Factory → Review queue.${failed.length ? `\n\nNot started:\n${failed.join("\n")}` : ""}`,
+      meta: { sheetSubmit: { at: new Date().toISOString(), by: a.email, results: out } } });
+    await db.update(chatSessions).set({ updatedAt: new Date() }).where(eq(chatSessions.id, s.id));
+    res.json({ results: out });
+  } catch (e) {
+    res.status(500).json({ error: (e as Error).message });
+  } finally { bulkSubmitting.delete(s.id); }
 });
 
 // ── Files ──

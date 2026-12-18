@@ -1,4 +1,5 @@
 import fs from "fs/promises";
+import { scopeContext } from "./scopeContext.js";
 import path from "path";
 import Anthropic from "@anthropic-ai/sdk";
 import ExcelJS from "exceljs";
@@ -14,6 +15,7 @@ import { OpSchema } from "../agents/intake.js";
 import { BriefSchema } from "../types.js";
 import { DEFAULT_PLAYBOOKS } from "../playbooks/defaults.js";
 import { logger } from "../../lib/logger.js";
+import { checkOperationsScope, scopePrompt, sessionScope, type ChatScope } from "./scope.js";
 
 /**
  * Panel assistant (ChatGPT-style chat). Gemini (gemini.ts) or Claude API, manual tool loop, same tools.
@@ -167,7 +169,7 @@ ${catalogue}`;
 
 const asObj = (v: unknown) => { if (typeof v === "string") { try { return JSON.parse(v); } catch { return v; } } return v; };
 
-export async function runTool(userId: string, block: { name: string; input: unknown }, draftRef: { draft?: Draft }): Promise<{ content: string; isError?: boolean; detail?: string }> {
+export async function runTool(userId: string, block: { name: string; input: unknown }, draftRef: { draft?: Draft }, scope?: ChatScope | null): Promise<{ content: string; isError?: boolean; detail?: string }> {
   const input = { ...((block.input ?? {}) as Record<string, any>) };
   // Some models send nested objects as JSON text.
   if ("args" in input) input.args = asObj(input.args);
@@ -187,7 +189,7 @@ export async function runTool(userId: string, block: { name: string; input: unkn
     case "read_ads_data": {
       const name = String(input.tool ?? "");
       if (!isReadOnlyTool(name)) return { content: `"${name}" is not allowed here: only read-only tools. Changes go through draft_operations.`, isError: true, detail: name };
-      const r = await callTool({ userId, allowGoLive: false }, name, (input.args ?? {}) as Record<string, unknown>);
+      const r = await callTool({ userId, allowGoLive: false, scope }, name, (input.args ?? {}) as Record<string, unknown>);
       return { content: r.text.slice(0, 60_000), isError: !r.ok, detail: name };
     }
     case "factory_runs": {
@@ -211,6 +213,8 @@ export async function runTool(userId: string, block: { name: string; input: unkn
         const missing = runIds.filter((id) => !own.some((o) => o.id === id));
         if (missing.length) return { content: `Unknown runId(s): ${missing.join(", ")}. Use factory_runs to find the right run.`, isError: true };
       }
+      const scopeProblems = await checkOperationsScope(userId, scope, parsed.data as Record<string, any>[]);
+      if (scopeProblems.length) return { content: `Draft not saved. ${scopeProblems.join(" ")}`, isError: true };
       const issues = parsed.data.flatMap((o, index) => {
         if (o.type !== "create") return [];
         const p = BriefSchema.safeParse(o.brief);
@@ -346,7 +350,8 @@ export async function runClaudeTurn(opts: {
   const added: Anthropic.Beta.BetaMessageParam[] = [];
   const meta: TurnResult["meta"] = { tools: [], usage: { input: 0, output: 0, cacheRead: 0 }, provider: "claude", model: MODEL };
   const draftRef: { draft?: Draft } = {};
-  const system = systemPrompt(opts.userId);
+  const scope = await sessionScope(opts.sessionId);
+  const system = systemPrompt(opts.userId) + await scopeContext(opts.userId, scope);
   const texts: string[] = [];
 
   for (let step = 0; step < MAX_STEPS; step++) {
@@ -380,7 +385,7 @@ export async function runClaudeTurn(opts: {
       if (b.type !== "tool_use") continue;
       opts.onProgress(b.name === "read_ads_data" ? `Checking ${String((b.input as any)?.tool ?? "account")}…` : b.name === "draft_operations" ? "Preparing the draft…" : `Running ${b.name}…`);
       let out: Awaited<ReturnType<typeof runTool>>;
-      try { out = await runTool(opts.userId, b, draftRef); }
+      try { out = await runTool(opts.userId, b, draftRef, scope); }
       catch (e) { out = { content: `Error: ${(e as Error).message}`.slice(0, 2000), isError: true }; }
       meta.tools.push({ name: b.name, detail: out.detail, ok: !out.isError });
       results.push({ type: "tool_result", tool_use_id: b.id, content: out.content, ...(out.isError ? { is_error: true } : {}) });

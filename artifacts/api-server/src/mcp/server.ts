@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { notConnectedPlatform, tagCurrency } from "./currency.js";
+import { checkToolScope, type ChatScope } from "../agentic/chat/scope.js";
 import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { Request, Response } from "express";
@@ -27,6 +28,8 @@ export interface AuthContext {
   /** The person who connected (differs from userId for team members). */
   actorId?: string;
   role?: "owner" | "member" | "reviewer";
+  /** Panel-chat turn keys: the chat's accounts. Tools on other accounts are refused. */
+  scope?: ChatScope | null;
 }
 
 // Team members on the connector: the owner's accounts, but only reading tools and the Factory path
@@ -114,7 +117,7 @@ export async function authenticateMcpRequest(req: Request): Promise<AuthResult> 
   const keyHash = createHash("sha256").update(rawKey).digest("hex");
 
   const [keyRow] = await db
-    .select({ id: apiKeys.id, userId: apiKeys.userId })
+    .select({ id: apiKeys.id, userId: apiKeys.userId, scope: apiKeys.scope })
     .from(apiKeys)
     .where(eq(apiKeys.keyHash, keyHash))
     .limit(1);
@@ -165,7 +168,7 @@ export async function authenticateMcpRequest(req: Request): Promise<AuthResult> 
 
   await db.update(apiKeys).set({ lastUsedAt: new Date() }).where(eq(apiKeys.id, keyRow.id));
 
-  return { ok: true, auth: { userId: workspaceId, apiKeyId: keyRow.id, plan: user.plan, actorId: actor.id, role } };
+  return { ok: true, auth: { userId: workspaceId, apiKeyId: keyRow.id, plan: user.plan, actorId: actor.id, role, scope: (keyRow.scope as ChatScope | null) ?? null } };
 }
 
 export async function recordToolCall(
@@ -284,6 +287,12 @@ export async function createMcpServerForSession(auth: AuthContext) {
           // Never return invented numbers or fake "created" results for platforms without a real integration.
           if (placeholder) {
             return { content: [{ type: "text" as const, text: `${placeholder} is not available yet: the panel does not have a working connection to the ${placeholder} API, so nothing was read or created. Tell the user plainly; do not estimate or invent ${placeholder} data.` }], isError: true };
+          }
+          // A panel chat works only on the accounts chosen for it.
+          if (auth.scope) {
+            const chk = await checkToolScope(auth.userId, auth.scope, toolName, (handlerArgs[0] ?? {}) as Record<string, unknown>);
+            if ("error" in chk) return { content: [{ type: "text" as const, text: chk.error }], isError: true };
+            handlerArgs[0] = chk.args;
           }
           const result = await originalHandler(...handlerArgs);
           // Money is always in the ad account's currency: drop misleading "Usd" labels, add the currency code.

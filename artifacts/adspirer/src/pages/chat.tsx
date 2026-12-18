@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { useToast } from "@/hooks/use-toast";
 import { Copy, Menu, Bot, FileText, Image as ImageIcon, Loader2, Paperclip, Pencil, Plus, Send, Trash2, X, CheckCircle2, AlertTriangle, Wrench } from "lucide-react";
 import { VoiceButton } from "@/components/voice";
+import { BulkPanel, ScopeBar, ScopePicker, type ChatScope } from "@/components/chat-scope";
 
 // ───────────── API ─────────────
 async function api<T = any>(url: string, options?: RequestInit): Promise<T> {
@@ -143,7 +144,7 @@ function Conversation({ sessionId }: { sessionId: string }) {
 
   const { data } = useQuery({
     queryKey: ["chat-messages", sessionId],
-    queryFn: () => api<{ messages: Message[]; busy: boolean; progress: { step: string }[] }>(`/sessions/${sessionId}/messages`),
+    queryFn: () => api<{ session: { scope?: ChatScope | null }; messages: Message[]; busy: boolean; progress: { step: string }[] }>(`/sessions/${sessionId}/messages`),
     refetchInterval: (q) => (q.state.data?.busy ? 1500 : false),
   });
   const messages = data?.messages ?? [];
@@ -185,7 +186,18 @@ function Conversation({ sessionId }: { sessionId: string }) {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["chat-messages", sessionId] }),
     onError: (e: Error) => toast({ title: "Could not continue", description: e.message, variant: "destructive" }),
   });
-  const canSend = !busy && !send.isPending && !uploading && (text.trim().length > 0 || pending.some((p) => p.file));
+  const scope = data?.session?.scope ?? null;
+  const needScope = !!data && (!scope || (scope.mode === "accounts" && !scope.accounts?.length));
+  const canSend = !needScope && !busy && !send.isPending && !uploading && (text.trim().length > 0 || pending.some((p) => p.file));
+
+  if (needScope) {
+    return (
+      <div className="flex-1 overflow-y-auto">
+        {messages.length > 0 && <p className="mx-auto max-w-3xl px-6 pt-4 text-xs text-muted-foreground">This chat started before account selection. Choose its accounts once to continue; your messages stay.</p>}
+        <ScopePicker sessionId={sessionId} onDone={() => qc.invalidateQueries({ queryKey: ["chat-messages", sessionId] })} />
+      </div>
+    );
+  }
 
   return (
     <div className="relative flex h-full flex-col"
@@ -193,6 +205,8 @@ function Conversation({ sessionId }: { sessionId: string }) {
       onDrop={(e) => { e.preventDefault(); setDrag(false); addFiles(e.dataTransfer.files); }}>
       {drag && <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center border-2 border-dashed border-blue-400 bg-blue-50/70 text-sm font-medium">Drop files to attach</div>}
 
+      {scope && <ScopeBar sessionId={sessionId} scope={scope} />}
+      {scope?.mode === "bulk" && <BulkPanel sessionId={sessionId} onAskFix={(t) => { setText(t); box.current?.focus(); }} />}
       <div className="flex-1 overflow-y-auto">
         <div className="mx-auto max-w-3xl space-y-5 px-4 py-6">
           {messages.length === 0 && !busy && (

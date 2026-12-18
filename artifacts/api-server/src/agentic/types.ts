@@ -74,6 +74,8 @@ export const BriefSchema = z.object({
   conversionTracking: z.boolean().optional(),
   // Free-form notes the trainer/user wants honoured
   notes: z.string().optional(),
+  // Set only when the user really wants a second campaign like one that already exists (duplicate guard).
+  allowDuplicate: z.preprocess((v) => typeof v === "string" ? (v.trim() === "" ? undefined : /^(y|yes|true|1|haan|ha)$/i.test(v.trim())) : v, z.boolean().optional()),
 });
 export type Brief = z.infer<typeof BriefSchema>;
 

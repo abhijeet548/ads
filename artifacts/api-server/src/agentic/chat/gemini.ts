@@ -1,4 +1,6 @@
 import type Anthropic from "@anthropic-ai/sdk";
+import { scopeContext } from "./scopeContext.js";
+import { scopePrompt, sessionScope } from "./scope.js";
 import { db, chatMessages } from "@workspace/db";
 import { asc, eq } from "drizzle-orm";
 import { chatKeys } from "../llm/gateway.js";
@@ -123,7 +125,8 @@ export async function runGeminiTurn(opts: { userId: string; sessionId: string; o
   if (JSON.stringify(contents).length > 15_000_000) throw new ChatTooLongError("This chat has become too long. Please start a New chat; your campaigns and drafts are not affected.");
   const meta: TurnResult["meta"] = { tools: [], usage: { input: 0, output: 0, cacheRead: 0 }, provider: "gemini" };
   const draftRef: { draft?: Draft } = {};
-  const system = systemPrompt(opts.userId) + "\n\nWeb search is not available in this chat: use read_webpage for a link the user gives (or the project website).";
+  const scope = await sessionScope(opts.sessionId);
+  const system = systemPrompt(opts.userId) + await scopeContext(opts.userId, scope) + "\n\nWeb search is not available in this chat: use read_webpage for a link the user gives (or the project website).";
   const texts: string[] = [];
 
   for (let step = 0; step < MAX_STEPS; step++) {
@@ -153,7 +156,7 @@ export async function runGeminiTurn(opts: { userId: string; sessionId: string; o
     for (const { functionCall: fc } of calls) {
       opts.onProgress(fc.name === "read_ads_data" ? `Checking ${String(fc.args?.tool ?? "account")}…` : fc.name === "draft_operations" ? "Preparing the draft…" : `Running ${fc.name}…`);
       let out: Awaited<ReturnType<typeof runTool>>;
-      try { out = await runTool(opts.userId, { name: fc.name, input: fc.args ?? {} }, draftRef); }
+      try { out = await runTool(opts.userId, { name: fc.name, input: fc.args ?? {} }, draftRef, scope); }
       catch (e) { out = { content: `Error: ${(e as Error).message}`.slice(0, 2000), isError: true }; }
       meta.tools.push({ name: fc.name, detail: out.detail, ok: !out.isError });
       responses.push({ functionResponse: { ...(fc.id ? { id: fc.id } : {}), name: fc.name, response: out.isError ? { error: out.content } : { result: out.content } } });

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { checkToolScope, type ChatScope } from "./chat/scope.js";
 import { tagCurrency } from "../mcp/currency.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { registerGoogleAdsTools } from "../mcp/tools/google.js";
@@ -57,6 +58,8 @@ export interface CallContext {
   userId: string;
   /** Only true for go_live jobs that reference an approved approval. */
   allowGoLive: boolean;
+  /** Panel chat: only these accounts (see chat/scope.ts). */
+  scope?: ChatScope | null;
 }
 
 export function listToolNames(userId: string): string[] {
@@ -78,7 +81,13 @@ export async function callTool(ctx: CallContext, name: string, rawArgs: Record<s
     }
   }
 
-  const args = { ...rawArgs, ...(FORCE_PAUSED_ARGS[name] ?? {}) };
+  let scoped = rawArgs;
+  if (ctx.scope) {
+    const chk = await checkToolScope(ctx.userId, ctx.scope, name, rawArgs);
+    if ("error" in chk) return { ok: false, text: chk.error, json: null };
+    scoped = chk.args;
+  }
+  const args = { ...scoped, ...(FORCE_PAUSED_ARGS[name] ?? {}) };
   const parsed = z.object(tool.shape).safeParse(args);
   if (!parsed.success) {
     return {

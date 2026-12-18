@@ -512,6 +512,12 @@ function RunSheet({ runId, onClose, onOpen }: { runId: string | null; onClose: (
               {run.status === "live" && <Button size="sm" variant="outline" onClick={() => act.mutate({ path: "optimize" })}>Run optimizer now</Button>}
               {run.status === "live" && notes.trim() && <Button size="sm" variant="outline" onClick={() => act.mutate({ path: "edit", body: { instruction: notes } })}>Propose edit from notes</Button>}
               {run.status === "needs_input" && <Button size="sm" variant="outline" onClick={() => act.mutate({ path: "retry" })}>Retry after fixing</Button>}
+              {run.status === "needs_input" && (run.validation as any)?.duplicateOf && (
+                <Button size="sm" variant="outline" className="border-amber-500 text-amber-700 dark:text-amber-400"
+                  onClick={() => { if (confirm(`A campaign "${(run.validation as any).duplicateOf.name}" already exists in this account. Build a second one anyway (as a new name, PAUSED)?`)) act.mutate({ path: "retry", body: { allowDuplicate: true } }); }}>
+                  Build as a new campaign anyway
+                </Button>
+              )}
               {["live", "rejected", "failed"].includes(run.status) && !["optimize", "edit"].includes(run.kind) && <Button size="sm" variant="outline" onClick={() => act.mutate({ path: "recreate", body: { notes } })}>Recreate (new paused build)</Button>}
               {["queued", "running", "awaiting_review", "failed"].includes(run.status) && <Button size="sm" variant="ghost" onClick={() => act.mutate({ path: "cancel" })}>Cancel</Button>}
             </div>

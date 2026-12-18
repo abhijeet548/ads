@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { TOOL_PREFIX, accessContext, accessOf, platformAllowed } from "../../lib/access.js";
 import { skillsBlock } from "../skills.js";
 import { scopeContext } from "./scopeContext.js";
 import fs from "node:fs/promises";
@@ -178,10 +179,13 @@ export async function runClaudeCodeTurn(opts: { userId: string; sessionId: strin
   const recap = rows.slice(-12, -1).filter((r) => !(r.meta as any)?.error)
     .map((r) => `${r.role === "user" ? "Owner" : "You"}: ${String(r.text ?? "").slice(0, 2000)}`).join("\n\n");
 
-  const { allow, deny } = await permissionLists();
+  const { allow, deny: deny0 } = await permissionLists();
+  // Team access: tools of platforms this person may not use are not even offered to Claude.
+  const access = await accessOf(opts.cc.actorId);
+  const deny = access.full ? deny0 : [...deny0, ...Object.entries(TOOL_PREFIX).filter(([, p]) => !platformAllowed(access, p)).map(([pre]) => `mcp__drx__${pre}*`)];
   const scope = await sessionScope(opts.sessionId);
   const rules = await skillsBlock(opts.userId);
-  const extra = (await scopeContext(opts.userId, scope)).trim() + (rules ? `\n\n${rules}` : "") + "\n\nYou are answering inside the Digital Rubix panel chat (the user reads your reply as Markdown). Files the user attaches are copied to ./files. Before factory_submit_operations, show a short summary and wait for the user's OK in the next message. If a tool is not available to this user, say the owner or a reviewer of their workspace handles that step.";
+  const extra = (await accessContext(opts.cc.actorId)).trim() + "\n\n" + (await scopeContext(opts.userId, scope)).trim() + (rules ? `\n\n${rules}` : "") + "\n\nYou are answering inside the Digital Rubix panel chat (the user reads your reply as Markdown). Files the user attaches are copied to ./files. Before factory_submit_operations, show a short summary and wait for the user's OK in the next message. If a tool is not available to this user, say the owner or a reviewer of their workspace handles that step.";
   const base = ["-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "default",
     "--mcp-config", path.join(CC_DIR, ".mcp-panel.json"), "--strict-mcp-config",
     "--allowedTools", allow.join(","), "--disallowedTools", deny.join(","), "--append-system-prompt", extra];

@@ -1,5 +1,5 @@
 import express, { Router, type Request, type Response } from "express";
-import { ACCESS_PLATFORMS, PLATFORM_LABEL, accessOf, accessSummary, accountAllowed, checkOperationsAccess, cleanAccess, forgetAccess } from "../lib/access.js";
+import { ACCESS_PLATFORMS, PLATFORM_LABEL, accessOf, accessSummary, accountAllowed, platformAllowed, checkOperationsAccess, cleanAccess, forgetAccess } from "../lib/access.js";
 import fs from "fs/promises";
 import path from "path";
 import { randomUUID } from "crypto";
@@ -274,7 +274,10 @@ router.get("/accounts", async (req, res) => {
     const access = await accessOf(a.actorId);
     // Team access: a member only sees (and can pick) the platforms / accounts they may use.
     const accounts = (await listWorkspaceAccounts(a.workspaceId, req.query.fresh === "1")).filter((x) => accountAllowed(access, x.platform, x.id));
-    res.json({ accounts, warnings: accountWarnings.get(a.workspaceId) ?? [] });
+    // Warnings name a platform ("Meta is switched off…"): a member sees only those about their own platforms.
+    const names = Object.entries(PLATFORM_LABEL).filter(([p]) => !platformAllowed(access, p)).map(([, n]) => n.replace(/ Ads$/, ""));
+    const warnings = (accountWarnings.get(a.workspaceId) ?? []).filter((w: string) => !names.some((n) => w.startsWith(n)));
+    res.json({ accounts, warnings });
   } catch (e) { res.status(502).json({ error: `Could not load your ad accounts: ${(e as Error).message}` }); }
 });
 

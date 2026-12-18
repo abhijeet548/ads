@@ -496,3 +496,10 @@ broad scopes) with a new classic token with only "repo".
   platforms; chat example prompts filtered (components/my-access.tsx useMyAccess); "switch it on in Google Ads /
   Meta" texts → "in your ad account". Tested as a Google-only member: Chat, Campaigns (all tabs), Prompt library,
   Settings show no Meta. Help page still describes all platforms (general guide).
+- Access, part 3 (owner: "still shows Meta in AI assistant chat"; "do best for member as per set value"):
+  - Chat start screen and account picker: platform buttons only for the person's platforms, no "Meta switched off"
+    warnings for platforms they don't have, CSV template rows / help text per access (chat-scope.tsx).
+  - The AI is told the person's access (lib/access.ts accessContext) in every engine: panel Claude, Gemini, Claude
+    Code engine (also gets --disallowedTools for other platforms' tools) and the Claude app connector (MCP server
+    no longer registers other platforms' tools for that member: Google-only member = 0 Meta tools, owner 269).
+    The tool catalogue in the panel chat system prompt is filtered too.

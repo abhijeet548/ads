@@ -1,4 +1,5 @@
 import { askConfirm, askText } from "@/components/ask";
+import { useMyAccess } from "@/components/my-access";
 import { useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
@@ -46,8 +47,10 @@ create,,,meta_leads,act_1234567890,Acme Realty,3BHK apartments in Baner Pune,htt
 edit,PUT-RUN-ID-HERE,Raise daily budget by 20% and add negative keywords for rentals,,,,,,,,,,,,,,,,,,,,,,,,,,,
 optimize,PUT-RUN-ID-HERE,,,,,,,,,,,,,,,,,,,,,,,,,,,,`;
 
-function downloadTemplate() {
-  const url = URL.createObjectURL(new Blob([TEMPLATE], { type: "text/csv" }));
+function downloadTemplate(can: (p: string) => boolean) {
+  // Sample rows only for the platforms this person may use.
+  const csv = TEMPLATE.split("\n").filter((l) => !(l.includes(",google_search,") && !can("google_ads")) && !(l.includes(",meta_leads,") && !can("meta_ads"))).join("\n");
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
   const a = document.createElement("a"); a.href = url; a.download = "digital-rubix-bulk-template.csv"; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
@@ -91,6 +94,9 @@ function AccountChooser({ sessionId, initial, onDone, onCancel }: { sessionId: s
     staleTime: 5 * 60_000,
   });
   const all = data?.accounts ?? [];
+  const myAccess = useMyAccess();
+  // Only the platforms this person may use (server already filters the accounts too).
+  const plats = (["google_ads", "meta_ads"] as const).filter((p) => myAccess.can(p));
   const shown = useMemo(() => {
     const words = q.toLowerCase().replace(/-/g, "").split(/\s+/).filter(Boolean);
     return all.filter((a) => (plat === "all" || a.platform === plat) &&
@@ -131,10 +137,10 @@ function AccountChooser({ sessionId, initial, onDone, onCancel }: { sessionId: s
           <Input className="pl-8" placeholder="Search by account name, ID or manager…" value={q} onChange={(e) => setQ(e.target.value)} autoFocus={!("ontouchstart" in window)} />
         </div>
         <div className="flex gap-1">
-          {(["all", "google_ads", "meta_ads"] as const).map((p) => (
+          {plats.length > 1 && (["all", ...plats] as const).map((p) => (
             <Button key={p} size="sm" variant={plat === p ? "default" : "outline"} onClick={() => setPlat(p)}>{p === "all" ? "All" : platLabel(p)}</Button>
           ))}
-          <Button size="sm" variant="ghost" title="Reload accounts from Google and Meta" onClick={() => { setFresh(true); refetch(); }} disabled={isFetching}><RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`} /></Button>
+          <Button size="sm" variant="ghost" title={`Reload accounts from ${myAccess.platformsText}`} aria-label="Reload accounts" onClick={() => { setFresh(true); refetch(); }} disabled={isFetching}><RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`} /></Button>
         </div>
       </div>
 
@@ -157,7 +163,7 @@ function AccountChooser({ sessionId, initial, onDone, onCancel }: { sessionId: s
       <div className="max-h-[45dvh] overflow-y-auto rounded-lg border">
         {isLoading && <div className="flex items-center gap-2 p-4 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Loading your ad accounts…</div>}
         {error && <div className="p-4 text-sm text-red-600 dark:text-red-300">{(error as Error).message}</div>}
-        {!isLoading && !error && !all.length && <div className="p-4 text-sm">No ad accounts connected yet. <Link href="/connections" className="underline">Connect Google or Meta</Link> first.</div>}
+        {!isLoading && !error && !all.length && <div className="p-4 text-sm">No ad accounts connected yet. {myAccess.access ? <>Ask the account owner to give you access on the Team page.</> : <><Link href="/connections" className="underline">Connect {myAccess.platformsOr}</Link> first.</>}</div>}
         {!isLoading && all.length > 0 && !shown.length && <div className="p-4 text-sm text-muted-foreground">No account matches “{q}”.</div>}
         {groups.map(([g, list]) => (
           <div key={g}>
@@ -204,6 +210,7 @@ function SheetUpload({ sessionId, onDone, onCancel }: { sessionId: string; onDon
   const { toast } = useToast();
   const qc = useQueryClient();
   const input = useRef<HTMLInputElement>(null);
+  const myAccess = useMyAccess();
   const [busy, setBusy] = useState(false);
   async function pick(f?: File) {
     if (!f) return;
@@ -221,11 +228,11 @@ function SheetUpload({ sessionId, onDone, onCancel }: { sessionId: string; onDon
     <div className="space-y-3 rounded-lg border p-4">
       <ol className="list-decimal space-y-1 pl-5 text-sm">
         <li>Download the template and fill one row per campaign. <b>operation</b> = create (default), edit, optimize or import. Lists (cities, images) are separated with <code>|</code>.</li>
-        <li>Put the client account in <b>adAccountId</b> (Google 10 digits, Meta act_…). Budgets are per day in the account's currency.</li>
+        <li>Put the client account in <b>adAccountId</b> ({[myAccess.can("google_ads") && "Google 10 digits", myAccess.can("meta_ads") && "Meta act_…"].filter(Boolean).join(", ")}). Budgets are per day in the account's currency.</li>
         <li>Upload it. The system checks every row (account, currency, required fields, duplicates in the account and the Factory) and shows what is ready.</li>
       </ol>
       <div className="flex flex-wrap items-center gap-2">
-        <Button variant="outline" onClick={downloadTemplate}><Download className="mr-1 h-4 w-4" /> Template (CSV)</Button>
+        <Button variant="outline" onClick={() => downloadTemplate(myAccess.can)}><Download className="mr-1 h-4 w-4" /> Template (CSV)</Button>
         <Button onClick={() => input.current?.click()} disabled={busy}>{busy ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Upload className="mr-1 h-4 w-4" />}{busy ? "Checking rows…" : "Upload CSV or Excel"}</Button>
         <input ref={input} type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="hidden" onChange={(e) => pick(e.target.files?.[0])} />
         {onCancel && <Button variant="ghost" className="ml-auto" onClick={onCancel}>Cancel</Button>}

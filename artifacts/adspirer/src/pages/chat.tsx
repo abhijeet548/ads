@@ -155,12 +155,13 @@ export default function ChatPage() {
 }
 
 function Empty({ onStart }: { onStart: () => void }) {
+  const myAccess = useMyAccess();
   return (
     <div className="m-auto max-w-lg p-6 text-center">
       <Bot className="mx-auto mb-3 h-10 w-10 text-slate-400" />
       <h2 className="text-xl font-semibold">Ads Assistant</h2>
       <p className="mt-1 text-sm text-muted-foreground">
-        Create, change and optimize Google and Meta campaigns by chatting. Attach images, PDFs, Excel or CSV.
+        Create, change and optimize {myAccess.platformsText} campaigns by chatting. Attach images, PDFs, Excel or CSV.
         Everything is built PAUSED; you switch new campaigns on yourself in your ad account.
       </p>
       <Button className="mt-4" onClick={onStart}><Plus className="mr-1 h-4 w-4" /> Start a chat</Button>

@@ -18,12 +18,12 @@ export const PLATFORM_LABEL: Record<AccessPlatform, string> = {
 export interface AccessSpec { platforms: AccessPlatform[]; accounts?: Partial<Record<AccessPlatform, string[]>> }
 export type Access = { full: true } | { full: false; spec: AccessSpec };
 
-const PREFIX: Record<string, AccessPlatform> = {
+export const TOOL_PREFIX: Record<string, AccessPlatform> = {
   google_: "google_ads", meta_: "meta_ads", linkedin_: "linkedin_ads", tiktok_: "tiktok_ads",
   microsoft_: "microsoft_ads", amazon_: "amazon_ads", chatgpt_: "chatgpt_ads",
 };
 export function toolPlatform(tool: string): AccessPlatform | null {
-  for (const [p, plat] of Object.entries(PREFIX)) if (tool.startsWith(p)) return plat;
+  for (const [p, plat] of Object.entries(TOOL_PREFIX)) if (tool.startsWith(p)) return plat;
   if (tool === "generate_looker_studio_link") return "google_ads";
   return null;
 }
@@ -151,3 +151,11 @@ export async function checkOperationsAccess(a: Access, workspaceId: string, ops:
   }
   return problems;
 }
+
+/** Team access, told to the AI so it never suggests a platform or account the person may not use. */
+export async function accessContext(actorId?: string): Promise<string> {
+  const a = await accessOf(actorId);
+  if (a.full) return "";
+  return `\n\nTEAM ACCESS (this person): ${accessSummary(a)}. Work, suggest and talk ONLY about these platforms/accounts. Do not offer, recommend or mention campaign types, tools or accounts of other platforms (e.g. no Meta Leads if Meta is not listed). If they ask for another platform, say simply that their access does not include it and the account owner can change it on the Team page.`;
+}
+

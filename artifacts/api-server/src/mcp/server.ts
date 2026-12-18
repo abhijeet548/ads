@@ -1,7 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { RULE_ORDER, skillConflicts } from "../agentic/skills.js";
 import { checkToolMedia } from "../agentic/mediaGuard.js";
-import { accessOf, checkOperationsAccess, checkToolAccess, runAllowed } from "../lib/access.js";
+import { accessContext, accessOf, checkOperationsAccess, checkToolAccess, platformAllowed, runAllowed, toolPlatform } from "../lib/access.js";
 import { actorInfo, logActivity } from "../lib/activity.js";
 import { notConnectedPlatform, tagCurrency } from "./currency.js";
 import { checkToolScope, type ChatScope } from "../agentic/chat/scope.js";
@@ -260,6 +260,10 @@ export async function createMcpServerForSession(auth: AuthContext) {
     logger.error({ err: e }, "Failed to load user skills for MCP session");
   }
 
+  // Team access: a member only gets the tools of their platforms, and Claude is told what they may use.
+  const memberAccess = auth.actorId && auth.actorId !== auth.userId ? await accessOf(auth.actorId) : null;
+  if (memberAccess && !memberAccess.full) dynamicPrompt += await accessContext(auth.actorId);
+
   const server = new McpServer(
     {
       name: "digital-rubix-mcp",
@@ -281,6 +285,7 @@ export async function createMcpServerForSession(auth: AuthContext) {
       const originalHandler = args[lastIdx] as (...a: unknown[]) => Promise<unknown>;
       const toolName = args[0] as string;
       if (auth.role === "member" && !memberMcpAllowed(toolName)) return undefined; // not offered to members
+      if (memberAccess && !platformAllowed(memberAccess, toolPlatform(toolName))) return undefined; // platform not in their access
       const platform = platformFromToolName(toolName);
       const placeholder = notConnectedPlatform(toolName);
       if (placeholder && typeof args[1] === "string") {

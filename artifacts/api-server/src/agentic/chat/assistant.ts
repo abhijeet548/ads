@@ -1,5 +1,5 @@
 import fs from "fs/promises";
-import { accessOf, checkOperationsAccess, runAllowed } from "../../lib/access.js";
+import { type Access, accessContext, accessOf, platformAllowed, toolPlatform, checkOperationsAccess, runAllowed } from "../../lib/access.js";
 import { skillsBlock } from "../skills.js";
 import { scopeContext } from "./scopeContext.js";
 import path from "path";
@@ -136,9 +136,9 @@ const TOOLS: Anthropic.Beta.BetaToolUnion[] = [
   { type: "web_search_20260318", name: "web_search", max_uses: 5 } as Anthropic.Beta.BetaToolUnion,
 ];
 
-export function systemPrompt(userId: string): string {
+export function systemPrompt(userId: string, access?: Access): string {
   const types = DEFAULT_PLAYBOOKS.map((p) => `- ${p.key}: ${p.name}; required: ${p.definition.requiredBriefFields.join(", ")}`).join("\n");
-  const catalogue = readToolCatalogue(userId).map((t) => `- ${t.name}: ${t.summary}`).join("\n");
+  const catalogue = readToolCatalogue(userId).filter((t) => !access || platformAllowed(access, toolPlatform(t.name))).map((t) => `- ${t.name}: ${t.summary}`).join("\n");
   return `You are the Digital Rubix ads assistant inside the agency's panel. Users are the agency team running Google and Meta campaigns (mostly Indian real estate). Reply in the user's language (Hinglish is fine), short and practical, with numbered copy-paste steps when they must do something.
 
 What you can do:
@@ -360,7 +360,7 @@ export async function runClaudeTurn(opts: {
   const draftRef: { draft?: Draft } = {};
   const scope = await sessionScope(opts.sessionId);
   const rules = await skillsBlock(opts.userId);
-  const system = systemPrompt(opts.userId) + await scopeContext(opts.userId, scope) + (rules ? `\n\n${rules}` : "");
+  const system = systemPrompt(opts.userId, await accessOf(opts.actorId)) + await accessContext(opts.actorId) + await scopeContext(opts.userId, scope) + (rules ? `\n\n${rules}` : "");
   const texts: string[] = [];
 
   for (let step = 0; step < MAX_STEPS; step++) {

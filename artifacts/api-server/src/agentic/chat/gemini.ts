@@ -1,4 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
+import { accessContext, accessOf } from "../../lib/access.js";
 import { skillsBlock } from "../skills.js";
 import { scopeContext } from "./scopeContext.js";
 import { scopePrompt, sessionScope } from "./scope.js";
@@ -128,7 +129,7 @@ export async function runGeminiTurn(opts: { userId: string; actorId?: string; se
   const draftRef: { draft?: Draft } = {};
   const scope = await sessionScope(opts.sessionId);
   const rules = await skillsBlock(opts.userId);
-  const system = systemPrompt(opts.userId) + await scopeContext(opts.userId, scope) + (rules ? `\n\n${rules}` : "") + "\n\nWeb search is not available in this chat: use read_webpage for a link the user gives (or the project website).";
+  const system = systemPrompt(opts.userId, await accessOf(opts.actorId)) + await accessContext(opts.actorId) + await scopeContext(opts.userId, scope) + (rules ? `\n\n${rules}` : "") + "\n\nWeb search is not available in this chat: use read_webpage for a link the user gives (or the project website).";
   const texts: string[] = [];
 
   for (let step = 0; step < MAX_STEPS; step++) {

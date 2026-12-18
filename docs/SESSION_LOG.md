@@ -253,6 +253,10 @@ broad scopes) with a new classic token with only "repo".
   colour-mix() instead of hsl(from…) for older Safari. Audit: 18 pages × 8 sizes (phone→desktop, 125/150% zoom)
   in Chromium + WebKit: 0 overflow.
 
+- Keyword Planner: the "oneof seed already set" warning on the Search TEST runs dates from before the 00:52 fix
+  (revisions copy research). Verified live: keywords + URL works; thin URL results are now topped up with keyword-only
+  ideas (sorted by volume, with top-of-page bids). Google 400 "bidding" hint now only shows for bidding errors.
+
 ## Open items / next steps (updated 18 Dec 2026 night)
 1. Owner: change the admin password (gaurav@) — still the one shared in chat (verified it still works).
 2. Owner: replace the mirror GitHub token with a "repo"-only token in /root/.config/drx/mirror-token.

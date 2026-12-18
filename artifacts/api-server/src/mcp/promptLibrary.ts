@@ -262,6 +262,7 @@ export const PROMPT_LIBRARY: LibraryPrompt[] = [
   { tool: "factory_decide_knowledge", category: "Campaign Factory", text: "Approve the learning about evening ad schedule; reject the rest" },
   { tool: "factory_next_brain_tasks", category: "Campaign Factory", text: "Process factory tasks" },
   { tool: "factory_submit_brain_result", category: "Campaign Factory", text: "Process factory tasks (the AI submits each plan it writes)" },
+  { tool: "google_add_campaign_brand_assets", category: "Extensions", text: "Add my business name, square logo and 2 project photos (no text on them) to my 'BRAND_bollineni_zion_search' campaign" },
   { tool: "google_add_call_extension", category: "Extensions", text: "Add a call extension with phone +91 98765 43210 to my 'Pune 2 BHK' campaign" },
   { tool: "google_add_message_extension", category: "Extensions", text: "Add a message extension so people can SMS +91 98765 43210 from my 'Pune 2 BHK' ads" },
   { tool: "google_attach_audience", category: "Audiences", text: "Attach my 'Website visitors 30 days' remarketing list to the 'Pune 2 BHK' campaign in observation mode" },

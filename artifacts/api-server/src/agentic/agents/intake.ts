@@ -2,7 +2,7 @@ import { z } from "zod";
 import { db, agentRuns } from "@workspace/db";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { generateJson } from "../llm/gateway.js";
-import { BriefSchema } from "../types.js";
+import { BriefSchema, fillBriefAliases } from "../types.js";
 import { DEFAULT_PLAYBOOKS } from "../playbooks/defaults.js";
 
 /**
@@ -62,7 +62,7 @@ Reply JSON: { "reply", "operations": [...], "questions": [...] }`;
 
   const briefIssues = data.operations.flatMap((o, i) => {
     if (o.type !== "create") return [];
-    const p = BriefSchema.safeParse(o.brief);
+    const p = BriefSchema.safeParse(fillBriefAliases(o.brief));
     return p.success ? [] : [{ index: i, errors: p.error.issues.map((x) => `${x.path.join(".")}: ${x.message}`) }];
   });
   return { ...data, briefIssues };

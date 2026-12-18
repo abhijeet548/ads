@@ -1375,6 +1375,54 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
   );
 
   server.tool(
+    "google_add_campaign_brand_assets",
+    "Add the business name, square logo and project images to a Search campaign (campaign-level BUSINESS_NAME, BUSINESS_LOGO and AD_IMAGE assets). Upload images first with google_upload_asset and pass the asset resource names. Each part is attempted separately and reported.",
+    {
+      customerId: z.string().optional().describe("Google Ads customer ID"),
+      campaignId: z.string().describe("Campaign ID"),
+      businessName: z.string().max(25).optional().describe("Business name, max 25 characters"),
+      logoAssetResourceName: z.string().optional().describe("Image asset resource name of the square (1:1) logo"),
+      imageAssetResourceNames: z.array(z.string()).max(20).optional().describe("Image asset resource names (square 1:1 or landscape 1.91:1, no text on the image)"),
+      landscapeAssetResourceNames: z.array(z.string()).max(20).optional().describe("More image asset resource names (landscape 1.91:1); added the same way"),
+    },
+    async ({ customerId, campaignId, businessName, logoAssetResourceName, imageAssetResourceNames, landscapeAssetResourceNames }) => {
+      const account = await getGoogleAccount(auth.userId);
+      if (!account) return noAccount();
+      try {
+        const activeId = customerId ?? account.googleCustomerId ?? "";
+        const cleanId = activeId.replace(/-/g, "");
+        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set." }], isError: true };
+        const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
+        const campaign = `customers/${cleanId}/campaigns/${campaignId}`;
+        const done: string[] = [];
+        const failed: string[] = [];
+        const link = async (label: string, asset: string, fieldType: string) => {
+          try {
+            await callGoogleApi(account.accessToken, `customers/${cleanId}/campaignAssets:mutate`, "POST",
+              { operations: [{ create: { campaign, asset, fieldType } }] }, loginCustomerId);
+            done.push(label);
+          } catch (e: any) { failed.push(`${label}: ${formatApiError("Google Ads", e).slice(0, 200)}`); }
+        };
+        if (businessName) {
+          try {
+            const a = await callGoogleApi(account.accessToken, `customers/${cleanId}/assets:mutate`, "POST",
+              { operations: [{ create: { name: `Business name: ${businessName}`, textAsset: { text: businessName } } }] }, loginCustomerId) as any;
+            const rn = a.results?.[0]?.resourceName;
+            if (rn) await link("business name", rn, "BUSINESS_NAME");
+          } catch (e: any) { failed.push(`business name: ${formatApiError("Google Ads", e).slice(0, 200)}`); }
+        }
+        if (logoAssetResourceName && logoAssetResourceName.startsWith("customers/")) await link("logo", logoAssetResourceName, "BUSINESS_LOGO");
+        const images = [...new Set([...(imageAssetResourceNames ?? []), ...(landscapeAssetResourceNames ?? [])].filter((x) => typeof x === "string" && x.startsWith("customers/")))].slice(0, 20);
+        for (const [i, rn] of images.entries()) await link(`image ${i + 1}`, rn, "AD_IMAGE");
+        const text = JSON.stringify({ added: done, failed, message: failed.length ? `Added ${done.length}, ${failed.length} failed (see failed).` : `Added ${done.join(", ") || "nothing"} to campaign ${campaignId}.` });
+        return { content: [{ type: "text" as const, text }], isError: done.length === 0 && failed.length > 0 };
+      } catch (e: any) {
+        return { content: [{ type: "text" as const, text: formatApiError("Google Ads", e) }], isError: true };
+      }
+    }
+  );
+
+  server.tool(
     "google_add_callout_extensions",
     "Add callout extensions to a campaign — short highlights shown below the ad (e.g. 'Free Shipping', '24/7 Support').",
     {

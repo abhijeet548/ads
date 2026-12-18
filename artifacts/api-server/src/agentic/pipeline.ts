@@ -4,12 +4,13 @@ import { and, eq } from "drizzle-orm";
 import { randomUUID } from "crypto";
 import { enqueue, type Job } from "./queue.js";
 import { getPlaybookById } from "./playbooks/store.js";
-import { BriefSchema, type Brief, type Entities, type PlaybookDefinition, type Stage } from "./types.js";
+import { BriefSchema, fillBriefAliases, type Brief, type Entities, type PlaybookDefinition, type Stage } from "./types.js";
 import { runStrategist, type Strategy } from "./agents/strategist.js";
 import { runResearch, type Research } from "./agents/researcher.js";
 import { runComposer } from "./agents/composer.js";
 import { missingBriefFields, validateSpec } from "./agents/validator.js";
 import { applyCompliance } from "./agents/compliance.js";
+import { applyProcess, type ProcessConfig } from "./agents/process.js";
 import { BuildStepError, deriveValues, executeSteps } from "./agents/builder.js";
 import { proposalToSteps, runChangeAgent, type Proposal } from "./agents/change.js";
 import { diagnose } from "./agents/healer.js";
@@ -82,7 +83,7 @@ export async function processJob(job: Job): Promise<void> {
   if (!playbook) throw new FatalRunError(`Playbook ${run.playbookId} missing`);
   const def = playbook.definition as PlaybookDefinition;
   // Imported campaigns have partial briefs; everything else must be a full, valid brief.
-  const parsedBrief = BriefSchema.safeParse(run.brief);
+  const parsedBrief = BriefSchema.safeParse(fillBriefAliases(run.brief));
   if (!parsedBrief.success && !["import", "edit", "optimize"].includes(run.kind)) {
     throw new FatalRunError(`Invalid brief: ${parsedBrief.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ")}`);
   }
@@ -165,7 +166,9 @@ export async function processJob(job: Job): Promise<void> {
     case "validate": {
       // Independent re-check with the *current* playbook + policy layer before touching the ad account.
       const research = run.research as Research | null;
-      const comp = applyCompliance(run.platform, brief, run.spec);
+      const proc = applyProcess((def.defaults as { process?: ProcessConfig }).process, brief, run.spec);
+      const comp = applyCompliance(run.platform, brief, proc.spec);
+      comp.warnings.unshift(...proc.notes);
       const errors = [...validateSpec(comp.spec, def.validation, brief, research), ...comp.errors];
       const retries = Number((run.validation as { retries?: number } | null)?.retries ?? 0);
       const prevV = (run.validation ?? {}) as Record<string, unknown>;

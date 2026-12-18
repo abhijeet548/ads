@@ -99,13 +99,40 @@ const noText = { textLimits: [], counts: [], bannedPhrases: [], urlPaths: [] };
 
 // ───────────────────────────── Google ─────────────────────────────
 
+/** Team process for Google Search brand campaigns ("Google campaign creation step by step", trainer doc 18 Dec 2026), checked and corrected. */
+const SEARCH_PROCESS_RULES = [
+  "T1 Structure: one brand Search campaign per project. Ad groups = one theme each (max 20): core (builder + project), location / sub-location, each BHK typology, price, launch price, payment plan, floor plan, master plan, amenities, specifications, possession date, construction status, launch date, booking, site visit, best offers, RERA number, reviews. Name ad groups by theme only (e.g. \"amenities\"); the engine names them builder_project_theme.",
+  "T2 Keywords: 3+ per ad group, built from the project name + the theme, e.g. \"bollineni zion amenities\", \"zion amenities\", \"bollineni zion sholinganallur amenities\". All PHRASE match (the engine enforces it). Core group: \"builder project\", \"project\", \"project location\".",
+  "T3 Headlines (10-15, max 30 chars): builder + project; project + sub-location; project + city; BHK typology (\"Luxury 2 & 3 BHK Apartments\"); starting price only if the brief has it (\"Starting ₹89 Lakhs*\"); CTAs (Book a Site Visit, Enquire Now); one headline that matches the ad group theme. At most one {KeyWord:Default} headline, default text ≤ 30 chars.",
+  "T4 Descriptions (4, max 90 chars): offer + typology + price (if in brief); project + location; design / amenities; size range or Vastu only if in the brief. Each carries the RERA number (rule R2).",
+  "T5 Sitelinks (at least 4, target 6) by property type. Residential: Pricing / Costing (Complete Cost, All Inclusive Prices / Detailed Breakup, Payment Plan), E-Brochure (Plans, Pricing, Amenities / Download Brochure), Floor Plans (Area Clarity, Room Sizes / Living Area Size), Project Overview (Plans, Elevations, Location Map / E-Book Download). Plots: Plot Layout. Commercial: Floor Spaces. The engine points them to the landing page sections #1, #2, #3 ….",
+  "T6 Callouts: 10 (max 25 chars) for the property type, e.g. Premium Apartments, Prime Location, World Class Amenities, Spacious Rooms, Book a Site Visit. Only what is true for this project (rule P7).",
+  "T7 Settings (engine): Search only, Display Network off, location = the brief's city (include), audiences in observation only, AI Max off, account conversion goals (lead form submissions). Display paths site-visit / enquire-now.",
+  "T8 Bidding (engine): Manual CPC with max CPC ₹63 per ad group for INR accounts unless the brief gives maxCpc.",
+  "T9 Brand assets (engine): business name (builder), square logo and project photos WITHOUT text are attached when the brief has them. Never use photos found on the internet or from another project: only this project's uploaded images (wrong-project or copyrighted images are a policy and legal risk). Missing → say so in risks.",
+  "T10 Not copied from the manual process on purpose: the 0.01 budget trick (campaigns are created PAUSED with the real budget and you switch them on in Google Ads), and BROAD match before switching to phrase (keywords are created as PHRASE directly).",
+];
+
 const googleSearch: PlaybookDefinition = {
   description: "Google Search: keyword research → themed ad groups → RSAs → assets (sitelinks, callouts, snippets, call) → negatives.",
   status: "stable",
   specKind: "google_search",
   requiredBriefFields: ["adAccountId", "businessName", "product", "landingPageUrl", "dailyBudget", "locations"],
-  defaults: { phoneCountryCode: "IN", minAdGroups: 2 },
-  rules: GOOGLE_RULES,
+  defaults: {
+    phoneCountryCode: "IN", minAdGroups: 2,
+    // Trainer process, applied by code after the AI (agents/process.ts). Edit here or in Campaigns → Settings → Playbooks.
+    process: {
+      appliesTo: "real_estate",
+      campaignName: "BRAND_{builder}_{project}_search",
+      adGroupPrefix: true,
+      keywordMatchType: "PHRASE",
+      biddingStrategy: "MANUAL_CPC",
+      manualCpc: { amount: 63, currency: "INR" },
+      displayPaths: ["site-visit", "enquire-now"],
+      sitelinkAnchors: true,
+    },
+  },
+  rules: [...GOOGLE_RULES, ...SEARCH_PROCESS_RULES],
   research: { googleKeywords: true, googleGeo: true },
   validation: {
     textLimits: [
@@ -121,7 +148,7 @@ const googleSearch: PlaybookDefinition = {
     counts: [
       { path: "adGroups[].rsa.headlines", min: 10 },
       { path: "adGroups[].rsa.descriptions", min: 4 },
-      { path: "adGroups[].keywords", min: 5 },
+      { path: "adGroups[].keywords", min: 3 },
       { path: "sitelinks", min: 4 },
       { path: "callouts", min: 4 },
       { path: "negativeKeywords", min: 5 },
@@ -177,6 +204,18 @@ const googleSearch: PlaybookDefinition = {
     {
       id: "negatives", title: "Add negative keywords", tool: "google_add_negative_keywords", when: "spec.negativeKeywords", optional: true,
       args: { customerId: G, campaignId: "{{entities.campaignId}}", keywords: "{{spec.negativeKeywords}}", matchType: "PHRASE" },
+    },
+    // T9: business name, logo and this project's own photos (only from the brief / panel uploads, never found online).
+    { ...googleImageUploads[1], optional: true },
+    { ...googleImageUploads[0], optional: true },
+    { ...googleImageUploads[2], when: "brief.logoUrl", optional: true },
+    {
+      id: "brand_assets", title: "Add business name, logo and images", tool: "google_add_campaign_brand_assets", optional: true,
+      args: {
+        customerId: G, campaignId: "{{entities.campaignId}}", businessName: "{{derived.brandName25}}",
+        logoAssetResourceName: "{{entities.logoAsset}}",
+        imageAssetResourceNames: "{{entities.squareAssets}}", landscapeAssetResourceNames: "{{entities.landscapeAssets}}",
+      },
     },
   ],
   goLiveSteps: googleEnable,

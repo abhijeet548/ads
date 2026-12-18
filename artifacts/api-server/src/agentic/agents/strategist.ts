@@ -8,7 +8,7 @@ export const StrategySchema = z.object({
   positioning: z.string().min(10).max(600),
   targetAudience: z.string().min(5).max(600),
   keyMessages: z.array(z.string().max(200)).min(2).max(8),
-  structure: z.array(z.object({ name: z.string().max(100), theme: z.string().max(300) })).min(1).max(10),
+  structure: z.array(z.object({ name: z.string().max(100), theme: z.string().max(300) })).min(1).max(20),
   seedKeywords: z.array(z.string().max(80)).max(20).default([]),
   interestQueries: z.array(z.string().max(60)).max(10).default([]),
   risks: z.array(z.string().max(300)).max(10).default([]),

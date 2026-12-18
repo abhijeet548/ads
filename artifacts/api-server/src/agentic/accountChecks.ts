@@ -214,7 +214,9 @@ const QR_MANDATORY: { state: string; test: (b: Brief) => boolean }[] = [
 
 export function reraQrCheck(campaignType: string, brief: Brief): CheckItem | null {
   const realEstate = (brief.vertical ?? "").toLowerCase().replace(/[\s-]/g, "_") === "real_estate";
-  if (!realEstate || !brief.reraNumber || campaignType === "google_search") return null; // Search ads carry no images
+  // Search ads carry images only when the brief has project photos (trainer process T9).
+  const searchWithoutImages = campaignType === "google_search" && !brief.imageUrls?.length && !brief.squareImageUrls?.length;
+  if (!realEstate || !brief.reraNumber || searchWithoutImages) return null;
   const base = { id: "rera_qr", label: "RERA QR code on images" };
   if (brief.reraQrOnImages === true) return { ...base, result: "pass", detail: "confirmed by reviewer" };
   const state = QR_MANDATORY.find((s) => s.test(brief))?.state;

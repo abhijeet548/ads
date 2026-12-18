@@ -173,3 +173,23 @@ These rules keep the system running on its own without ever spending money or ov
 - [Andhra Pradesh RERA: advertisement provisions under s.11](https://rera.ap.gov.in/RERA/Views/AdvertisementGuidelines.aspx)
 - [Meta: SEBI verification for securities ads in India](https://developers.facebook.com/blog/post/2025/06/26/verification-and-transparency-requirements-for-advertisers-targeting-users-in-india-with-securities-and-investments-ads/)
 - Repo: old MCP system prompt (`mcp/server.ts`), built-in skills (`pages/skills.tsx`), workflow spec and campaign notes (`attached_assets/`)
+
+## Google Search team process (trainer doc, 18 Dec 2026)
+
+Source: "Google campaign creation step by step" (the team's manual process for real-estate brand Search campaigns). Rules T1-T10 are in the `google_search` playbook; the fixed parts are applied by code (`agents/process.ts`, playbook `defaults.process`) so the AI cannot change them. Applies to briefs with vertical = real_estate.
+
+| ID | Rule | Applied by |
+| --- | --- | --- |
+| T1 | One brand Search campaign per project; up to 20 theme ad groups (core, location, BHK, price, launch price, payment plan, floor plan, master plan, amenities, specifications, possession, construction status, launch date, booking, site visit, offers, RERA number, reviews). | AI (rule) |
+| T1n | Names: campaign `BRAND_{builder}_{project}_search`, ad groups `{builder}_{project}_{theme}` (lower case, underscores). | Code |
+| T2 | 3+ keywords per ad group from project + theme; all PHRASE match. | AI + code (match type) |
+| T3 | 10-15 headlines: builder+project, project+sub-location, project+city, BHK, starting price only if in brief, CTAs, one theme headline; max one {KeyWord:} headline. | AI (rule) + validator |
+| T4 | 4 descriptions: offer/price, location, design/amenities, size/Vastu only if in brief; each with the RERA number (R2). | AI + compliance |
+| T5 | Sitelinks 4-6 by property type (Pricing / Costing, E-Brochure, Floor Plans, Project Overview; Plots: Plot Layout; Commercial: Floor Spaces); URLs = landing page #1, #2, … | AI + code (URLs) |
+| T6 | 10 callouts for the property type, only true claims. | AI (rule) |
+| T7 | Search only, Display Network off, brief city included, audiences observation, AI Max off, account conversion goals; display paths site-visit / enquire-now. | Code / tool defaults |
+| T8 | Manual CPC, max CPC ₹63 per ad group for INR accounts; brief `maxCpc` overrides; other currencies are flagged at review. | Code |
+| T9 | Business name (builder), square logo and this project's own photos (no text) attached when in the brief; never internet photos or another project's images. | Code + rule |
+| T10 | Not copied on purpose: the ₹0.01 budget trick (campaigns are created PAUSED with the real budget and switched on by you in Google Ads) and broad-then-phrase (keywords are created as PHRASE). | Decision |
+
+New brief / sheet fields: Builder name, Project name, Sub-location, Property type, Max CPC.

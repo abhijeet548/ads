@@ -4,7 +4,7 @@ import { randomUUID } from "crypto";
 import { db, pool, agentBatches, agentRuns, agentApprovals, type AgentRun } from "@workspace/db";
 import { and, eq, inArray, notInArray } from "drizzle-orm";
 import { listWorkspaceAccounts, normId } from "./chat/scope.js";
-import { BriefSchema, type Brief, type PlaybookDefinition } from "./types.js";
+import { BriefSchema, fillBriefAliases, type Brief, type PlaybookDefinition } from "./types.js";
 import { enqueue, enqueueMany } from "./queue.js";
 import { getActivePlaybook, resolvePlaybookKey } from "./playbooks/store.js";
 import { missingBriefFields } from "./agents/validator.js";
@@ -102,7 +102,7 @@ export async function prepareBriefs(userId: string, briefs: unknown[]) {
   const cache = new Map<string, Awaited<ReturnType<typeof getActivePlaybook>>>();
 
   for (let i = 0; i < briefs.length; i++) {
-    const parsed = BriefSchema.safeParse(briefs[i]);
+    const parsed = BriefSchema.safeParse(fillBriefAliases(briefs[i]));
     if (!parsed.success) {
       rejected.push({ index: i, errors: parsed.error.issues.map((x) => `${x.path.join(".")}: ${x.message}`) });
       continue;

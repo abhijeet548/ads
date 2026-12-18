@@ -65,6 +65,12 @@ export const BriefSchema = z.object({
   logoUrl: z.string().url().optional(),
   // Vertical + compliance
   vertical: z.string().optional(),                 // e.g. "real_estate"
+  // Trainer process (Google Search brand campaigns): builder + project drive the BRAND_{builder}_{project}_search naming.
+  builderName: z.string().optional(),             // e.g. "Bollineni" (defaults to businessName)
+  projectName: z.string().optional(),             // e.g. "Zion" (defaults to product)
+  sublocation: z.string().optional(),             // e.g. "Sholinganallur" (used in headlines/keywords)
+  propertyType: z.string().optional(),            // residential | commercial | plots (picks the callout/sitelink set)
+  maxCpc: z.preprocess((v) => (typeof v === "string" ? (v.trim() === "" ? undefined : Number(v.replace(/[^\d.]/g, ""))) : v), z.number().positive().max(100000).optional()), // account currency
   reraNumber: z.string().optional(),
   reraWebsite: z.string().optional(),
   reraExempt: z.string().optional(),
@@ -78,6 +84,16 @@ export const BriefSchema = z.object({
   allowDuplicate: z.preprocess((v) => typeof v === "string" ? (v.trim() === "" ? undefined : /^(y|yes|true|1|haan|ha)$/i.test(v.trim())) : v, z.boolean().optional()),
 });
 export type Brief = z.infer<typeof BriefSchema>;
+
+/** Sheets often have only "Builder" / "Project name" columns: use them for the required businessName / product. */
+export function fillBriefAliases<T>(raw: T): T {
+  if (!raw || typeof raw !== "object") return raw;
+  const b = raw as Record<string, unknown>;
+  const empty = (v: unknown) => v == null || (typeof v === "string" && v.trim() === "");
+  if (empty(b.businessName) && !empty(b.builderName)) b.businessName = b.builderName;
+  if (empty(b.product) && !empty(b.projectName)) b.product = b.projectName;
+  return raw;
+}
 
 /** A text-length or count rule applied to the spec. Paths use dots and [] for arrays. */
 export interface TextRule { path: string; max: number; min?: number; }

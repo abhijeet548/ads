@@ -12,7 +12,7 @@ import { runGeminiTurn } from "./gemini.js";
 import { runClaudeCodeTurn, claudeCodeEnabled, type CcIdentity } from "./claudeCode.js";
 import { callTool, describeTool, isReadOnlyTool, readToolCatalogue } from "../toolBridge.js";
 import { OpSchema } from "../agents/intake.js";
-import { BriefSchema } from "../types.js";
+import { BriefSchema, fillBriefAliases } from "../types.js";
 import { DEFAULT_PLAYBOOKS } from "../playbooks/defaults.js";
 import { logger } from "../../lib/logger.js";
 import { checkOperationsScope, scopePrompt, sessionScope, type ChatScope } from "./scope.js";
@@ -217,7 +217,7 @@ export async function runTool(userId: string, block: { name: string; input: unkn
       if (scopeProblems.length) return { content: `Draft not saved. ${scopeProblems.join(" ")}`, isError: true };
       const issues = parsed.data.flatMap((o, index) => {
         if (o.type !== "create") return [];
-        const p = BriefSchema.safeParse(o.brief);
+        const p = BriefSchema.safeParse(fillBriefAliases(o.brief));
         return p.success ? [] : [{ index, errors: p.error.issues.map((x) => `${x.path.join(".")}: ${x.message}`) }];
       });
       draftRef.draft = { summary: String(input.summary ?? "").slice(0, 300), operations: parsed.data, issues };

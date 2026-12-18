@@ -29,7 +29,7 @@ export const SPEC_SCHEMAS = {
         path1: z.string().max(15).optional(),
         path2: z.string().max(15).optional(),
       }),
-    })).min(1).max(10),
+    })).min(1).max(20),
     sitelinks: z.array(z.object({
       linkText: z.string(), finalUrl: z.string().url(),
       description1: z.string().optional(), description2: z.string().optional(),
@@ -146,7 +146,7 @@ export const SPEC_GUIDE: Record<SpecKind, string> = {
   "biddingStrategy": "MAXIMIZE_CLICKS" | "MAXIMIZE_CONVERSIONS" | "TARGET_CPA" | "MANUAL_CPC",
   "targetCpaMicros"?: integer (only with TARGET_CPA),
   "locationIds": integer[]  // ONLY criteria_id values from research.geoTargets
-  "adGroups": [{ "name", "cpcBidMicros": integer, "keywords": [{ "text", "matchType": "BROAD"|"PHRASE"|"EXACT" }],
+  "adGroups": [{ "name", "cpcBidMicros": integer, "keywords": [{ "text", "matchType": "BROAD"|"PHRASE"|"EXACT" }],   // 1-20 ad groups, one theme each
                  "rsa": { "headlines": string[], "descriptions": string[], "path1"?, "path2"? } }],
   "sitelinks": [{ "linkText", "finalUrl", "description1"?, "description2"? }],
   "callouts": string[],

@@ -61,8 +61,8 @@ const STATUS_LABEL: Record<string, [string, string]> = {
   queued: ["Waiting", "In line to start"], running: ["Working", "Agents are planning, writing or building"],
   needs_input: ["Needs info", "Something is missing (e.g. images): open it to see what"],
   awaiting_brain: ["Waiting for Claude", "An AI step is waiting for the claude.ai connector (or an API key)"],
-  awaiting_review: ["Ready to review", "Built PAUSED: check it and approve"], approved: ["Going live", "Approved: being switched on"],
-  live: ["Live", "Running in the ad account"], applied: ["Applied", "Changes are in the ad account"],
+  awaiting_review: ["Built PAUSED", "Ready: check it here, then turn it on yourself in Google Ads / Meta (the panel marks it Live by itself). Edits/optimisations: check and apply"], approved: ["Applying", "Approved: changes being applied"],
+  live: ["Live", "Turned on in the ad account (or managed campaign); the optimiser looks after it"], applied: ["Applied", "Changes are in the ad account"],
   rejected: ["Rejected", "Not used"], failed: ["Failed", "Open it to see the error and retry"], cancelled: ["Cancelled", "Stopped"],
 };
 
@@ -105,7 +105,8 @@ function useLiveUpdates() {
 function useMe() {
   return useQuery({ queryKey: ["assistant-me"], queryFn: async () => (await fetch("/api/assistant/me", { credentials: "include" })).json(), staleTime: 300_000 });
 }
-const APPROVER_ONLY = "Only the account owner or a reviewer can approve go-live.";
+const APPROVER_ONLY = "Only the account owner or a reviewer can apply changes.";
+const CHANGE_KINDS = new Set(["edit", "optimize"]);
 
 export default function FactoryPage() {
   const [openRun, setOpenRun] = useState<string | null>(null);
@@ -144,8 +145,8 @@ export default function FactoryPage() {
         {[
           ["1. Tell it", <>Chat in Claude (see <Link href="/chat" className="underline">Ads Assistant</Link>), fill the form, or upload a sheet.</>],
           ["2. Built PAUSED", "Agents follow the trainer playbooks and build in your ad account. Nothing spends."],
-          ["3. Review", "Open it in the Review queue: ads, spend per month, and the go-live checklist."],
-          ["4. Approve", "Owner or reviewer approves. Only then it goes live. The optimizer keeps improving it (with approval)."],
+          ["3. Check", "Open it in the Review queue: ads, spend per month and the checklist. Request changes if needed."],
+          ["4. You switch it on", "Turn it on yourself in Google Ads / Meta. The panel sees it within ~15 min, marks it Live and keeps optimising (changes only after your OK)."],
         ].map(([h, b], i) => <div key={i}><div className="font-medium">{h}</div><div className="text-xs text-muted-foreground">{b}</div></div>)}
       </div>
 
@@ -324,10 +325,11 @@ function RunsTable({ status, selectable, onOpen }: { status?: string; selectable
     queryKey: ["agentic-runs", filter], queryFn: () => api(`/runs${q}`), refetchInterval: 60000,
   });
   const runs = data?.runs ?? [];
+  const selectedChanges = runs.filter((r) => selected.has(r.id) && CHANGE_KINDS.has(r.kind)).map((r) => r.id);
 
   const bulk = useMutation({
     mutationFn: (decision: "approve" | "reject") =>
-      api("/runs/bulk-review", { method: "POST", body: JSON.stringify({ runIds: [...selected], decision }) }),
+      api("/runs/bulk-review", { method: "POST", body: JSON.stringify({ runIds: decision === "approve" ? selectedChanges : [...selected], decision }) }),
     onSuccess: (r: any) => {
       const ok = r.results.filter((x: any) => x.ok).length;
       toast({ title: `${ok} run(s) updated`, description: ok < r.results.length ? `${r.results.length - ok} failed` : undefined });
@@ -342,11 +344,11 @@ function RunsTable({ status, selectable, onOpen }: { status?: string; selectable
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between space-y-0">
-        <CardTitle className="text-base">{status === "awaiting_review" ? "Built PAUSED — waiting for your review" : "All runs"}</CardTitle>
+        <CardTitle className="text-base">{status === "awaiting_review" ? "Built PAUSED — check, then switch on in Google Ads / Meta yourself" : "All runs"}</CardTitle>
         <div className="flex items-center gap-2">
           {selectable && selected.size > 0 && (
             <>
-              <Button size="sm" onClick={() => bulk.mutate("approve")} disabled={bulk.isPending || me?.canApprove === false} title={me?.canApprove === false ? APPROVER_ONLY : undefined}><CheckCircle2 className="mr-1 h-4 w-4" />Approve & go live ({selected.size})</Button>
+              {selectedChanges.length > 0 && <Button size="sm" onClick={() => bulk.mutate("approve")} disabled={bulk.isPending || me?.canApprove === false} title={me?.canApprove === false ? APPROVER_ONLY : "Applies the selected edits/optimisations. New campaigns are switched on by you in Google Ads / Meta."}><CheckCircle2 className="mr-1 h-4 w-4" />Apply {selectedChanges.length} change(s)</Button>}
               <Button size="sm" variant="outline" onClick={() => bulk.mutate("reject")} disabled={bulk.isPending}><XCircle className="mr-1 h-4 w-4" />Reject</Button>
             </>
           )}
@@ -485,12 +487,12 @@ function RunSheet({ runId, onClose, onOpen }: { runId: string | null; onClose: (
           <div className="mt-4 space-y-4">
             {run.status === "awaiting_review" && (
               <Card className="border-amber-300">
-                <CardHeader><CardTitle className="text-base">{run.kind === "optimize" ? "Approve these optimizations?" : run.kind === "edit" ? "Approve this edit?" : "Review the PAUSED build"}</CardTitle>
-                  <CardDescription>{run.kind === "optimize" ? "Changes are applied only after approval." : "Approve to enable it in the ad account. Request changes to have the agents rebuild with your notes."}</CardDescription></CardHeader>
+                <CardHeader><CardTitle className="text-base">{run.kind === "optimize" ? "Apply these optimizations?" : run.kind === "edit" ? "Apply this edit?" : "Built PAUSED — ready for you"}</CardTitle>
+                  <CardDescription>{CHANGE_KINDS.has(run.kind) ? "Changes are applied only after you click Apply. Nothing is switched on." : "Check it here. When you are happy, turn it on yourself in Google Ads / Meta. The panel never switches it on; it notices within ~15 minutes and marks it Live. Request changes to have the agents rebuild with your notes."}</CardDescription></CardHeader>
                 <CardContent className="space-y-2">
                   {!["optimize", "edit"].includes(run.kind) && run.brief?.dailyBudget && (
                     <div className="rounded bg-muted/50 p-2 text-sm">
-                      <b>Spend if approved:</b> {money(run.brief.dailyBudget, run.brief.currency)}/day ≈ <b>{money(run.brief.dailyBudget * 30.4, run.brief.currency)}/month</b>
+                      <b>Spend once you turn it on:</b> {money(run.brief.dailyBudget, run.brief.currency)}/day ≈ <b>{money(run.brief.dailyBudget * 30.4, run.brief.currency)}/month</b>
                       {run.brief.monthlyBudget ? <> (plan {money(Number(run.brief.monthlyBudget), run.brief.currency)}/month)</> : null}
                     </div>
                   )}
@@ -498,10 +500,16 @@ function RunSheet({ runId, onClose, onOpen }: { runId: string | null; onClose: (
                   {run.validation?.warnings?.length > 0 && (
                     <div className="rounded bg-amber-50 p-2 text-xs text-amber-950 dark:bg-amber-950/40 dark:text-amber-100"><b>Flags for reviewer:</b><ul className="list-disc pl-4">{run.validation.warnings.map((w: string, i: number) => <li key={i}><FriendlyError text={w} plain={run.warningsPlain?.[i]} /></li>)}</ul></div>
                   )}
-                  {me?.canApprove === false && <div className="rounded bg-muted/50 p-2 text-xs">{APPROVER_ONLY} You can still request changes or reject.</div>}
+                  {me?.canApprove === false && CHANGE_KINDS.has(run.kind) && <div className="rounded bg-muted/50 p-2 text-xs">{APPROVER_ONLY} You can still reject.</div>}
+                  {!CHANGE_KINDS.has(run.kind) && (
+                    <div className="flex flex-wrap items-center gap-2 rounded border border-emerald-300 bg-emerald-50 p-2 text-sm text-emerald-950 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-100">
+                      <span>Status in the ad account: <b>{String((run.createdEntities as any)?.__snapshot?.state?.campaign?.status ?? "PAUSED")}</b>{run.syncedAt ? <> · checked {new Date(run.syncedAt).toLocaleString()}</> : null}</span>
+                      <Button size="sm" variant="outline" className="ml-auto" onClick={() => act.mutate({ path: "check-live" })} disabled={act.isPending}>I turned it on — check now</Button>
+                    </div>
+                  )}
                   <Textarea placeholder="Notes (required for 'Request changes')" value={notes} onChange={(e) => setNotes(e.target.value)} />
                   <div className="flex gap-2">
-                    <Button onClick={() => act.mutate({ path: "review", body: { decision: "approve", notes } })} disabled={act.isPending || me?.canApprove === false} title={me?.canApprove === false ? APPROVER_ONLY : undefined}><CheckCircle2 className="mr-1 h-4 w-4" />Approve & go live</Button>
+                    {CHANGE_KINDS.has(run.kind) && <Button onClick={() => act.mutate({ path: "review", body: { decision: "approve", notes } })} disabled={act.isPending || me?.canApprove === false} title={me?.canApprove === false ? APPROVER_ONLY : undefined}><CheckCircle2 className="mr-1 h-4 w-4" />Apply changes</Button>}
                     {!["optimize", "edit"].includes(run.kind) && <Button variant="outline" onClick={() => act.mutate({ path: "review", body: { decision: "revise", notes } })} disabled={act.isPending || !notes.trim()}><RotateCcw className="mr-1 h-4 w-4" />Request changes</Button>}
                     <Button variant="ghost" onClick={() => act.mutate({ path: "review", body: { decision: "reject", notes } })} disabled={act.isPending}><XCircle className="mr-1 h-4 w-4" />Reject</Button>
                   </div>

@@ -63,7 +63,7 @@ const NAV_GROUPS: NavGroup[] = [
     id: "start",
     name: "Start here",
     icon: Sparkles,
-    info: "Make and manage ads: chat with the assistant, then review and approve in the Factory",
+    info: "Make and manage ads: chat with the assistant, then check in the Factory and switch on in Google Ads / Meta",
     items: [
       { name: "Ads Assistant (chat)", href: "/chat", info: "Create, change and optimize campaigns by chatting; attach images, PDFs, Excel" },
       { name: "Campaign Factory", href: "/factory", info: "Review queue, progress and approvals for every campaign" },

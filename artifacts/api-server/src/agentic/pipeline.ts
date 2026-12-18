@@ -68,7 +68,8 @@ export async function syncRun(run: AgentRun): Promise<Snapshot | null> {
 export async function processJob(job: Job): Promise<void> {
   const run = await loadRun(job.run_id);
   if (["cancelled", "rejected"].includes(run.status)) return; // stale job for a stopped run
-  if ((job.stage === "optimize" || job.stage === "sync") && run.status !== "live") return;
+  if (job.stage === "optimize" && run.status !== "live") return;
+  if (job.stage === "sync" && !(run.status === "live" || (run.status === "awaiting_review" && !CHANGE_KINDS.has(run.kind)))) return;
 
   const playbook = await getPlaybookById(run.playbookId);
   if (!playbook) throw new FatalRunError(`Playbook ${run.playbookId} missing`);
@@ -279,6 +280,8 @@ export async function processJob(job: Job): Promise<void> {
       if (!approval || approval.decision !== "approved") throw new FatalRunError("Approval missing or not approved");
 
       const isChange = CHANGE_KINDS.has(run.kind);
+      // The panel never switches a new campaign on: that is done by the user in the ad platform.
+      if (!isChange) throw new FatalRunError("New campaigns are turned on by the user in Google Ads / Meta, never by the panel");
       // Look at the live campaign once more right before changing it: if someone changed it in Google/Meta after
       // this proposal was made, applying it would overwrite their work. Stop and ask for a fresh proposal instead.
       if (isChange) {
@@ -369,7 +372,21 @@ export async function processJob(job: Job): Promise<void> {
     }
 
     case "sync": {
-      await syncRun(run);
+      const snap = await syncRun(run);
+      // Launch watch: a PAUSED build the user has switched on in the ad platform becomes live (and gets optimised).
+      if (snap && run.status === "awaiting_review") {
+        const camp = (snap.state as { campaign?: { status?: string; effective_status?: string; missing?: boolean } }).campaign ?? {};
+        const st = String(camp.effective_status ?? camp.status ?? "").toUpperCase();
+        if (camp.missing) {
+          await updateRun(run.id, { status: "cancelled", stage: "done", error: "Removed in the ad platform before it was turned on" });
+          await log("info", "Campaign no longer exists in the ad account: closed.");
+        } else if (st === "ENABLED" || st === "ACTIVE") {
+          const fresh = await loadRun(run.id);
+          // New baseline: the user's own switch-on is not drift.
+          await updateRun(run.id, { status: "live", stage: "done", drift: null, driftAt: null, createdEntities: { ...((fresh.createdEntities as object) ?? {}), __snapshot: snap } });
+          await log("info", "Turned on in the ad platform by you: now Live in the panel (optimiser will look after it).");
+        }
+      }
       return;
     }
 

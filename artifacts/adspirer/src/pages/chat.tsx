@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { useToast } from "@/hooks/use-toast";
 import { Copy, Menu, Bot, FileText, Image as ImageIcon, Loader2, Paperclip, Pencil, Plus, Send, Trash2, X, CheckCircle2, AlertTriangle, Wrench } from "lucide-react";
 import { VoiceButton } from "@/components/voice";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { BulkPanel, ScopeBar, ScopePicker, type ChatScope } from "@/components/chat-scope";
 
 // ───────────── API ─────────────
@@ -58,11 +59,13 @@ export default function ChatPage() {
     mutationFn: ({ id, title }: { id: string; title: string }) => api(`/sessions/${id}`, { method: "PATCH", body: JSON.stringify({ title }) }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["chat-sessions"] }),
   });
-  const remove = useMutation({
-    mutationFn: (id: string) => api(`/sessions/${id}`, { method: "DELETE" }),
-    onSuccess: (_r, id) => { if (active === id) setActive(null); qc.invalidateQueries({ queryKey: ["chat-sessions"] }); },
-    onError: (e: Error) => toast({ title: "Not deleted", description: e.message, variant: "destructive" }),
-  });
+  const [toDelete, setToDelete] = useState<Session | null>(null);
+  const deleteChat = async (id: string, password: string) => {
+    await api(`/sessions/${id}`, { method: "DELETE", body: JSON.stringify({ password }) });
+    if (active === id) setActive(null);
+    qc.invalidateQueries({ queryKey: ["chat-sessions"] });
+    toast({ title: "Chat deleted" });
+  };
 
   // No Claude API key: chat runs in the Claude app on the subscription; this page becomes the guide + uploads.
   if (!status) return null;
@@ -88,7 +91,7 @@ export default function ChatPage() {
                 e.stopPropagation(); const t = prompt("Rename chat", s.title); if (t?.trim()) rename.mutate({ id: s.id, title: t.trim() });
               }}><Pencil className="h-3.5 w-3.5" /></button>
               <button title="Delete" className="rounded p-1 hover:bg-red-50 md:hidden md:group-hover:block" onClick={(e) => {
-                e.stopPropagation(); if (confirm(`Delete "${s.title}"? This cannot be undone.`)) remove.mutate(s.id);
+                e.stopPropagation(); setToDelete(s);
               }}><Trash2 className="h-3.5 w-3.5 text-red-600" /></button>
             </div>
           ))}
@@ -96,12 +99,18 @@ export default function ChatPage() {
         {me && (
           <div className="border-t p-3 text-xs text-muted-foreground">
             Signed in as <b>{me.name ?? me.email}</b> <Badge variant="secondary" className="ml-1">{me.role}</Badge>
-            {!me.canApprove && <div className="mt-1">You can create and change campaigns; the owner or a reviewer approves go-live.</div>}
+            {!me.canApprove && <div className="mt-1">You can create and change campaigns; the owner or a reviewer applies changes. New campaigns are switched on in Google Ads / Meta.</div>}
             <MyClaude />
             <a href="/chat?guide=1" className="mt-1 block underline">Use the Claude app instead · upload images</a>
           </div>
         )}
       </aside>
+
+      <ConfirmDialog open={!!toDelete} onOpenChange={(o) => { if (!o) setToDelete(null); }}
+        title="Delete this chat?" confirmLabel="Delete chat" requirePassword
+        description="The conversation and its messages are removed for good. Campaigns already in the Campaign Factory are not touched."
+        details={toDelete && <div className="min-w-0"><div className="truncate font-medium">{toDelete.title}</div><div className="text-xs text-muted-foreground">Last used {new Date(toDelete.updatedAt).toLocaleString()}</div></div>}
+        onConfirm={(pw) => deleteChat(toDelete!.id, pw)} />
 
       {/* Conversation */}
       <main className="flex min-w-0 flex-1 flex-col">
@@ -125,7 +134,7 @@ function Empty({ onStart }: { onStart: () => void }) {
       <h2 className="text-xl font-semibold">Ads Assistant</h2>
       <p className="mt-1 text-sm text-muted-foreground">
         Create, change and optimize Google and Meta campaigns by chatting. Attach images, PDFs, Excel or CSV.
-        Everything is built PAUSED; nothing spends money until it is approved.
+        Everything is built PAUSED; you switch new campaigns on yourself in Google Ads / Meta.
       </p>
       <Button className="mt-4" onClick={onStart}><Plus className="mr-1 h-4 w-4" /> Start a chat</Button>
     </div>
@@ -406,7 +415,7 @@ export function ClaudeMode({ connectorUrl, brainWaiting, apiChat }: { connectorU
         <h1 className="flex items-center gap-2 text-2xl font-semibold"><Bot className="h-6 w-6" /> Chat with Claude</h1>
         <p className="text-sm text-muted-foreground">
           Your team chats in the <b>Claude app</b> (claude.ai, desktop or phone) on your Claude subscription, with our connector.
-          Claude can see your ad accounts, plan campaigns and send them to the Campaign Factory. Everything is built PAUSED and approved in this panel.
+          Claude can see your ad accounts, plan campaigns and send them to the Campaign Factory. Everything is built PAUSED; you switch new campaigns on yourself in Google Ads / Meta.
         </p>
       </div>
 

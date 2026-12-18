@@ -1,6 +1,7 @@
 import { runPreflight } from "../agentic/accountChecks.js";
 import { explainError, looksTechnical } from "../utils/plainError.js";
 import { actorOf } from "../lib/team.js";
+import { processJob } from "../agentic/pipeline.js";
 import express, { Router, type Request, type Response } from "express";
 import { checkSheet, SHEET_FIELDS } from "../agentic/bulkSheet.js";
 import { randomUUID } from "crypto";
@@ -254,6 +255,18 @@ router.post("/runs/bulk-review", async (req, res) => {
     catch (e) { results.push({ id: run.id, ok: false, error: (e as Error).message }); }
   }
   res.json({ results });
+});
+
+/** Launch watch on demand: look at the ad platform now (switched on there → Live here). */
+router.post("/runs/:id/check-live", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const run = await ownRun(user.id, req.params.id);
+  if (!run) { res.status(404).json({ error: "Run not found" }); return; }
+  if (!["awaiting_review", "live"].includes(run.status)) { res.status(409).json({ error: `Run is ${run.status.replace(/_/g, " ")}` }); return; }
+  try { await processJob({ id: `manual-${run.id}`, run_id: run.id, stage: "sync", attempts: 0, max_attempts: 1, approval_id: null } as never); }
+  catch (e) { res.status(502).json({ error: `Could not read the ad account: ${(e as Error).message}` }); return; }
+  const [fresh] = await db.select().from(agentRuns).where(eq(agentRuns.id, run.id)).limit(1);
+  res.json({ status: fresh?.status });
 });
 
 router.post("/runs/:id/cancel", async (req, res) => {

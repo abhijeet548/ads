@@ -328,6 +328,13 @@ broad scopes) with a new classic token with only "repo".
   - Sheets: one server reader for chat bulk and Factory upload (`POST /api/agentic/sheet/check`, CSV + Excel, 5,000 rows in
     Factory). Smarter header guessing ("Client Name", "City 1/2", "Daily Spend Rs", "RERA site"…), manual column mapping
     editor (`components/sheet-mapping.tsx`, saved per chat in scope.bulk.mapping), row preview, only ready rows submitted.
+  - OWNER DECISION (18 Dec): the panel never switches a NEW campaign on; the user turns it on in Google Ads / Meta.
+    No "Approve & go live" button. service.review refuses approve for non edit/optimize runs; pipeline go_live refuses
+    creates (FatalRunError). Launch watch (worker.scheduleLaunchWatch, every ~15 min) syncs PAUSED builds
+    (awaiting_review): ENABLED/ACTIVE in the platform → status live (optimiser takes over); removed → cancelled.
+    "I turned it on — check now" button → POST /api/agentic/runs/:id/check-live. Edits/optimisations: "Apply changes".
+  - Chat delete needs the admin password (workspace owner's, or the person's own if admin); 5 wrong tries → 10-min
+    block; new `components/confirm-dialog.tsx` (styled popup, show/hide password, inline error) used for it.
 
 ## Open items / next steps (updated 18 Dec 2026 night)
 1. Owner: change the admin password (gaurav@) — still the one shared in chat (verified it still works).

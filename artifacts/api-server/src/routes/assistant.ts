@@ -2,11 +2,12 @@ import express, { Router, type Request, type Response } from "express";
 import fs from "fs/promises";
 import path from "path";
 import { randomUUID } from "crypto";
-import { hash } from "bcryptjs";
+import { hash, compare } from "bcryptjs";
 import { db, pool, users, chatSessions, chatMessages, chatFiles, loginEvents } from "@workspace/db";
 import { and, asc, desc, eq, gt, inArray, or } from "drizzle-orm";
 import { getSessionUser } from "../middlewares/sessionAuth.js";
 import { actorOf } from "../lib/team.js";
+import { isAdminUser } from "../middlewares/adminOnly.js";
 import { createId } from "../lib/id.js";
 const PANEL_CHAT_OFF = process.env.PANEL_CHAT === "off";
 
@@ -125,9 +126,32 @@ router.patch("/sessions/:id", async (req, res) => {
   res.json({ session: s });
 });
 
+// Deleting a chat needs the admin's password (the workspace owner's, or the person's own if they are an admin).
+const deleteTries = new Map<string, { n: number; until: number }>();
+async function adminPasswordOk(a: { actorId: string; workspaceId: string }, password: string): Promise<boolean> {
+  if (!password) return false;
+  const ids = [a.workspaceId];
+  if (a.actorId !== a.workspaceId && (await isAdminUser(a.actorId))) ids.push(a.actorId);
+  const rows = await db.select({ h: users.passwordHash }).from(users).where(inArray(users.id, ids));
+  for (const r of rows) if (r.h && (await compare(password, r.h))) return true;
+  return false;
+}
+
 router.delete("/sessions/:id", async (req, res) => {
   const a = await actorOr401(req, res); if (!a) return;
+  const s = await ownSession(a.actorId, req.params.id);
+  if (!s) { res.status(404).json({ error: "Chat not found" }); return; }
   if (busy.has(req.params.id)) { res.status(409).json({ error: "This chat is still working. Try again in a moment." }); return; }
+  const t = deleteTries.get(a.actorId);
+  if (t && t.n >= 5 && t.until > Date.now()) { res.status(429).json({ error: "Too many wrong passwords. Wait 10 minutes and try again." }); return; }
+  if (!(await adminPasswordOk(a, String(req.body?.password ?? "")))) {
+    const cur = t && t.until > Date.now() ? t : { n: 0, until: Date.now() + 10 * 60_000 };
+    deleteTries.set(a.actorId, { n: cur.n + 1, until: cur.until });
+    logger.warn({ actor: a.actorId, session: s.id }, "Chat delete refused: wrong admin password");
+    res.status(403).json({ error: "Wrong admin password. The chat was not deleted." }); return;
+  }
+  deleteTries.delete(a.actorId);
+  logger.info({ actor: a.actorId, session: s.id, title: s.title }, "Chat deleted with admin password");
   await db.delete(chatSessions).where(and(eq(chatSessions.id, req.params.id), eq(chatSessions.userId, a.actorId)));
   res.json({ ok: true });
 });

@@ -307,6 +307,8 @@ async function submitOperationsUnlocked(userId: string, ops: Operation[], batchN
 
 export type Decision = "approve" | "reject" | "revise";
 
+const CHANGE_KINDS_SVC = new Set(["edit", "optimize"]);
+
 export async function review(userId: string, run: AgentRun, decision: Decision, notes: string | undefined) {
   return withWorkspaceLock(run.userId, async () => {
     // Re-read inside the lock: another reviewer may have decided a moment ago.
@@ -317,6 +319,11 @@ export async function review(userId: string, run: AgentRun, decision: Decision, 
 async function reviewUnlocked(userId: string, run: AgentRun, decision: Decision, notes: string | undefined) {
   if (run.status !== "awaiting_review") throw new Error(`Run is ${run.status}, not awaiting review`);
   if (decision === "revise" && !notes?.trim()) throw new Error("Notes are required to request changes");
+  // New campaigns are never switched on by the panel: the user turns them on in Google Ads / Meta, and the
+  // launch watch (worker → sync) marks them live. Only edits/optimisations of existing campaigns are applied here.
+  if (decision === "approve" && !CHANGE_KINDS_SVC.has(run.kind)) {
+    throw new Error("New campaigns are turned on by you in Google Ads / Meta, not from the panel. It stays PAUSED here; once you switch it on there, the panel marks it Live by itself (checked every 15 minutes).");
+  }
 
   // Go-live preflight on FRESH data. It only adds checks on top of the bridge's go-live guard, never replaces it.
   if (decision === "approve") {

@@ -144,7 +144,7 @@ export function registerFactoryTools(server: McpServer, auth: AuthContext) {
 
   server.tool(
     "factory_review",
-    "Record the USER's review decision on a run awaiting review: approve (goes live / applies the change), reject, or revise (rebuild with notes). Only call this after the user has explicitly told you their decision for these specific runs in this conversation. Never approve on your own judgement.",
+    "Record the USER's review decision on a run awaiting review: approve (only for edit/optimize runs: applies the change to an existing campaign), reject, or revise (rebuild a new campaign with notes). New campaigns are NEVER switched on by the panel: tell the user to turn them on in Google Ads / Meta themselves; the panel then marks them Live automatically. Only call this after the user has explicitly told you their decision for these specific runs in this conversation. Never approve on your own judgement.",
     {
       runIds: z.array(z.string()).min(1).max(200),
       decision: z.enum(["approve", "reject", "revise"]),

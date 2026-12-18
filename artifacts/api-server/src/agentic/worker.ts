@@ -105,6 +105,23 @@ async function scheduleSync() {
   }
 }
 
+/** Launch watch: every PAUSED build waiting for the user is checked often, so switching it on in Google/Meta shows up fast. */
+async function scheduleLaunchWatch() {
+  const { rows } = await pool.query(
+    `SELECT r.id, r.platform, r.ad_account_id, r.user_id FROM agent_runs r
+     WHERE r.status = 'awaiting_review' AND r.kind NOT IN ('edit','optimize')
+       AND (r.synced_at IS NULL OR r.synced_at < NOW() - interval '14 minutes')
+       AND NOT EXISTS (SELECT 1 FROM agent_jobs j WHERE j.run_id = r.id AND j.stage = 'sync' AND j.status IN ('pending','running'))
+     LIMIT 500`,
+  );
+  for (const r of rows) {
+    await enqueue({
+      runId: r.id, stage: "sync", priority: 250, maxAttempts: 2,
+      groupKey: accountGroupKey({ platform: r.platform, adAccountId: r.ad_account_id, userId: r.user_id }),
+    });
+  }
+}
+
 export function startWorkers(concurrency = CONCURRENCY) {
   if (running) return;
   running = true;
@@ -117,6 +134,7 @@ export function startWorkers(concurrency = CONCURRENCY) {
       if (n) logger.warn({ n }, "Recovered stale agent jobs");
       await scheduleOptimizations();
       await scheduleSync();
+      await scheduleLaunchWatch();
       await runWeeklyLearner();
     } catch (e) { logger.error({ err: e }, "Agent maintenance failed"); }
   };

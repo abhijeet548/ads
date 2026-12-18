@@ -139,6 +139,27 @@ router.get("/sessions/:id/messages", async (req, res) => {
   res.json({ session: s, messages: rows, busy: busy.has(s.id), progress: busy.get(s.id) ?? [] });
 });
 
+// Background turn. Tools run in the WORKSPACE (owner's ad accounts); the chat itself stays the person's.
+function startTurn(a: NonNullable<Awaited<ReturnType<typeof actorOr401>>>, s: { id: string }, progress: Progress[]): void {
+  void (async () => {
+    try {
+      const result = await runTurn({
+        userId: a.workspaceId, sessionId: s.id, actorId: a.actorId, cc: await ccIdentity(a),
+        onProgress: (step) => { progress.push({ at: Date.now(), step }); if (progress.length > 50) progress.shift(); },
+      });
+      await db.insert(chatMessages).values({ sessionId: s.id, role: "assistant", text: result.text, apiMessages: result.apiMessages as unknown[], meta: result.meta as unknown as Record<string, unknown> });
+    } catch (e) {
+      const msg = e instanceof NoChatKeyError || e instanceof ChatTooLongError || e instanceof AllKeysBusyError ? e.message : `Something went wrong: ${(e as Error).message}`.slice(0, 1000);
+      logger.warn({ sessionId: s.id, err: (e as Error).message }, "chat turn failed");
+      // No apiMessages: a failed turn is not replayed; the user's message stays and the next turn continues from it.
+      await db.insert(chatMessages).values({ sessionId: s.id, role: "assistant", text: msg, meta: { error: true } });
+    } finally {
+      busy.delete(s.id);
+      await db.update(chatSessions).set({ updatedAt: new Date() }).where(eq(chatSessions.id, s.id));
+    }
+  })();
+}
+
 // Send a message. The turn runs in the background (Cloudflare cuts requests at 100 s); the page polls /messages.
 router.post("/sessions/:id/messages", async (req, res) => {
   const a = await actorOr401(req, res); if (!a) return;
@@ -164,24 +185,21 @@ router.post("/sessions/:id/messages", async (req, res) => {
     res.status(500).json({ error: (e as Error).message }); return;
   }
 
-  // Background turn. Tools run in the WORKSPACE (owner's ad accounts); the chat itself stays the person's.
-  void (async () => {
-    try {
-      const result = await runTurn({
-        userId: a.workspaceId, sessionId: s.id, actorId: a.actorId, cc: await ccIdentity(a),
-        onProgress: (step) => { progress.push({ at: Date.now(), step }); if (progress.length > 50) progress.shift(); },
-      });
-      await db.insert(chatMessages).values({ sessionId: s.id, role: "assistant", text: result.text, apiMessages: result.apiMessages as unknown[], meta: result.meta as unknown as Record<string, unknown> });
-    } catch (e) {
-      const msg = e instanceof NoChatKeyError || e instanceof ChatTooLongError || e instanceof AllKeysBusyError ? e.message : `Something went wrong: ${(e as Error).message}`.slice(0, 1000);
-      logger.warn({ sessionId: s.id, err: (e as Error).message }, "chat turn failed");
-      // No apiMessages: a failed turn is not replayed; the user's message stays and the next turn continues from it.
-      await db.insert(chatMessages).values({ sessionId: s.id, role: "assistant", text: msg, meta: { error: true } });
-    } finally {
-      busy.delete(s.id);
-      await db.update(chatSessions).set({ updatedAt: new Date() }).where(eq(chatSessions.id, s.id));
-    }
-  })();
+  startTurn(a, s, progress);
+});
+
+// Continue after a failed reply (limit reached, token updated, …): runs the turn again from the saved history, no retyping.
+router.post("/sessions/:id/continue", async (req, res) => {
+  const a = await actorOr401(req, res); if (!a) return;
+  const s = await ownSession(a.actorId, req.params.id);
+  if (!s) { res.status(404).json({ error: "Chat not found" }); return; }
+  if (busy.has(s.id)) { res.status(409).json({ error: "Still answering the last message." }); return; }
+  const [last] = await db.select({ role: chatMessages.role, meta: chatMessages.meta }).from(chatMessages).where(eq(chatMessages.sessionId, s.id)).orderBy(desc(chatMessages.id)).limit(1);
+  if (!last || last.role !== "assistant" || !(last.meta as any)?.error) { res.status(409).json({ error: "Nothing to continue: the last reply did not fail." }); return; }
+  const progress: Progress[] = [{ at: Date.now(), step: "Continuing where it stopped…" }];
+  busy.set(s.id, progress);
+  startTurn(a, s, progress);
+  res.status(202).json({ ok: true });
 });
 
 // Submit the draft saved on an assistant message: exactly that draft, once. The engine then builds PAUSED for review.

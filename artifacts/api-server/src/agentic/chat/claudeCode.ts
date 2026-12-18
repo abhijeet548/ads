@@ -160,7 +160,9 @@ function run(args: string[], prompt: string, onEvent: (e: any) => void, env: Nod
 
 export async function runClaudeCodeTurn(opts: { userId: string; sessionId: string; onProgress: (step: string) => void; cc: CcIdentity }): Promise<TurnResult> {
   const rows = await db.select({ role: chatMessages.role, text: chatMessages.text, attachments: chatMessages.attachments, meta: chatMessages.meta })
-    .from(chatMessages).where(eq(chatMessages.sessionId, opts.sessionId)).orderBy(asc(chatMessages.id));
+    .from(chatMessages).where(eq(chatMessages.sessionId, opts.sessionId)).orderBy(asc(chatMessages.id))
+    // Failed replies (limit reached, token expired…) are not part of the conversation: "Continue" answers the message before them.
+    .then((all) => all.filter((m) => !(m.role === "assistant" && (m.meta as { error?: boolean } | null)?.error)));
   const last = rows[rows.length - 1];
   if (!last || last.role !== "user") throw new Error("No new message to answer");
   const resumeId = [...rows].reverse().map((r) => (r.meta as any)?.ccSession as string | undefined).find(Boolean);

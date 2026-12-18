@@ -180,6 +180,11 @@ function Conversation({ sessionId }: { sessionId: string }) {
     onSuccess: () => { setText(""); setPending([]); if (box.current) box.current.style.height = "auto"; qc.invalidateQueries({ queryKey: ["chat-messages", sessionId] }); },
     onError: (e: Error) => toast({ title: "Not sent", description: e.message, variant: "destructive" }),
   });
+  const cont = useMutation({
+    mutationFn: () => api(`/sessions/${sessionId}/continue`, { method: "POST", body: "{}" }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["chat-messages", sessionId] }),
+    onError: (e: Error) => toast({ title: "Could not continue", description: e.message, variant: "destructive" }),
+  });
   const canSend = !busy && !send.isPending && !uploading && (text.trim().length > 0 || pending.some((p) => p.file));
 
   return (
@@ -201,6 +206,14 @@ function Conversation({ sessionId }: { sessionId: string }) {
             </div>
           )}
           {messages.map((m) => <MessageView key={m.id} m={m} sessionId={sessionId} latestDraftId={latestDraftId} />)}
+          {!busy && messages.length > 0 && messages[messages.length - 1].role === "assistant" && messages[messages.length - 1].meta?.error && (
+            <div className="flex flex-wrap items-center gap-2 pl-10">
+              <Button size="sm" onClick={() => cont.mutate()} disabled={cont.isPending}>
+                {cont.isPending ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : null}Continue where it stopped
+              </Button>
+              <span className="text-xs text-muted-foreground">Fixed the problem (new token, key added, limit reset)? Your chat and work are saved, so it picks up from here.</span>
+            </div>
+          )}
           {busy && (
             <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> {step ?? "Working…"}</div>
           )}

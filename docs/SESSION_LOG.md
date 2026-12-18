@@ -292,6 +292,11 @@ broad scopes) with a new classic token with only "repo".
 - SSH: internet = keys only (Hostinger console logs in with a temporary key; password fallback kept for 169.254.0.0/16 + localhost).
 - Off-server backups: encrypted nightly copy to the private mirror repo (branch `backups`, last 14). Restore tested end to end
   (download → decrypt → restore into a scratch DB: 27 tables, users and runs intact). Owner must keep the passphrase off-server.
+- Panel chat: owner asked to rotate 3–4 Claude Pro tokens (auto/manual) — declined (subscription pooling, ban risk).
+  Built instead: AI keys refuses plan tokens (sk-ant-oat) with a plain explanation; own-plan token shows "expired · update →"
+  and the dialog has "Update token" (replaces it); failed replies get a "Continue where it stopped" button
+  (POST /assistant/sessions/:id/continue) that re-answers the saved message, nothing retyped or lost.
+  Owner todo: connect own token on own login (replaces Abhijeet's), delete "gauravkey" in AI keys, add a Gemini key.
 
 ## Open items / next steps (updated 18 Dec 2026 night)
 1. Owner: change the admin password (gaurav@) — still the one shared in chat (verified it still works).

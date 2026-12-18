@@ -18,7 +18,7 @@ catalog:
   '@vitejs/plugin-react': ^5.0.4
   class-variance-authority: ^0.7.1
   clsx: ^2.1.1
-  drizzle-orm: ^0.45.1
+  drizzle-orm: ^0.45.4
   framer-motion: ^12.23.24
   lucide-react: ^0.545.0
   react: 19.1.0
@@ -131,3 +131,10 @@ overrides:
   rollup>@rollup/rollup-win32-ia32-msvc: '-'
   rollup>@rollup/rollup-win32-x64-gnu: '-'
   rollup>@rollup/rollup-win32-x64-msvc: '-'
+  # Security fixes for indirect dependencies (same major versions), see docs/SESSION_LOG.md 18 Dec 2026
+  path-to-regexp@8: ^8.4.2
+  hono@4: ^4.13.27
+  fast-uri@3: ^3.1.9
+  cross-spawn@7: ^7.1.2
+  unzipper: ^0.12.5
+  brace-expansion@2: ^2.1.8

@@ -22,12 +22,14 @@ async function main() {
   await seedDefaultPlaybooks();
   await seedKnowledge();
   const { default: app } = await import("./app.js");
-  app.listen(port, (err) => {
+  // Only nginx (same server) talks to the app; never expose it on the public interface.
+  const host = process.env.HOST ?? "127.0.0.1";
+  app.listen(port, host, (err) => {
     if (err) {
       logger.error({ err }, "Error listening on port");
       process.exit(1);
     }
-    logger.info({ port }, "Server listening");
+    logger.info({ port, host }, "Server listening");
     if (process.env.AGENTIC_WORKERS_IN_API !== "false") startWorkers();
   });
 }

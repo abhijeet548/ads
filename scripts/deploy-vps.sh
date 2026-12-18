@@ -19,11 +19,15 @@ if echo "$push_out" | grep -qiE "renamed from another|created or renamed|data lo
   exit 1
 fi
 
-# Web first; the API build wipes artifacts/api-server/dist, so the web app is copied in after it.
+# Build everything into dist.next while the live dist keeps serving, then swap the folders in one step
+# (building in place deleted the live web files for a few seconds: visitors got errors during each deploy).
 PORT=8080 BASE_PATH=/ NODE_ENV=production pnpm --filter @workspace/adspirer run build
-pnpm --filter @workspace/api-server run build
-rm -rf artifacts/api-server/dist/public
-cp -r artifacts/adspirer/dist/public artifacts/api-server/dist/public
+rm -rf artifacts/api-server/dist.next
+API_DIST_DIR=dist.next pnpm --filter @workspace/api-server run build
+cp -r artifacts/adspirer/dist/public artifacts/api-server/dist.next/public
+rm -rf artifacts/api-server/dist.prev
+[ -d artifacts/api-server/dist ] && mv artifacts/api-server/dist artifacts/api-server/dist.prev
+mv artifacts/api-server/dist.next artifacts/api-server/dist
 
 # cwd = repo root so the server loads /opt/ads/.env
 if pm2 describe rubix >/dev/null 2>&1; then
@@ -35,8 +39,12 @@ pm2 save
 
 # Health check: say clearly if the new build did not come up.
 for i in $(seq 1 15); do
-  if curl -fsS -o /dev/null "http://127.0.0.1:8080/api/healthz"; then echo "Deploy OK: API healthy"; bash scripts/mirror-sync.sh >/dev/null 2>&1 || true; exit 0; fi
+  if curl -fsS -o /dev/null "http://127.0.0.1:8080/api/healthz"; then
+    echo "Deploy OK: API healthy"; rm -rf artifacts/api-server/dist.prev
+    bash scripts/mirror-sync.sh >/dev/null 2>&1 || true; exit 0
+  fi
   sleep 2
 done
 echo "DEPLOY PROBLEM: API not healthy after restart. Check: pm2 logs rubix --lines 50" >&2
+echo "Previous build kept in artifacts/api-server/dist.prev. To roll back: mv artifacts/api-server/dist artifacts/api-server/dist.bad && mv artifacts/api-server/dist.prev artifacts/api-server/dist && pm2 reload rubix" >&2
 exit 1

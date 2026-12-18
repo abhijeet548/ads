@@ -19,6 +19,8 @@ export type Stage = (typeof STAGES)[number];
 export const GO_LIVE_TOOLS = new Set<string>([
   "google_enable_campaign", "google_enable_ad_group", "google_enable_ad",
   "meta_enable_campaign", "meta_enable_ad_set", "meta_enable_ad",
+  // Google recommendations can raise budgets or switch things on: spending changes need the same approval.
+  "google_apply_recommendation",
 ]);
 
 /** Arguments that must be forced to PAUSED during build, whatever the spec says. */

@@ -229,7 +229,7 @@ export async function processJob(job: Job): Promise<void> {
           steps: def.buildSteps,
           baseScope: { brief, spec: run.spec, derived: { ...deriveValues(brief, run.spec), ...complianceDerived(run) }, defaults: def.defaults },
           entities: entitiesIn,
-          ctx: { userId: run.userId, allowGoLive: false },
+          ctx: { userId: run.userId, allowGoLive: false, brief },
           persist: (e) => updateRun(run.id, { createdEntities: e }),
           log: (stepId, msg, data, isError) => log(isError ? "error" : "tool_call", msg, { stepId, ...(data as object) }),
         });
@@ -318,7 +318,7 @@ export async function processJob(job: Job): Promise<void> {
         baseScope: { brief, spec: run.spec, derived: { ...deriveValues(brief, run.spec), ...complianceDerived(run) }, defaults: def.defaults },
         entities: (run.createdEntities as Entities) ?? {},
         // Changes never need to switch anything on; only a create's go-live does.
-        ctx: { userId: run.userId, allowGoLive: !isChange },
+        ctx: { userId: run.userId, allowGoLive: !isChange, brief },
         persist: (e) => updateRun(run.id, { createdEntities: e }),
         log: (stepId, msg, data, isError) => log(isError ? "error" : "tool_call", msg, { stepId, ...(data as object) }),
       });

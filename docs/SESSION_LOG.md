@@ -421,3 +421,8 @@ broad scopes) with a new classic token with only "repo".
     waiting, connections without refresh about to expire, admin announcements; click opens the page.
     Search (Ctrl+K) now also finds campaigns (/factory?run=), chats (/chat?c=) and project files (/library?q=).
     Administration: "Report templates" (Looker) tab removed. Dark-mode brand blue 61% -> 57% (contrast).
+  - File guard everywhere (18 Dec): checkToolMedia runs on EVERY tool call (toolBridge.callTool for builds/chat and the
+    MCP wrapper for the Claude app): any panel-upload link in any argument (any platform, nested) must be the team's
+    own, a photo/video (not a document), tagged with a project, and in builds tagged for the run's project
+    (CallContext.brief). Brief check also covers youtubeVideoUrl. Tested: google_upload_asset with a foreign upload
+    link refused before reaching Google.

@@ -1,4 +1,5 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { checkToolMedia } from "../agentic/mediaGuard.js";
 import { notConnectedPlatform, tagCurrency } from "./currency.js";
 import { checkToolScope, type ChatScope } from "../agentic/chat/scope.js";
 import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
@@ -295,6 +296,9 @@ export async function createMcpServerForSession(auth: AuthContext) {
             if ("error" in chk) return { content: [{ type: "text" as const, text: chk.error }], isError: true };
             handlerArgs[0] = chk.args;
           }
+          // Wrong-photo guard for direct tool use (Claude app, panel chat): only the team's own, project-tagged uploads.
+          const mediaErrors = await checkToolMedia(auth.userId, handlerArgs[0] ?? {});
+          if (mediaErrors.length) return { content: [{ type: "text" as const, text: `File check failed: ${mediaErrors.join(" ")} Ask the user which project's files to use.` }], isError: true };
           const result = await originalHandler(...handlerArgs);
           // Money is always in the ad account's currency: drop misleading "Usd" labels, add the currency code.
           const content = (result as { content?: Array<{ type: string; text?: string }> } | undefined)?.content;

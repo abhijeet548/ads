@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { checkToolMedia } from "./mediaGuard.js";
+import type { Brief } from "./types.js";
 import { checkToolScope, type ChatScope } from "./chat/scope.js";
 import { tagCurrency } from "../mcp/currency.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -60,6 +62,8 @@ export interface CallContext {
   allowGoLive: boolean;
   /** Panel chat: only these accounts (see chat/scope.ts). */
   scope?: ChatScope | null;
+  /** Campaign build: uploads used must be tagged for this brief's project. */
+  brief?: Partial<Brief>;
 }
 
 export function listToolNames(userId: string): string[] {
@@ -88,6 +92,9 @@ export async function callTool(ctx: CallContext, name: string, rawArgs: Record<s
     scoped = chk.args;
   }
   const args = { ...scoped, ...(FORCE_PAUSED_ARGS[name] ?? {}) };
+  // Wrong-photo guard: panel uploads must be the team's own, tagged, and (in a build) for this project.
+  const mediaErrors = await checkToolMedia(ctx.userId, args, ctx.brief);
+  if (mediaErrors.length) return { ok: false, text: `File check failed: ${mediaErrors.join(" ")}`, json: null };
   const parsed = z.object(tool.shape).safeParse(args);
   if (!parsed.success) {
     return {

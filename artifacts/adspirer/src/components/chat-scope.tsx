@@ -278,7 +278,7 @@ export function BulkPanel({ sessionId, onAskFix }: { sessionId: string; onAskFix
     mutationFn: () => api<{ results: { row: number; ok: boolean; errors?: string[] }[] }>(`/sessions/${sessionId}/bulk/submit`, { method: "POST", body: "{}" }),
     onSuccess: (r) => {
       const n = r.results.filter((x) => x.ok).length;
-      toast({ title: `${n} row(s) sent to Campaign Factory`, description: n < r.results.length ? `${r.results.length - n} were stopped at the last check; see the chat.` : "Everything is built PAUSED for review." });
+      toast({ title: `${n} row(s) sent to Campaigns`, description: n < r.results.length ? `${r.results.length - n} were stopped at the last check; see the chat.` : "Everything is built PAUSED for review." });
       qc.invalidateQueries({ queryKey: ["chat-messages", sessionId] }); refetch();
     },
     onError: (e: Error) => toast({ title: "Not submitted", description: e.message, variant: "destructive" }),
@@ -294,7 +294,7 @@ export function BulkPanel({ sessionId, onAskFix }: { sessionId: string; onAskFix
         <span className="ml-auto flex flex-wrap gap-2">
           <Button size="sm" variant="ghost" onClick={() => refetch()} disabled={isFetching} title="Check again (accounts and Factory may have changed)"><RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`} /></Button>
           {bad.length > 0 && <Button size="sm" variant="outline" onClick={() => onAskFix(`Help me fix these rows of the sheet:\n${bad.slice(0, 30).map((r) => `Row ${r.row}: ${r.errors.join("; ")}`).join("\n")}`)}>Ask the assistant to help fix</Button>}
-          <Button size="sm" onClick={() => { if (confirm(`Send ${ok.length} ready row(s) to Campaign Factory? Everything is built PAUSED for review.`)) submit.mutate(); }} disabled={!ok.length || submit.isPending}>
+          <Button size="sm" onClick={() => { if (confirm(`Send ${ok.length} ready row(s) to Campaigns? Everything is built PAUSED for review.`)) submit.mutate(); }} disabled={!ok.length || submit.isPending}>
             {submit.isPending && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}Submit {ok.length} ready row{ok.length === 1 ? "" : "s"}
           </Button>
         </span>

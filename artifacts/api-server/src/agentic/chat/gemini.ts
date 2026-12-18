@@ -92,8 +92,8 @@ async function callGemini(userId: string, body: Record<string, unknown>): Promis
     }
   }
   logger.warn({ lastMsg: lastMsg.slice(0, 200) }, "all Gemini keys busy");
-  if (invalid === keys.length) throw new AllKeysBusyError(`The Gemini key${keys.length > 1 ? "s are" : " is"} not valid (copied wrong, or deleted in Google AI Studio). Owner: check Campaign Factory → AI keys; the key is paused for 6 hours, press Clear there after fixing.`);
-  throw new AllKeysBusyError("All Gemini keys have reached their limit for now (free tier). Try again later, add another key, or add a Claude key in Campaign Factory → AI keys.");
+  if (invalid === keys.length) throw new AllKeysBusyError(`The Gemini key${keys.length > 1 ? "s are" : " is"} not valid (copied wrong, or deleted in Google AI Studio). Owner: check Campaigns → Settings → AI keys; the key is paused for 6 hours, press Clear there after fixing.`);
+  throw new AllKeysBusyError("All Gemini keys have reached their limit for now (free tier). Try again later, add another key, or add a Claude key in Campaigns → Settings → AI keys.");
 }
 
 /** Claude-format history → Gemini contents. Files are sent again only for the newest user message. */

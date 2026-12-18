@@ -82,7 +82,7 @@ async function preSubmitChecks(userId: string, items: { index: number; brief: Br
   for (const x of items) {
     if (x.brief.allowDuplicate || errors.has(x.index)) continue;
     const r = prints.get(briefFingerprint(x.brief, x.key, x.platform));
-    if (r) { add(x.index, `Already in Campaign Factory: run ${r.id.slice(0, 8)} (${r.status.replace(/_/g, " ")}). To change it, use edit; to really build a second one, set allowDuplicate = yes.`); continue; }
+    if (r) { add(x.index, `Already on the Campaigns page: run ${r.id.slice(0, 8)} (${r.status.replace(/_/g, " ")}). To change it, use edit; to really build a second one, set allowDuplicate = yes.`); continue; }
     // Same type of campaign in the same account whose name contains the project/product: likely the same campaign.
     const want = keyWords(x.brief.product);
     // Only campaigns that came from the ad account (made outside the Factory); Factory runs are matched exactly above.
@@ -155,7 +155,7 @@ async function noPendingChange(userId: string, campaignRunId: string) {
   const open = await db.select({ id: agentRuns.id, kind: agentRuns.kind, status: agentRuns.status }).from(agentRuns)
     .where(and(eq(agentRuns.userId, userId), eq(agentRuns.sourceCampaignId, campaignRunId), inArray(agentRuns.kind, ["edit", "optimize"]),
       inArray(agentRuns.status, ["queued", "running", "awaiting_brain", "awaiting_review", "approved"])));
-  if (open.length) throw new Error(`This campaign already has an open ${open[0].kind} (run ${open[0].id.slice(0, 8)}, ${open[0].status.replace(/_/g, " ")}). Approve or reject it in Campaign Factory → Review queue first, so changes do not clash.`);
+  if (open.length) throw new Error(`This campaign already has an open ${open[0].kind} (run ${open[0].id.slice(0, 8)}, ${open[0].status.replace(/_/g, " ")}). Approve or reject it in Campaigns → Home → Needs you first, so changes do not clash.`);
 }
 
 /** An edit is its own run (kind "edit") pointing at the campaign's run; it ends awaiting review. */
@@ -187,7 +187,7 @@ async function triggerOptimizeUnlocked(userId: string, runId: string) {
   if (!run || run.status !== "live") throw new Error("Only live campaigns can be optimized");
   await noPendingChange(userId, run.id);
   const { rows } = await pool.query(`SELECT 1 FROM agent_jobs WHERE run_id = $1 AND stage = 'optimize' AND status IN ('pending', 'running') LIMIT 1`, [run.id]);
-  if (rows.length) throw new Error("An optimisation of this campaign is already running. Wait for its proposal in Campaign Factory → Review queue.");
+  if (rows.length) throw new Error("An optimisation of this campaign is already running. Wait for its proposal in Campaigns → Home → Needs you.");
   await enqueue({ runId: run.id, stage: "optimize", groupKey: accountGroupKey(run), priority: 80 });
 }
 

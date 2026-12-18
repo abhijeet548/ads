@@ -205,8 +205,8 @@ async function checkSheetInner(userId: string, buf: Buffer, fileName: string, mi
     const op = r.op!;
     if (op.type === "edit" || op.type === "optimize") {
       const run = runs.find((x) => x.id === op.runId);
-      if (!op.runId) r.errors.push("runId is missing (copy it from Campaign Factory)");
-      else if (!run) r.errors.push(`run ${op.runId} not found in your Campaign Factory`);
+      if (!op.runId) r.errors.push("runId is missing (copy it from the Campaigns page, Expert details)");
+      else if (!run) r.errors.push(`run ${op.runId} not found in your campaigns`);
       else {
         if (op.type === "edit" && !op.instruction?.trim()) r.errors.push("instruction is missing (what should change?)");
         if (op.type === "optimize" && run.status !== "live") r.errors.push(`only live campaigns can be optimised (this one is ${run.status.replace(/_/g, " ")})`);

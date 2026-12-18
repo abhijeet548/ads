@@ -76,7 +76,7 @@ export default function TeamPage() {
       <div>
         <h1 className="flex items-center gap-2 text-2xl font-semibold"><Users className="h-6 w-6" /> Team</h1>
         <p className="text-sm text-muted-foreground">
-          Team members log in to this panel and use the Ads Assistant and Campaign Factory on <b>your</b> connected Google and Meta
+          Team members log in to this panel and use the Ads Assistant and Campaigns on <b>your</b> connected Google and Meta
           accounts. They need no Claude account. <b>Members</b> create and change campaigns (always built PAUSED); <b>Reviewers</b> can also approve go-live.
         </p>
       </div>

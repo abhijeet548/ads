@@ -3582,16 +3582,17 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         const spend = agg.cost_micros / 1_000_000;
         return { content: [{ type: "text" as const, text: JSON.stringify({
           date_range: dateRange,
-          total_spend_usd: spend.toFixed(2),
+          currency_note: "All amounts are in the ad account's own currency.",
+          total_spend: spend.toFixed(2),
           impressions: agg.impressions.toLocaleString(),
           clicks: agg.clicks.toLocaleString(),
           ctr: agg.impressions > 0 ? `${(agg.clicks / agg.impressions * 100).toFixed(2)}%` : "0%",
-          avg_cpc_usd: agg.clicks > 0 ? (spend / agg.clicks).toFixed(2) : "0",
+          avg_cpc: agg.clicks > 0 ? (spend / agg.clicks).toFixed(2) : "0",
           conversions: agg.conversions.toFixed(0),
           conversion_rate: agg.clicks > 0 ? `${(agg.conversions / agg.clicks * 100).toFixed(2)}%` : "0%",
-          conversion_value_usd: agg.conversions_value.toFixed(2),
+          conversion_value: agg.conversions_value.toFixed(2),
           roas: spend > 0 ? (agg.conversions_value / spend).toFixed(2) : "0",
-          cost_per_conversion_usd: agg.conversions > 0 ? (spend / agg.conversions).toFixed(2) : "N/A",
+          cost_per_conversion: agg.conversions > 0 ? (spend / agg.conversions).toFixed(2) : "N/A",
         }) }] };
       } catch (e: any) {
         return { content: [{ type: "text" as const, text: formatApiError("Google Ads", e) }], isError: true };

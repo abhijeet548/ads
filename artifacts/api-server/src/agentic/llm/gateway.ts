@@ -129,7 +129,7 @@ export async function complete(opts: {
 }): Promise<{ text: string; usage: LlmUsage }> {
   const keys = await poolFor(opts.userId);
   if (keys.length === 0) {
-    throw new NoLlmKeyError("No AI key available. Add one in Campaign Factory → AI Keys (or set ANTHROPIC_API_KEY).");
+    throw new NoLlmKeyError("No AI key available. Add one in Campaigns → Settings → AI keys (or set ANTHROPIC_API_KEY).");
   }
   let lastErr: unknown;
   for (const key of keys) {

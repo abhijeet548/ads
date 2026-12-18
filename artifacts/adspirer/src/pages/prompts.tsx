@@ -441,14 +441,14 @@ export default function PromptsPage() {
               <Sparkles className="w-5 h-5" />
             </div>
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
-              Production Prompts
+              Prompt library
             </h1>
             <Badge className="bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300 border-blue-200 dark:border-blue-800 text-[11px] font-bold">
-              Prompt Suite
+              Copy &amp; use
             </Badge>
           </div>
           <p className="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 mt-1 max-w-2xl leading-relaxed">
-            Every tool has a battle-tested ready-to-use prompt. Copy directly into Claude, Cursor, ChatGPT, Gemini CLI, or custom agent scripts after connecting your ad networks.
+            Ready-made instructions. Copy one into the Ads Assistant chat (or into Claude / ChatGPT if you use those), change the details, and send.
           </p>
         </div>
         <div className="flex items-center gap-2 text-xs font-semibold text-zinc-700 dark:text-zinc-300 bg-zinc-100 dark:bg-zinc-800/80 rounded-xl px-3.5 py-2 border border-zinc-200/60 dark:border-zinc-700/60 shrink-0 self-start sm:self-auto">

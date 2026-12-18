@@ -61,65 +61,53 @@ interface NavGroup {
 const NAV_GROUPS: NavGroup[] = [
   {
     id: "start",
-    name: "Start here",
+    name: "Work",
     icon: Sparkles,
-    info: "Make and manage ads: chat with the assistant, then check in the Factory and switch on in Google Ads / Meta",
+    info: "Everything starts with the chat: ask, create, change or optimise. Campaigns are built PAUSED; you switch them on in Google Ads / Meta.",
     items: [
-      { name: "Ads Assistant (chat)", href: "/chat", info: "Create, change and optimize campaigns by chatting; attach images, PDFs, Excel" },
-      { name: "Campaign Factory", href: "/factory", info: "Review queue, progress and approvals for every campaign" },
-    ],
-  },
-  {
-    id: "analytics",
-    name: "Analytics & Overview",
-    icon: LayoutDashboard,
-    info: "Real-time cross-platform metrics, tool usage, and Looker Studio dashboards",
-    items: [
-      { name: "Executive Dashboard", href: "/dashboard", info: "Real-time tool quota, platform connectivity, and ad metrics" },
-      { name: "Looker Studio Hub", href: "/admin?tab=looker-templates", info: "One-click pre-wired Looker Studio executive reporting" },
+      { name: "Ads Assistant", href: "/chat", info: "Talk to the AI: make, change or optimise campaigns, ask about results. Attach images, PDFs or Excel." },
+      { name: "Campaigns", href: "/factory", info: "Everything the AI built or manages: what needs you, what is being built, what is live" },
+      { name: "Performance", href: "/dashboard", info: "Spend, clicks and leads across your ad accounts" },
     ],
   },
   {
     id: "ad-networks",
-    name: "Ad Networks",
+    name: "Setup",
     icon: Globe,
-    info: "7 live advertising networks with 253 operational MCP tools",
+    info: "Connect ad accounts, teach the AI your rules, add your team",
     items: [
-      { name: "Onboarding Wizard", href: "/onboarding", info: "Connect Google, Meta, LinkedIn, TikTok, Amazon, ChatGPT, and Microsoft" },
-      { name: "Connected Accounts", href: "/connections", info: "Manage OAuth tokens, switch ad accounts, and check API health" },
-      { name: "MCP Tools Directory", href: "/admin?tab=mcp-tools", info: "Explore all 253 live ad operations tools" },
-    ],
-  },
-  {
-    id: "intelligence",
-    name: "Agent Intelligence",
-    icon: Brain,
-    info: "Define custom brand rules, prompt suites, and AI client connectors",
-    items: [
-      { name: "Agent Skills & Rules", href: "/skills", info: "Custom business rules and system prompt memory" },
-      { name: "Production Prompts", href: "/prompts", info: "Ready-to-use prompt templates for search, budget, and creatives" },
-      { name: "AI Client Setup", href: "/setup", info: "Connect Claude, Cursor, ChatGPT, Windsurf, or Gemini CLI" },
+      { name: "Ad accounts", href: "/connections", info: "Connect Google, Meta and other ad accounts, pick which accounts the AI works on" },
+      { name: "AI rules & memory", href: "/skills", info: "Your business rules the AI always follows" },
+      { name: "Team", href: "/team", info: "Add employees who use the panel on your connected ad accounts" },
     ],
   },
   {
     id: "workspace",
-    name: "Workspace Settings",
+    name: "Account",
     icon: Settings,
-    info: "Manage account quotas, user security, and documentation",
+    info: "Your plan, login and help",
     items: [
-      { name: "Subscription & Billing", href: "/billing", info: "Monthly tool quota, plans, and Stripe self-service portal" },
-      { name: "Team", href: "/team", info: "Add employees who use the panel on your connected ad accounts" },
-      { name: "Account Settings", href: "/settings", info: "Profile identity, password change, and security" },
-      { name: "Documentation", href: "/docs", info: "Comprehensive setup guides and API references" },
+      { name: "Plan & billing", href: "/billing", info: "Your plan and invoices" },
+      { name: "My account", href: "/settings", info: "Name, password and security" },
+      { name: "Help", href: "/docs", info: "Step-by-step guides" },
+    ],
+  },
+  {
+    id: "intelligence",
+    name: "Advanced",
+    icon: Brain,
+    info: "For experts: use the panel from other AI apps, ready-made prompts",
+    items: [
+      { name: "Use from Claude / ChatGPT", href: "/setup", info: "Connect Claude, ChatGPT, Cursor or Gemini to your ad accounts" },
+      { name: "Prompt library", href: "/prompts", info: "Ready-made instructions you can paste into the chat" },
     ],
   },
   {
     id: "admin-hub",
     name: "Administration",
     icon: Shield,
-    info: "Super admin management console with 12 operational subsystems",
+    info: "Super admin console: users, integrations, reports, tools, logs",
     adminOnly: true,
-    badge: "12",
     href: "/admin",
   },
 ];
@@ -133,18 +121,14 @@ function getBreadcrumb(path: string, searchStr?: string): { section: string; tit
       : "Overview";
     return { section: "Administration", title: tabName };
   }
-  if (path.startsWith("/dashboard")) return { section: "Analytics", title: "Executive Dashboard" };
-  if (path.startsWith("/onboarding")) return { section: "Ad Networks", title: "Onboarding Wizard" };
-  if (path.startsWith("/connections")) return { section: "Ad Networks", title: "Connected Accounts" };
-  if (path.startsWith("/factory")) return { section: "Start here", title: "Campaign Factory" };
-  if (path.startsWith("/chat")) return { section: "Start here", title: "Ads Assistant" };
-  if (path.startsWith("/team")) return { section: "Workspace", title: "Team" };
-  if (path.startsWith("/skills")) return { section: "Agent Intelligence", title: "Agent Skills & Rules" };
-  if (path.startsWith("/prompts")) return { section: "Agent Intelligence", title: "Production Prompts" };
-  if (path.startsWith("/setup")) return { section: "Agent Intelligence", title: "AI Client Setup" };
-  if (path.startsWith("/billing")) return { section: "Workspace", title: "Subscription & Billing" };
-  if (path.startsWith("/settings")) return { section: "Workspace", title: "Account Settings" };
-  if (path.startsWith("/docs")) return { section: "Workspace", title: "Documentation" };
+  const crumbs: [string, string, string][] = [
+    ["/dashboard", "Work", "Performance"], ["/factory", "Work", "Campaigns"], ["/chat", "Work", "Ads Assistant"],
+    ["/onboarding", "Setup", "Connect an ad account"], ["/connections", "Setup", "Ad accounts"], ["/skills", "Setup", "AI rules & memory"], ["/team", "Setup", "Team"],
+    ["/billing", "Account", "Plan & billing"], ["/settings", "Account", "My account"], ["/docs", "Account", "Help"],
+    ["/prompts", "Advanced", "Prompt library"], ["/setup", "Advanced", "Use from Claude / ChatGPT"],
+  ];
+  const hit = crumbs.find(([p]) => path.startsWith(p));
+  if (hit) return { section: hit[1], title: hit[2] };
   return { section: "Workspace", title: "Digital Rubix Ads" };
 }
 
@@ -221,11 +205,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
   // Determine active group based on current route
   const getActiveGroupId = (path: string) => {
     if (path.startsWith("/admin")) return "admin-hub";
-    if (path.startsWith("/onboarding") || path.startsWith("/connections")) return "ad-networks";
-    if (path.startsWith("/factory") || path.startsWith("/chat")) return "start";
-    if (path.startsWith("/skills") || path.startsWith("/prompts") || path.startsWith("/setup")) return "intelligence";
-    if (path.startsWith("/billing") || path.startsWith("/team") || path.startsWith("/settings") || path.startsWith("/docs")) return "workspace";
-    return "analytics";
+    if (path.startsWith("/onboarding") || path.startsWith("/connections") || path.startsWith("/skills") || path.startsWith("/team")) return "ad-networks";
+    if (path.startsWith("/prompts") || path.startsWith("/setup")) return "intelligence";
+    if (path.startsWith("/billing") || path.startsWith("/settings") || path.startsWith("/docs")) return "workspace";
+    return "start";
   };
 
   // All accordion groups OPEN by default (matches Leads Rubix standard)
@@ -233,7 +216,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
     start: true,
     analytics: true,
     "ad-networks": true,
-    intelligence: true,
+    intelligence: false,
     workspace: true,
     "admin-hub": true,
   });
@@ -332,7 +315,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
           <div className="flex items-center justify-between h-16 px-4 border-b border-zinc-200/80 dark:border-zinc-800 shrink-0">
             {!isCollapsed || mobileDrawerOpen ? (
               <div className="flex items-center justify-between w-full">
-                <Link href="/dashboard" className="flex items-center gap-2.5 group">
+                <Link href="/chat" className="flex items-center gap-2.5 group">
                   <DigitalRubixLogo size="md" />
                 </Link>
 

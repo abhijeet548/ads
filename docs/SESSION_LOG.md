@@ -362,6 +362,22 @@ broad scopes) with a new classic token with only "repo".
     /runs list now returns adAccountId, importedName, platformStatus.
   - Optimiser schedule only picks campaigns switched ON in the platform (22 of 30 imports are paused → no more
     daily brain tasks for them). A live campaign being optimised keeps showing as "Live · being optimised".
+  - "Do it now" (Campaigns page banner): the panel works waiting AI tasks itself on the person's own Claude plan
+    (Claude Code with ONLY factory_next_brain_tasks + factory_submit_brain_result; results validated as always).
+    API: GET /api/agentic/brain/status, POST /api/agentic/brain/work (one job per workspace, 409 if running).
+  - Bug fixed: an optimiser pass that parked for the AI never finished (processJob skipped optimize unless status
+    live). Now resumes from awaiting_brain/running when stage=optimize. Stuck Taj run 168bd3b6 finished.
+  - Whole panel re-organised around the chat: menu = Work (Ads Assistant, Campaigns, Performance) / Setup (Ad
+    accounts, AI rules & memory, Team) / Account (Plan & billing, My account, Help) / Advanced (collapsed: Use from
+    Claude/ChatGPT, Prompt library) / Administration. Login and "/" open the chat. Looker hub + MCP tools directory
+    left the menu (still in Admin). "Campaign Factory" is now "Campaigns" everywhere (UI + server messages).
+  - New Performance page (/dashboard, replaces the old developer dashboard): spend, clicks, leads, cost per lead
+    per ad account with campaigns in the panel, per currency, 7/14/30 days; read only, cached 30 min
+    (GET /api/agentic/performance). "Ask the AI" opens a new chat with the question typed in (lib/ask.ts).
+    google_get_account_performance_summary fields no longer say _usd (account currency rule).
+  - System check 18 Dec: 23 page loads desktop+iPhone 0 errors/0 overflow; no stuck runs/jobs/brain tasks; no
+    temp keys; backups daily OK; disk 7%; TLS to 1 Mar 2027; mirror in sync; go-live guard 409 on new campaigns;
+    new endpoints 401 without login. Both Google accounts really had ₹0 spend in 30 days (checked direct).
 
 ## Open items / next steps (updated 18 Dec 2026 night)
 1. Owner: change the admin password (gaurav@) — still the one shared in chat (verified it still works).

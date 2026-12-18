@@ -372,14 +372,14 @@ export default function SkillsPage() {
               <Brain className="w-5 h-5" />
             </div>
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
-              Agent Skills &amp; Rules
+              AI rules &amp; memory
             </h1>
             <Badge className="bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300 border-blue-200 dark:border-blue-800 text-[11px] font-bold">
-              System Prompt Memory
+              Always followed
             </Badge>
           </div>
           <p className="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 mt-1 max-w-2xl leading-relaxed">
-            Configure custom operational rules your AI agent loads automatically &mdash; brand guidelines, budget boundaries, naming formats, and platform flows.
+            Write your business rules once &mdash; brand words, budget limits, naming, what never to say. The AI reads them before every chat and campaign.
           </p>
         </div>
         <Button

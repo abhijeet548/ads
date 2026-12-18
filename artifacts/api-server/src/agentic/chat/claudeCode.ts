@@ -221,7 +221,7 @@ export async function runClaudeCodeTurn(opts: { userId: string; sessionId: strin
       if (/rate limit|overloaded|429|529/i.test(text)) throw new CcKeyProblemError("This Claude API key is busy.", 65);
     }
     if (/usage limit|rate limit|limit reached|out of usage|5-hour|weekly limit/i.test(text)) {
-      throw new AllKeysBusyError(`Your Claude Pro usage limit is reached for now (${text.slice(0, 200)}). It resets in a few hours; a free Gemini key in Campaign Factory → AI keys can answer meanwhile.`);
+      throw new AllKeysBusyError(`Your Claude Pro usage limit is reached for now (${text.slice(0, 200)}). It resets in a few hours; a free Gemini key in Campaigns → Settings → AI keys can answer meanwhile.`);
     }
     if (/not logged in|login|authenticat|OAuth|invalid.*token|expired/i.test(text)) {
       if (opts.cc.token) await db.update(claudeLinks).set({ lastError: "expired" }).where(eq(claudeLinks.userId, opts.cc.actorId)).catch(() => {});

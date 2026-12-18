@@ -78,7 +78,7 @@ class ErrorBoundary extends React.Component<
 function HomeRedirect() {
   const { user, loading } = useAuth();
   if (loading) return null;
-  return user ? <Redirect to={user.teamRole && user.teamRole !== "owner" ? "/chat" : "/dashboard"} /> : <LandingPage />;
+  return user ? <Redirect to="/chat" /> : <LandingPage />;
 }
 
 // Team members (agency employees) work in the owner's workspace: pages about the owner's own setup

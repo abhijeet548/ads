@@ -29,6 +29,34 @@ import {
   FileCode,
 } from "lucide-react";
 
+const GROUPS: { heading: string; admin?: boolean; items: { label: string; to: string; icon: any; keywords?: string }[] }[] = [
+  { heading: "Work", items: [
+    { label: "Ads Assistant (chat)", to: "/chat", icon: MessageSquare, keywords: "ai ask create campaign" },
+    { label: "Campaigns", to: "/factory", icon: Layers, keywords: "factory review live paused" },
+    { label: "New campaign", to: "/factory?tab=new", icon: Sparkles, keywords: "create form sheet" },
+    { label: "Performance", to: "/dashboard", icon: LayoutDashboard, keywords: "spend leads report dashboard" },
+  ] },
+  { heading: "Setup", items: [
+    { label: "Ad accounts", to: "/connections", icon: Link2, keywords: "connect google meta" },
+    { label: "Connect a new ad account", to: "/onboarding", icon: Zap, keywords: "onboarding wizard" },
+    { label: "AI rules & memory", to: "/skills", icon: Brain, keywords: "skills rules" },
+    { label: "Team", to: "/team", icon: Users },
+  ] },
+  { heading: "Account", items: [
+    { label: "Plan & billing", to: "/billing", icon: CreditCard },
+    { label: "My account", to: "/settings", icon: Settings, keywords: "password profile" },
+    { label: "Help", to: "/docs", icon: BookOpen, keywords: "docs guide" },
+    { label: "Use from Claude / ChatGPT", to: "/setup", icon: KeyRound, keywords: "mcp connector key" },
+    { label: "Prompt library", to: "/prompts", icon: FileCode },
+  ] },
+  { heading: "Administration", admin: true, items: [
+    { label: "Admin console", to: "/admin", icon: Shield },
+    { label: "Users", to: "/admin?tab=users", icon: Users },
+    { label: "Tool calls log", to: "/admin?tab=tool-calls", icon: Activity },
+    { label: "Tools list", to: "/admin?tab=mcp-tools", icon: FileCode },
+  ] },
+];
+
 export function CommandPalette({
   open,
   onOpenChange,
@@ -59,120 +87,20 @@ export function CommandPalette({
   return (
     <CommandDialog open={open} onOpenChange={onOpenChange}>
       <CommandInput placeholder="Type a command, tool, or screen to jump to..." />
-      <CommandList className="max-h-[380px] text-xs">
-        <CommandEmpty>No matching tools or screens found.</CommandEmpty>
-
-        <CommandGroup heading="Workspace & Navigation">
-          <CommandItem
-            onSelect={() => runCommand(() => setLocation("/dashboard"))}
-            className="flex items-center gap-2 cursor-pointer"
-          >
-            <LayoutDashboard className="w-4 h-4 text-blue-600" />
-            <span>Executive Dashboard</span>
-          </CommandItem>
-          <CommandItem
-            onSelect={() => runCommand(() => setLocation("/onboarding"))}
-            className="flex items-center gap-2 cursor-pointer"
-          >
-            <Sparkles className="w-4 h-4 text-purple-600" />
-            <span>Multi-Platform Onboarding</span>
-          </CommandItem>
-          <CommandItem
-            onSelect={() => runCommand(() => setLocation("/connections"))}
-            className="flex items-center gap-2 cursor-pointer"
-          >
-            <Link2 className="w-4 h-4 text-emerald-600" />
-            <span>Connected Ad Accounts (7 Networks)</span>
-          </CommandItem>
-        </CommandGroup>
-
-        <CommandSeparator />
-
-        <CommandGroup heading="AI Agent Intelligence">
-          <CommandItem
-            onSelect={() => runCommand(() => setLocation("/skills"))}
-            className="flex items-center gap-2 cursor-pointer"
-          >
-            <Brain className="w-4 h-4 text-blue-600" />
-            <span>Agent Skills &amp; Rules</span>
-          </CommandItem>
-          <CommandItem
-            onSelect={() => runCommand(() => setLocation("/prompts"))}
-            className="flex items-center gap-2 cursor-pointer"
-          >
-            <MessageSquare className="w-4 h-4 text-indigo-600" />
-            <span>Production Prompt Suites</span>
-          </CommandItem>
-          <CommandItem
-            onSelect={() => runCommand(() => setLocation("/setup"))}
-            className="flex items-center gap-2 cursor-pointer"
-          >
-            <Zap className="w-4 h-4 text-amber-600" />
-            <span>AI Client Setup (MCP SSE Endpoint)</span>
-          </CommandItem>
-        </CommandGroup>
-
-        <CommandSeparator />
-
-        <CommandGroup heading="Account &amp; Resources">
-          <CommandItem
-            onSelect={() => runCommand(() => setLocation("/billing"))}
-            className="flex items-center gap-2 cursor-pointer"
-          >
-            <CreditCard className="w-4 h-4 text-emerald-600" />
-            <span>Subscription &amp; Plans</span>
-          </CommandItem>
-          <CommandItem
-            onSelect={() => runCommand(() => setLocation("/settings"))}
-            className="flex items-center gap-2 cursor-pointer"
-          >
-            <Settings className="w-4 h-4 text-zinc-600" />
-            <span>Account Settings</span>
-          </CommandItem>
-          <CommandItem
-            onSelect={() => runCommand(() => setLocation("/docs"))}
-            className="flex items-center gap-2 cursor-pointer"
-          >
-            <BookOpen className="w-4 h-4 text-sky-600" />
-            <span>Platform Documentation</span>
-          </CommandItem>
-        </CommandGroup>
-
-        {isAdmin && (
-          <>
-            <CommandSeparator />
-            <CommandGroup heading="Administration">
-              <CommandItem
-                onSelect={() => runCommand(() => setLocation("/admin"))}
-                className="flex items-center gap-2 cursor-pointer"
-              >
-                <Shield className="w-4 h-4 text-rose-600" />
-                <span>Admin Console Overview</span>
-              </CommandItem>
-              <CommandItem
-                onSelect={() => runCommand(() => setLocation("/admin?tab=users"))}
-                className="flex items-center gap-2 cursor-pointer"
-              >
-                <Users className="w-4 h-4 text-rose-600" />
-                <span>Manage Users &amp; Quotas</span>
-              </CommandItem>
-              <CommandItem
-                onSelect={() => runCommand(() => setLocation("/admin?tab=tool-calls"))}
-                className="flex items-center gap-2 cursor-pointer"
-              >
-                <Activity className="w-4 h-4 text-rose-600" />
-                <span>Live Tool Calls Log</span>
-              </CommandItem>
-              <CommandItem
-                onSelect={() => runCommand(() => setLocation("/admin?tab=mcp-tools"))}
-                className="flex items-center gap-2 cursor-pointer"
-              >
-                <FileCode className="w-4 h-4 text-rose-600" />
-                <span>253 MCP Tools Registry</span>
-              </CommandItem>
+      <CommandList className="max-h-[380px] text-sm">
+        <CommandEmpty>Nothing found.</CommandEmpty>
+        {GROUPS.filter((g) => !g.admin || isAdmin).map((g, gi) => (
+          <div key={g.heading}>
+            {gi > 0 && <CommandSeparator />}
+            <CommandGroup heading={g.heading}>
+              {g.items.map((i) => (
+                <CommandItem key={i.to} value={`${i.label} ${i.keywords ?? ""}`} onSelect={() => runCommand(() => setLocation(i.to))} className="flex cursor-pointer items-center gap-2">
+                  <i.icon className="h-4 w-4 text-muted-foreground" /><span>{i.label}</span>
+                </CommandItem>
+              ))}
             </CommandGroup>
-          </>
-        )}
+          </div>
+        ))}
       </CommandList>
     </CommandDialog>
   );

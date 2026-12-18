@@ -1,3 +1,4 @@
+import { takeAsk } from "@/lib/ask";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import ReactMarkdown from "react-markdown";
@@ -49,12 +50,16 @@ export default function ChatPage() {
   const { data: list } = useQuery({ queryKey: ["chat-sessions"], queryFn: () => api<{ sessions: Session[] }>("/sessions"), refetchInterval: 15000 });
   const sessions = list?.sessions ?? [];
 
-  useEffect(() => { if (!active && sessions.length) setActive(sessions[0].id); }, [sessions, active]);
+  useEffect(() => { if (!active && sessions.length && !ask) setActive(sessions[0].id); }, [sessions, active]);
 
   const create = useMutation({
     mutationFn: () => api<{ session: Session }>("/sessions", { method: "POST", body: "{}" }),
     onSuccess: (r) => { qc.invalidateQueries({ queryKey: ["chat-sessions"] }); setActive(r.session.id); setListOpen(false); },
   });
+  // "Ask the AI" from another page: open a new chat with the question typed in.
+  const [ask] = useState(() => takeAsk());
+  const [askFor, setAskFor] = useState<string | null>(null);
+  useEffect(() => { if (ask && status?.apiChat) create.mutateAsync().then((r) => setAskFor(r.session.id)).catch(() => {}); }, [ask, status?.apiChat]);
   const rename = useMutation({
     mutationFn: ({ id, title }: { id: string; title: string }) => api(`/sessions/${id}`, { method: "PATCH", body: JSON.stringify({ title }) }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["chat-sessions"] }),
@@ -108,7 +113,7 @@ export default function ChatPage() {
 
       <ConfirmDialog open={!!toDelete} onOpenChange={(o) => { if (!o) setToDelete(null); }}
         title="Delete this chat?" confirmLabel="Delete chat" requirePassword
-        description="The conversation and its messages are removed for good. Campaigns already in the Campaign Factory are not touched."
+        description="The conversation and its messages are removed for good. Campaigns already built are not touched."
         details={toDelete && <div className="min-w-0"><div className="truncate font-medium">{toDelete.title}</div><div className="text-xs text-muted-foreground">Last used {new Date(toDelete.updatedAt).toLocaleString()}</div></div>}
         onConfirm={(pw) => deleteChat(toDelete!.id, pw)} />
 
@@ -119,7 +124,7 @@ export default function ChatPage() {
           <span className="flex-1 truncate text-sm font-medium">{sessions.find((s) => s.id === active)?.title ?? "Ads Assistant"}</span>
           <Button size="sm" variant="ghost" onClick={() => create.mutate()} title="New chat"><Plus className="h-4 w-4" /></Button>
         </div>
-        {active ? <Conversation key={active} sessionId={active} /> : (
+        {active ? <Conversation key={active} sessionId={active} initialText={active === askFor ? ask ?? undefined : undefined} /> : (
           <Empty onStart={() => create.mutate()} />
         )}
       </main>
@@ -141,10 +146,11 @@ function Empty({ onStart }: { onStart: () => void }) {
   );
 }
 
-function Conversation({ sessionId }: { sessionId: string }) {
+function Conversation({ sessionId, initialText }: { sessionId: string; initialText?: string }) {
   const qc = useQueryClient();
   const { toast } = useToast();
   const [text, setText] = useState("");
+  useEffect(() => { if (initialText) setText(initialText); }, [initialText]);
   const [pending, setPending] = useState<Pending[]>([]);
   const [drag, setDrag] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -343,7 +349,7 @@ function DraftCard({ draft, submitted, sessionId, messageId, replaced }: { draft
   const issues: { index: number; errors: string[] }[] = draft.issues ?? [];
   const submit = useMutation({
     mutationFn: () => api(`/sessions/${sessionId}/messages/${messageId}/submit`, { method: "POST", body: "{}" }),
-    onSuccess: () => { toast({ title: "Submitted — building PAUSED", description: "Follow progress in Campaign Factory." }); qc.invalidateQueries({ queryKey: ["chat-messages", sessionId] }); },
+    onSuccess: () => { toast({ title: "Submitted — building PAUSED", description: "Follow progress on the Campaigns page." }); qc.invalidateQueries({ queryKey: ["chat-messages", sessionId] }); },
     onError: (e: Error) => toast({ title: "Not submitted", description: e.message, variant: "destructive" }),
   });
   const results: any[] = submitted?.results ?? [];
@@ -368,7 +374,7 @@ function DraftCard({ draft, submitted, sessionId, messageId, replaced }: { draft
         <div className="text-xs text-muted-foreground">Replaced by a newer draft below.</div>
       ) : submitted ? (
         <div className="flex items-center gap-2 text-xs text-green-700">
-          <CheckCircle2 className="h-4 w-4" /> Submitted by {submitted.by} · <Link href="/factory" className="underline">Open Campaign Factory</Link>
+          <CheckCircle2 className="h-4 w-4" /> Submitted by {submitted.by} · <Link href="/factory" className="underline">Open Campaigns</Link>
         </div>
       ) : (
         <div className="flex items-center gap-2">
@@ -401,7 +407,7 @@ const CLAUDE_PROMPTS = [
   "Optimize my live campaign <name>.",
   "Process factory tasks.",
 ];
-const PROJECT_INSTRUCTIONS = `You are our ads assistant. Always use the Digital Rubix connector tools. Create, edit and optimize campaigns only through the Campaign Factory (factory_submit_operations), then keep processing factory_next_brain_tasks until none remain. Everything is built PAUSED; the owner or a reviewer approves go-live in the panel. Ask one simple question at a time with a suggested answer. Use images uploaded in the panel (factory_list_uploads). Reply in Hinglish if I write Hinglish.`;
+const PROJECT_INSTRUCTIONS = `You are our ads assistant. Always use the Digital Rubix connector tools. Create, edit and optimize campaigns only through the Campaign Factory (factory_submit_operations), then keep processing factory_next_brain_tasks until none remain. Everything is built PAUSED; I switch new campaigns on myself in Google Ads / Meta (edits and optimisations are applied after approval in the panel). Ask one simple question at a time with a suggested answer. Use images uploaded in the panel (factory_list_uploads). Reply in Hinglish if I write Hinglish.`;
 
 export function ClaudeMode({ connectorUrl, brainWaiting, apiChat }: { connectorUrl: string; brainWaiting: number; apiChat?: boolean }) {
   return (
@@ -409,13 +415,13 @@ export function ClaudeMode({ connectorUrl, brainWaiting, apiChat }: { connectorU
       <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm">
         {apiChat
           ? <>The chat inside this panel is on. <a className="font-medium underline" href="/chat">Back to the panel chat</a>. This page shows the other way: chatting from the Claude app.</>
-          : <><b>Want the chat inside this panel?</b> Connect your own Claude Pro/Max plan here: <MyClaude /> Or the owner adds a free Gemini key in <a className="underline" href="/factory">Campaign Factory → AI keys</a>. Until then, use the Claude app as shown below.</>}
+          : <><b>Want the chat inside this panel?</b> Connect your own Claude Pro/Max plan here: <MyClaude /> Or the owner adds a free Gemini key in <a className="underline" href="/factory">Campaigns → Settings → AI keys</a>. Until then, use the Claude app as shown below.</>}
       </div>
       <div>
         <h1 className="flex items-center gap-2 text-2xl font-semibold"><Bot className="h-6 w-6" /> Chat with Claude</h1>
         <p className="text-sm text-muted-foreground">
           Your team chats in the <b>Claude app</b> (claude.ai, desktop or phone) on your Claude subscription, with our connector.
-          Claude can see your ad accounts, plan campaigns and send them to the Campaign Factory. Everything is built PAUSED; you switch new campaigns on yourself in Google Ads / Meta.
+          Claude can see your ad accounts, plan campaigns and send them to Campaigns. Everything is built PAUSED; you switch new campaigns on yourself in Google Ads / Meta.
         </p>
       </div>
 
@@ -542,7 +548,7 @@ export function MyClaude() {
         </button>
         <div className="flex justify-between"><span>2. Team Claude keys</span><span className={status?.engines?.claude ? "text-emerald-700" : "text-muted-foreground"}>{status?.engines?.claude ? `✓ ${status.engines.claude}` : "none"}</span></div>
         <div className="flex justify-between"><span>3. Gemini (backup)</span><span className={status?.engines?.gemini ? "text-emerald-700" : "text-muted-foreground"}>{status?.engines?.gemini ? `✓ ${status.engines.gemini}` : "none"}</span></div>
-        <div className="text-[10px] text-muted-foreground">The first one that works answers. Team keys and Gemini are added by the workspace owner in Campaign Factory → AI keys.</div>
+        <div className="text-[10px] text-muted-foreground">The first one that works answers. Team keys and Gemini are added by the workspace owner in Campaigns → Settings → AI keys.</div>
       </div>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">

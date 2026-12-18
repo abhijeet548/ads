@@ -3,6 +3,8 @@ import { explainError, looksTechnical } from "../utils/plainError.js";
 import { actorOf } from "../lib/team.js";
 import { processJob } from "../agentic/pipeline.js";
 import { ccIdentity, runBrainWork } from "../agentic/chat/claudeCode.js";
+import { callTool } from "../agentic/toolBridge.js";
+import { listWorkspaceAccounts } from "../agentic/chat/scope.js";
 import express, { Router, type Request, type Response } from "express";
 import { checkSheet, SHEET_FIELDS } from "../agentic/bulkSheet.js";
 import { randomUUID } from "crypto";
@@ -260,6 +262,51 @@ router.post("/runs/bulk-review", async (req, res) => {
     catch (e) { results.push({ id: run.id, ok: false, error: (e as Error).message }); }
   }
   res.json({ results });
+});
+
+// ─────────────── Performance (read only) ───────────────
+// Spend, clicks, leads per ad account that has campaigns in the panel. Reads only; cached 30 minutes.
+const perfCache = new Map<string, { at: number; data: unknown }>();
+const PERF_RANGES: Record<string, { google: string; meta: string }> = {
+  "7": { google: "LAST_7_DAYS", meta: "last_7d" }, "14": { google: "LAST_14_DAYS", meta: "last_14d" }, "30": { google: "LAST_30_DAYS", meta: "last_30d" },
+};
+const LEAD_ACTIONS = new Set(["lead", "onsite_conversion.lead_grouped", "offsite_conversion.fb_pixel_lead", "onsite_web_lead"]);
+
+router.get("/performance", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const days = PERF_RANGES[String(req.query.days ?? "7")] ? String(req.query.days ?? "7") : "7";
+  const key = `${user.id}:${days}`;
+  const hit = perfCache.get(key);
+  if (hit && req.query.fresh !== "1" && Date.now() - hit.at < 30 * 60_000) { res.json(hit.data); return; }
+  const { rows } = await pool.query(
+    `SELECT platform, ad_account_id, COUNT(*) FILTER (WHERE status = 'live' AND upper(coalesce(created_entities->'__snapshot'->'state'->'campaign'->>'effective_status',
+       created_entities->'__snapshot'->'state'->'campaign'->>'status', created_entities->>'liveStatus', 'ENABLED')) IN ('ENABLED','ACTIVE'))::int AS live, COUNT(*)::int AS total
+     FROM agent_runs WHERE user_id = $1 AND ad_account_id IS NOT NULL AND kind IN ('create','recreate','import')
+       AND status NOT IN ('cancelled','rejected') GROUP BY 1, 2`, [user.id]);
+  const known = await listWorkspaceAccounts(user.id).catch(() => []);
+  const ctx = { userId: user.id, allowGoLive: false };
+  const n = (v: unknown) => Number(String(v ?? "0").replace(/,/g, "")) || 0;
+  const accounts = await Promise.all(rows.map(async (r: any) => {
+    const acc = known.find((k) => k.platform === r.platform && k.id === r.ad_account_id);
+    const base = { platform: r.platform, id: r.ad_account_id, name: acc?.name ?? null, currency: acc?.currency ?? null, liveCampaigns: r.live, campaigns: r.total };
+    try {
+      if (r.platform === "google_ads") {
+        const out = await callTool(ctx, "google_get_account_performance_summary", { customerId: r.ad_account_id, dateRange: PERF_RANGES[days].google });
+        if (!out.ok || !out.json) return { ...base, error: out.text.slice(0, 300) };
+        const j = out.json as any;
+        return { ...base, spend: n(j.total_spend), clicks: n(j.clicks), impressions: n(j.impressions), leads: n(j.conversions) };
+      }
+      const out = await callTool(ctx, "meta_get_insights", { objectId: r.ad_account_id, datePreset: PERF_RANGES[days].meta });
+      if (!out.ok || !Array.isArray(out.json)) return { ...base, error: out.text.slice(0, 300) };
+      const list = out.json as any[];
+      return { ...base, spend: list.reduce((s, c) => s + n(c.spend), 0), clicks: list.reduce((s, c) => s + n(c.clicks), 0),
+        impressions: list.reduce((s, c) => s + n(c.impressions), 0),
+        leads: list.reduce((s, c) => s + (c.actions ?? []).filter((x: any) => LEAD_ACTIONS.has(x.action_type)).reduce((a: number, x: any) => a + n(x.value), 0), 0) };
+    } catch (e) { return { ...base, error: (e as Error).message.slice(0, 300) }; }
+  }));
+  const data = { days: Number(days), checkedAt: new Date().toISOString(), accounts };
+  perfCache.set(key, { at: Date.now(), data });
+  res.json(data);
 });
 
 // ─────────────── "Do it now": AI work on the person's own Claude plan ───────────────

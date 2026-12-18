@@ -94,7 +94,7 @@ export function plainStatus(r: PlainRun): { label: string; tone: Tone; next: str
   switch (r.status) {
     case "queued": return { label: "Starting", tone: "blue", next: "In line to start. Nothing to do.", icon: <Clock className="h-4 w-4" /> };
     case "running": return { label: change ? "Preparing change" : "Being built", tone: "blue", next: change ? "The system is preparing the change. Nothing to do." : "The system is planning and building it (PAUSED). This takes a few minutes.", icon: <Hammer className="h-4 w-4" /> };
-    case "awaiting_brain": return { label: "Waiting for AI", tone: "violet", next: "Waiting for the AI to write the plan and ads. Click “Do it now” at the top of Campaign Factory.", icon: <Sparkles className="h-4 w-4" /> };
+    case "awaiting_brain": return { label: "Waiting for AI", tone: "violet", next: "Waiting for the AI to write the plan and ads. Click “Do it now” at the top of the Campaigns page.", icon: <Sparkles className="h-4 w-4" /> };
     case "needs_input": return { label: "Needs your input", tone: "amber", next: "Something is missing or needs a decision. Open it to see what.", icon: <AlertTriangle className="h-4 w-4" /> };
     case "awaiting_review": return change
       ? { label: "Change ready", tone: "amber", next: "A change is ready. Check it and click Apply, or reject it.", icon: <AlertTriangle className="h-4 w-4" /> }

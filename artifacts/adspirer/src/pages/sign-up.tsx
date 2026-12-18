@@ -60,7 +60,7 @@ export default function SignUpPage() {
   }, []);
 
   useEffect(() => {
-    if (!authLoading && user) setLocation("/dashboard");
+    if (!authLoading && user) setLocation("/chat");
   }, [user, authLoading, setLocation]);
 
   const handleSubmit = async (e: React.FormEvent) => {

@@ -112,7 +112,7 @@ const CHANGE_KINDS = new Set(["edit", "optimize"]);
 export default function FactoryPage() {
   const [openRun, setOpenRun] = useState<string | null>(null);
   const live = useLiveUpdates();
-  const [tab, setTab] = useState("home");
+  const [tab, setTab] = useState(() => { const t = new URLSearchParams(window.location.search).get("tab"); return t && ["home", "new", "campaigns", "settings"].includes(t) ? t : "home"; });
   const [listGroup, setListGroup] = useState<Group | "all">("all");
   const { data: stats } = useQuery({ queryKey: ["agentic-stats"], queryFn: () => api("/stats"), refetchInterval: 60000 });
   const { data: runsData } = useQuery<{ runs: PlainRun[] }>({ queryKey: ["agentic-runs", "plain"], queryFn: () => api("/runs?limit=1000"), refetchInterval: 60000 });
@@ -126,7 +126,7 @@ export default function FactoryPage() {
     <div className="space-y-4 sm:space-y-6">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="flex items-center gap-2 text-2xl font-semibold"><Factory className="h-6 w-6" /> Campaign Factory</h1>
+          <h1 className="flex items-center gap-2 text-2xl font-semibold"><Factory className="h-6 w-6" /> Campaigns</h1>
           <p className="text-sm text-muted-foreground">Tell it what you need. It builds the campaign PAUSED and checks it. You switch it on yourself in Google Ads or Meta.</p>
         </div>
         <span className="text-xs text-muted-foreground">{live ? "● Updates live" : "○ Reconnecting…"}</span>
@@ -843,7 +843,7 @@ function AiKeys() {
     <div className="space-y-4">
     <div className="grid gap-3 rounded-lg border bg-muted/50 p-3 text-sm md:grid-cols-3">
       <div><div className="font-medium">Panel chat (Ads Assistant)</div><p className="text-muted-foreground">Runs on <b>Claude Code</b>. Order for each person: (1) their own Claude plan (My Claude, in the chat), (2) <b>Claude keys added here</b>, shared by your team, used one after another if one runs out, (3) Gemini keys as backup.</p></div>
-      <div><div className="font-medium">Campaign Factory (AI work)</div><p className="text-muted-foreground">Runs on your <b>Claude subscription</b> through the connector: open Claude and say "Process factory tasks" when the Factory says it is waiting.</p></div>
+      <div><div className="font-medium">Campaigns (AI work)</div><p className="text-muted-foreground">Runs on your <b>Claude subscription</b> through the connector: open Claude and say "Process factory tasks" when the Factory says it is waiting.</p></div>
       <div><div className="font-medium">Free Gemini key (2 min)</div><p className="text-muted-foreground">Open <a className="underline" href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer">aistudio.google.com → Get API key</a> → Create API key → copy → paste here with provider "Google Gemini". Free tier: Google may use the chats to improve its products, so avoid personal data of customers in chat.</p></div>
     </div>
     <div className="grid gap-4 lg:grid-cols-3">

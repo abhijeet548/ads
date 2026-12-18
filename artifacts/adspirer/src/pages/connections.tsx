@@ -932,40 +932,20 @@ export default function ConnectionsPage() {
 
   return (
     <div className="w-full space-y-6 min-w-0 pb-16">
-      {/* Executive Looker Studio BI Banner */}
-      <div className="rounded-2xl border border-emerald-200/80 dark:border-emerald-800/80 bg-gradient-to-r from-emerald-50/70 via-teal-50/40 to-white dark:from-emerald-950/30 dark:via-zinc-900 dark:to-zinc-900 p-4 sm:p-5 flex items-start gap-3.5 shadow-2xs">
-        <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-          <BarChart3 className="w-5 h-5" />
-        </div>
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
-              Looker Studio BI Hub &mdash; 1-Click Executive Reporting
-            </h2>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-950 px-2 py-0.2 rounded-full border border-emerald-200/60 dark:border-emerald-800">
-              Automatic Sync
-            </span>
-          </div>
-          <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-1 leading-relaxed">
-            Every connected customer account automatically unlocks pre-wired Looker Studio executive reporting dashboards for cross-channel ROAS, wasted spend, and campaign performance. GA4 dashboards are also linked automatically.
-          </p>
-        </div>
-      </div>
-
       {/* Page Title & Platform Icons Row */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <h1 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
-              Connected Ad Accounts
+              Ad accounts
             </h1>
             <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/60 dark:border-emerald-800 rounded-full px-2.5 py-0.5">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              Live Tools Online
+              Connected
             </span>
           </div>
           <p className="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 mt-1">
-            Manage credentials, OAuth tokens, and MCP tool coverage across Google, Meta, LinkedIn and TikTok. Microsoft, Amazon and ChatGPT Ads are coming soon.
+            Connect Google and Meta (LinkedIn and TikTok too) once. The AI then works only on the accounts you choose in each chat. Connecting does not change or spend anything.
           </p>
         </div>
 
@@ -1000,7 +980,7 @@ export default function ConnectionsPage() {
         <div className="rounded-2xl border border-dashed border-zinc-300 dark:border-zinc-800 p-8 text-center bg-white dark:bg-zinc-900">
           <Link2 className="w-8 h-8 text-zinc-400 mx-auto mb-3" />
           <p className="font-semibold text-zinc-800 dark:text-zinc-200">No platforms connected yet</p>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">Connect at least one ad platform to start using conversational AI agents.</p>
+          <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">Connect at least one ad account so the AI can see your campaigns. Click Connect on Google Ads or Meta below.</p>
         </div>
       )}
 

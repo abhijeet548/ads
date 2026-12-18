@@ -95,7 +95,7 @@ artifacts/adspirer/src/pages/factory.tsx     Campaign Factory UI (batches, runs,
 
 Fixed existing bugs: Google API v20 (sunset) → v26 configurable; image upload sent invalid `LOGO` type and wrong MIME format; RDA reused landscape images as square; Meta always sent no Special Ad Category; Meta ad set budget description wrong (paise, not rupees); a template string in the Google OAuth route never interpolated.
 
-Known gaps: YouTube playbook still uses a legacy Video Action tool (use Demand Gen); PMax images are not yet attached by the engine (needs asset-group image linking); nothing has been tested against live ad accounts yet.
+Known gaps (closed 18 Dec 2026, see "Live test round" below): YouTube now builds via Demand Gen video; PMax attaches images/logo; live-tested on Google.
 
 ## Round 3 (17 Dec 2026)
 - All 88 trainer rules approved → encoded in playbooks (rule IDs P/B/G/X/M/R/O in `playbooks/defaults.ts`) + B7 budget warnings.
@@ -264,3 +264,23 @@ at `/chat` (anyone with a panel login, e.g. agency employees without Claude).
   vowels, word list for common words and ad terms). Each pause = a sentence: "?" for question words (kya, kaise,
   kitna, what, how, is…), "." otherwise; spoken commands "question mark", "full stop", "comma", "nayi line".
 - No key, no server call, no audio stored. Not available in Firefox (mic hidden). The AI-voice variant was removed.
+
+
+## Live test round (18 Dec 2026)
+
+End-to-end tests on real accounts (Google 710-488-0929 under MCC Neil; Meta "Backup Business - 104"), all PAUSED.
+- Google Search, PMax, Demand Gen image, YouTube (Demand Gen video) and a revision ("revise") all build and pass
+  the go-live preflight. Nothing was approved; test campaigns are named "TEST - …".
+- Google API v26 fixes: campaign dates (`start_date_time`), non-shared budgets (`explicitlyShared: false`; PMax and
+  Demand Gen reject shared), keyword planner seed oneof, ~12 GAQL queries, search themes / audience signal shapes,
+  bid simulation, auction insights (allowlist only → own impression share fallback).
+- PMax tool: text assets first, then budget + campaign + asset group + all links in one atomic `googleAds:mutate`.
+- New `google_create_demandgen_video_ad`; `google_create_youtube_campaign` is retired (explains the Demand Gen route).
+- Revisions: the build stage picks a free campaign name (`v2`, `v3`…) because Google rejects duplicate names.
+- Meta: Factory targets the brief's cities/regions (research `metaLocations`, validator R1 check, compliance uses
+  the cities' countries); `is_adset_budget_sharing_enabled=false` is now required on ad-set-budget campaigns;
+  errors show Meta's detail and subcode. Lead forms need the `pages_manage_ads` permission (requested on connect).
+- Token refresh for LinkedIn / Amazon / Microsoft (`lib/oauthRefresh.ts`); reconnect banner 14 days before a
+  non-refreshable token (Meta) expires.
+- Not live-tested: Meta builds (the connected Facebook profile is temporarily blocked by Meta, subcode 1404078),
+  optimize runs (need live spend data).

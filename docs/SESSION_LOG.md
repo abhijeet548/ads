@@ -231,15 +231,25 @@ broad scopes) with a new classic token with only "repo".
 - Secrets (passwords, keys, tokens) are never pasted in chat — he types them on the server.
 - Prefers step-by-step instructions with copy-paste commands and screenshots for checking.
 
-## Open items / next steps (checked 18 Dec 2026)
-1. Owner: change the admin password (gaurav@, shared in chat; never changed since the seed).
-2. Owner: replace the mirror GitHub token (pasted in chat, very broad scopes) with a "repo"-only token in
-   /root/.config/drx/mirror-token.
-3. **No backups yet**: Postgres and /opt/ads/uploads are not backed up anywhere. Set up a daily dump + off-server copy.
-4. First paused test builds (one Google Search, one Meta Leads) from a real brief, run through the panel chat.
-5. Team chat engine: workspace has no AI keys (0). Team members need their own My Claude, or the owner adds Claude
-   API keys (team pool) / a Gemini key in Campaign Factory → AI keys. No team members added yet.
-6. Meta token expires 15 Feb 2027 → reconnect before then (consider an in-app reminder).
-7. Server's own Claude Code login (maintenance sessions) expires 16 Jan 2027 → `claude` + `/login`.
-8. Later: PMax image linking, Demand Gen video ads, replace legacy YouTube tool; token refresh for
-   LinkedIn/TikTok/Amazon/Microsoft.
+## Session 18 Dec 2026 (night) — live end-to-end tests, platform completion
+- Daily backups: `scripts/backup.sh` (pg_dump + uploads + .env, 14 days, /var/backups/drx, cron 02:30); restore tested.
+- Live tests on Google 710-488-0929 (MCC Neil) and Meta act_1222037666228877 ("Backup Business - 104"). See
+  AGENTIC_ENGINE.md "Live test round" for every fix (Google v26, PMax rebuild, Demand Gen video, Meta city targeting,
+  revision names, token refresh, reconnect banner, campaign names in Factory lists).
+- Built PAUSED in Google 710-488-0929 (all "TEST - …"): Search (v1 superseded + v2), PMax, Demand Gen, Video.
+  Nothing approved/enabled.
+- Meta builds blocked by Meta: "Your account is restricted — temporarily blocked" (subcode 1404078) on the connected
+  profile (Gaurav Chopra). Two Meta test runs closed as rejected with that note.
+
+## Open items / next steps (updated 18 Dec 2026 night)
+1. Owner: change the admin password (gaurav@) — still the one shared in chat (verified it still works).
+2. Owner: replace the mirror GitHub token with a "repo"-only token in /root/.config/drx/mirror-token.
+3. Owner: Meta — (a) check Business Support Home → Account quality for the temporary block on Gaurav's profile;
+   (b) in the Meta app (developers.facebook.com → app → Use cases → Ads) add permission `pages_manage_ads`;
+   (c) then reconnect Meta in /connections (needed for lead forms; also resets the 15 Feb 2027 expiry).
+   Reconnecting before (b) shows "Invalid Scopes" (fallback: set META_OAUTH_SCOPES in .env without it).
+4. After Meta works: rerun Meta Traffic + Meta Leads tests (city targeting), then delete all "TEST - …" campaigns.
+5. Owner review: the 4 Google TEST runs in /factory → Review queue (reject them, or tell Claude to delete them).
+6. Team chat engine: workspace has no AI keys; add Claude API keys / a Gemini key in Factory → AI keys; add team.
+7. Server Claude Code login expires 16 Jan 2027 → `claude` + `/login`.
+8. Later: optimize runs need a live campaign with spend to test; Google auction insights need API allowlisting.

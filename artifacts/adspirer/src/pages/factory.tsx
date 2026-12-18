@@ -122,7 +122,7 @@ export default function FactoryPage() {
         <div>
           <h1 className="text-2xl font-semibold flex items-center gap-2"><Factory className="h-6 w-6" /> Campaign Factory</h1>
           <p className="text-sm text-muted-foreground">
-            Agents plan, write and build campaigns PAUSED, following your playbooks. Nothing goes live without your review.
+            Agents plan, write and build campaigns PAUSED, following your playbooks. You switch new campaigns on yourself in Google Ads / Meta.
           </p>
         </div>
         <div className="flex flex-wrap gap-1.5 text-xs sm:gap-2 sm:text-sm">
@@ -436,7 +436,7 @@ function Preflight({ run, onRecheck, onConfirmQr, pending }: { run: any; onReche
   return (
     <div className={`rounded border p-2 text-xs ${pf && !pf.ok ? "border-red-300 bg-red-50" : "border-slate-200"}`}>
       <div className="mb-1 flex items-center justify-between">
-        <b>Go-live checklist {pf ? (pf.ok ? "— clear" : "— fix the ❌ items before approving") : "— not run yet"}</b>
+        <b>Launch checklist {pf ? (pf.ok ? "— clear" : "— fix the ❌ items before you turn it on") : "— not run yet"}</b>
         <Button size="sm" variant="ghost" onClick={onRecheck} disabled={pending}>Re-check</Button>
       </div>
       {pf && (
@@ -449,7 +449,7 @@ function Preflight({ run, onRecheck, onConfirmQr, pending }: { run: any; onReche
           I checked: RERA QR code is on all images
         </Button>
       )}
-      {pf && <div className="mt-1 text-muted-foreground">Checked {new Date(pf.checkedAt).toLocaleString()}. Approving re-runs these checks on live data.</div>}
+      {pf && <div className="mt-1 text-muted-foreground">Checked {new Date(pf.checkedAt).toLocaleString()}. Re-check reads the ad account again.</div>}
     </div>
   );
 }

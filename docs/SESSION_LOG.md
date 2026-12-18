@@ -335,6 +335,15 @@ broad scopes) with a new classic token with only "repo".
     "I turned it on — check now" button → POST /api/agentic/runs/:id/check-live. Edits/optimisations: "Apply changes".
   - Chat delete needs the admin password (workspace owner's, or the person's own if admin); 5 wrong tries → 10-min
     block; new `components/confirm-dialog.tsx` (styled popup, show/hide password, inline error) used for it.
+  - Test cleanup (18 Dec): all 9 test runs (+ events/jobs/approvals/brain tasks), 8 test batches and 3 test sheet files
+    removed from the panel (backup first: /var/backups/drx/pre-test-cleanup-20261218-1106.sql). The 5 older TEST
+    campaigns in Google 7104880929 were already REMOVED there.
+  - Google end-to-end test run via the connector (MCP /mcp/sse, temporary API key, deleted after): strategy → keyword
+    research (real Keyword Planner data) → compose (validator caught an ALL-CAPS "TEST" headline; fixed) → validate →
+    build. Campaign 24644047379 "TEST - Digital Rubix - Google test run - Search" (7104880929) built PAUSED ₹500/day:
+    3 ad groups, 17 keywords, 3 RSAs, 6 sitelinks, 6 callouts; launch checklist all green; approve refused; duplicate
+    resubmit refused; check-now keeps it "Built PAUSED". Kept PAUSED for the owner to look at; remove after review.
+    Fixed: B7 budget note was in USD → now in account currency (₹); go-live wording → "Launch checklist".
 
 ## Open items / next steps (updated 18 Dec 2026 night)
 1. Owner: change the admin password (gaurav@) — still the one shared in chat (verified it still works).

@@ -134,7 +134,11 @@ export function applyCompliance(platform: string, brief: Brief, specIn: unknown)
     const usd = brief.dailyBudget * rate;
     const adSets = Array.isArray(spec.adSets) ? spec.adSets.length : 1;
     const min = platform === "meta_ads" ? 5 * adSets : /display/.test(String(brief.campaignType)) ? 5 : 10;
-    if (usd < min) warnings.push(`B7: daily budget ≈ $${usd.toFixed(2)} is below the ~$${min} minimum guidance for this campaign type; delivery may be very limited.`);
+    // Shown in the account's own currency (never USD for an INR account).
+    const cur = (brief.currency ?? "").toUpperCase();
+    const fmt = (n: number) => cur === "INR" ? `₹${Math.round(n).toLocaleString("en-IN")}` : `${cur} ${n.toFixed(2)}`;
+    const minLocal = min / rate;
+    if (usd < min) warnings.push(`B7: daily budget ${fmt(brief.dailyBudget)} is below the ~${fmt(minLocal)}/day minimum guidance for this campaign type; delivery may be very limited.`);
   }
 
   // ── Meta financial / investment ──

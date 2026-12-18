@@ -269,7 +269,7 @@ export async function processJob(job: Job): Promise<void> {
       }
 
       await updateRun(run.id, { createdEntities: entities, status: "awaiting_review", stage: "review" });
-      await log("info", "Built PAUSED. Waiting for human review before go-live.");
+      await log("info", CHANGE_KINDS.has(run.kind) ? "Built PAUSED. Waiting for review." : "Built PAUSED. Check it, then turn it on yourself in Google Ads / Meta when ready.");
       return;
     }
 

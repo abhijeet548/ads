@@ -23,7 +23,17 @@ interface Announcement {
   title: string;
   message: string;
   type: string;
+  href?: string;
   createdAt?: string;
+}
+
+function ago(iso?: string) {
+  if (!iso) return "";
+  const m = Math.round((Date.now() - new Date(iso).getTime()) / 60_000);
+  if (m < 1) return "just now";
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  return h < 24 ? `${h} h ago` : `${Math.round(h / 24)} d ago`;
 }
 
 const TYPE_ICONS: Record<string, any> = {
@@ -60,11 +70,12 @@ export function NotificationsPopover({
         <button
           type="button"
           className="relative w-9 h-9 rounded-xl border border-border flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors shadow-2xs"
-          title="Notifications"
+          title={unreadCount ? `${unreadCount} notification${unreadCount > 1 ? "s" : ""}` : "Notifications"}
+          aria-label="Notifications"
         >
           <Bell className="w-4 h-4" />
           {unreadCount > 0 && (
-            <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-blue-600 ring-2 ring-white dark:ring-zinc-900" />
+            <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-primary text-primary-foreground text-[10px] font-bold leading-[18px] text-center ring-2 ring-card">{unreadCount > 9 ? "9+" : unreadCount}</span>
           )}
         </button>
       </PopoverTrigger>
@@ -77,7 +88,7 @@ export function NotificationsPopover({
           <div className="flex items-center gap-2">
             <span className="font-semibold text-xs text-foreground">Notifications</span>
             {unreadCount > 0 && (
-              <Badge className="text-[10px] bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300 border-0 px-1.5 py-0">
+              <Badge className="text-[10px] bg-primary/10 text-primary border-0 px-1.5 py-0">
                 {unreadCount} new
               </Badge>
             )}
@@ -89,7 +100,7 @@ export function NotificationsPopover({
             <div className="p-8 text-center text-muted-foreground space-y-1.5">
               <CheckCircle2 className="w-6 h-6 mx-auto text-emerald-500/80 mb-2" />
               <p className="font-medium text-foreground text-xs">All caught up!</p>
-              <p className="text-[11px]">No active system alerts or pending notices.</p>
+              <p className="text-[11px]">Nothing needs you right now. Campaigns to review, failed builds and connection problems show up here.</p>
             </div>
           ) : (
             announcements.map((ann) => {
@@ -97,16 +108,20 @@ export function NotificationsPopover({
               const style = TYPE_STYLES[ann.type] ?? TYPE_STYLES.info;
 
               return (
-                <div key={ann.id} className="p-3.5 flex items-start gap-3 hover:bg-muted transition-colors">
+                <div key={ann.id} className={cn("p-3.5 flex items-start gap-3 hover:bg-muted transition-colors", ann.href && "cursor-pointer")}
+                  role={ann.href ? "link" : undefined} tabIndex={ann.href ? 0 : undefined}
+                  onClick={() => { if (ann.href) { setOpen(false); window.history.pushState(null, "", ann.href); window.dispatchEvent(new PopStateEvent("popstate")); } }}
+                  onKeyDown={(e) => { if (ann.href && e.key === "Enter") (e.currentTarget as HTMLElement).click(); }}>
                   <div className={cn("w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border", style)}>
                     <IconComponent className="w-3.5 h-3.5" />
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="font-semibold text-foreground text-xs">{ann.title}</p>
                     <p className="text-[11px] text-muted-foreground mt-0.5 leading-relaxed">{ann.message}</p>
+                    {ann.createdAt && <p className="text-[10px] text-muted-foreground/80 mt-1">{ago(ann.createdAt)}</p>}
                   </div>
                   <button
-                    onClick={() => onDismiss(ann.id)}
+                    onClick={(e) => { e.stopPropagation(); onDismiss(ann.id); }}
                     className="text-muted-foreground hover:text-foreground p-1 rounded-md"
                     title="Dismiss"
                   >
@@ -120,10 +135,11 @@ export function NotificationsPopover({
 
         <div className="p-2.5 border-t border-border bg-muted/50 text-center">
           <a
-            href="/admin?tab=alerts"
-            className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+            href="/factory"
+            onClick={(e) => { e.preventDefault(); setOpen(false); window.history.pushState(null, "", "/factory"); window.dispatchEvent(new PopStateEvent("popstate")); }}
+            className="text-[11px] font-semibold text-primary hover:underline"
           >
-            View Alert History &rarr;
+            Open Campaigns &rarr;
           </a>
         </div>
       </PopoverContent>

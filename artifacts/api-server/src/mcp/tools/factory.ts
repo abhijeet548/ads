@@ -164,7 +164,7 @@ export function registerFactoryTools(server: McpServer, auth: AuthContext) {
 
   server.tool(
     "factory_list_uploads",
-    "List images and files uploaded in the Digital Rubix panel (Ads Assistant page) by this team, newest first, with public image URLs to put in a brief's imageUrls / squareImageUrls / logoUrl. Use this when the user says they uploaded images (images attached in this chat cannot be used by the ad platforms directly). Filter by part of the file name, e.g. the project name.",
+    "List images, videos and files uploaded in the Digital Rubix panel chat by this team, newest first, with the project each was uploaded for and public URLs to put in a brief's imageUrls / squareImageUrls / logoUrl / videoUrls. Use only files whose project matches the campaign (the server refuses another project's files). Filter by project or file name.",
     { search: z.string().max(100).optional(), imagesOnly: z.boolean().default(true), limit: z.number().int().min(1).max(200).default(50) },
     async ({ search, imagesOnly, limit }) => {
       const team = await db.select({ id: users.id }).from(users).where(eq(users.teamOwnerId, auth.userId));
@@ -172,10 +172,10 @@ export function registerFactoryTools(server: McpServer, auth: AuthContext) {
       const rows = await db.select().from(chatFiles).where(inArray(chatFiles.userId, owners)).orderBy(desc(chatFiles.createdAt)).limit(1000);
       const q = (search ?? "").toLowerCase().trim();
       const out = rows
-        .filter((f) => (!imagesOnly || f.publicUrl) && (!q || f.name.toLowerCase().includes(q)))
+        .filter((f) => (!imagesOnly || f.publicUrl) && (!q || f.name.toLowerCase().includes(q) || (f.project ?? "").toLowerCase().includes(q)))
         .slice(0, limit)
-        .map((f) => ({ name: f.name, type: f.mime, sizeKb: Math.round(f.size / 1024), url: f.publicUrl ?? undefined, uploadedAt: f.createdAt }));
-      if (!out.length) return text(`No uploads${q ? ` matching "${search}"` : ""}. Ask the user to upload images at ${(process.env.PUBLIC_URL ?? "").replace(/\/$/, "")}/chat (Upload images), named with the project name.`);
+        .map((f) => ({ name: f.name, project: f.project ?? "(not tagged: ask which project)", type: f.mime, sizeKb: Math.round(f.size / 1024), url: f.publicUrl ?? undefined, uploadedAt: f.createdAt }));
+      if (!out.length) return text(`No uploads${q ? ` matching "${search}"` : ""}. Ask the user to upload them in the panel chat at ${(process.env.PUBLIC_URL ?? "").replace(/\/$/, "")}/chat and choose the project they are for.`);
       return text(out);
     },
   );

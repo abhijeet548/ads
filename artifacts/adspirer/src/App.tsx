@@ -18,6 +18,7 @@ import SignInPage from "@/pages/sign-in";
 import OnboardingPage from "@/pages/onboarding";
 import PromptsPage from "@/pages/prompts";
 import SkillsPage from "@/pages/skills";
+import LibraryPage from "@/pages/library";
 import FactoryPage from "@/pages/factory";
 import ChatPage from "@/pages/chat";
 import TeamPage from "@/pages/team";
@@ -103,6 +104,9 @@ function AppRoutes() {
       <Route path="/terms" component={TermsPage} />
       <Route path="/onboarding">
         {() => <ProtectedRoute component={OnboardingPage} ownerOnly />}
+      </Route>
+      <Route path="/library">
+        {() => <ProtectedRoute component={LibraryPage} />}
       </Route>
       <Route path="/chat">
         {() => <ProtectedRoute component={ChatPage} />}

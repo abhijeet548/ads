@@ -34,11 +34,13 @@ export const chatFiles = pgTable("chat_files", {
   mime: varchar("mime", { length: 120 }).notNull(),
   size: integer("size").notNull(),
   storedName: varchar("stored_name", { length: 80 }).notNull(),
-  publicUrl: varchar("public_url", { length: 500 }),           // images only (usable as ad creatives)
+  publicUrl: varchar("public_url", { length: 500 }),           // images and videos (usable as ad creatives)
+  project: varchar("project", { length: 120 }),               // which project/campaign the uploader said it is for
+  sessionId: varchar("session_id", { length: 36 }),           // chat it was uploaded in
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
-export interface ChatAttachment { fileId: string; name: string; mime: string; size: number; url?: string }
+export interface ChatAttachment { fileId: string; name: string; mime: string; size: number; url?: string; project?: string }
 export type ChatSession = typeof chatSessions.$inferSelect;
 export type ChatMessage = typeof chatMessages.$inferSelect;
 export type ChatFile = typeof chatFiles.$inferSelect;

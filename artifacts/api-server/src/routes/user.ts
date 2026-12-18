@@ -177,6 +177,50 @@ router.get("/announcements", requireSession, async (_req, res) => {
   res.json({ announcements: list });
 });
 
+// Bell: real things that need this person (campaigns to review, failed builds, AI steps waiting, broken connections)
+// plus the admin's team announcements. Ids change when the state changes, so a dismissed item comes back if it gets worse.
+router.get("/notifications", requireSession, async (req, res) => {
+  const user = await getSessionUser(req);
+  if (!user) { res.status(401).json({ error: "Unauthorized" }); return; }
+  const { actorOf } = await import("../lib/team.js");
+  const { pool } = await import("@workspace/db");
+  const a = await actorOf(user);
+  type Item = { id: string; title: string; message: string; type: "info" | "warning" | "success" | "error"; href?: string; createdAt?: string };
+  const items: Item[] = [];
+  const name = (b: any) => String(b?.projectName || b?.product || b?.businessName || "Campaign");
+  const [review, failed, brain, conns, ann] = await Promise.all([
+    pool.query<{ id: string; brief: any; updated_at: Date }>(`SELECT id, brief, updated_at FROM agent_runs WHERE user_id = $1 AND status = 'awaiting_review' ORDER BY updated_at DESC LIMIT 20`, [a.workspaceId]),
+    pool.query<{ id: string; brief: any; error: string | null; updated_at: Date }>(`SELECT id, brief, error, updated_at FROM agent_runs WHERE user_id = $1 AND status = 'failed' AND updated_at > NOW() - INTERVAL '7 days' ORDER BY updated_at DESC LIMIT 5`, [a.workspaceId]),
+    pool.query<{ n: number; last: Date | null }>(`SELECT COUNT(*)::int AS n, MAX(updated_at) AS last FROM brain_tasks WHERE user_id = $1 AND status IN ('pending','rejected')`, [a.workspaceId]),
+    pool.query<{ id: number; platform: string; account_name: string | null; token_expires_at: Date | null; has_refresh: boolean }>(
+      `SELECT id, platform, account_name, token_expires_at, (refresh_token IS NOT NULL AND refresh_token <> '') AS has_refresh FROM connected_accounts WHERE user_id = $1`, [a.workspaceId]),
+    db.select().from(systemAnnouncements).where(eq(systemAnnouncements.active, true)).orderBy(desc(systemAnnouncements.createdAt)).limit(5),
+  ]);
+  if (review.rows.length) {
+    const r = review.rows;
+    items.push({ id: `review:${r.map((x) => x.id.slice(0, 8)).sort().join(",")}`, type: "info", href: "/factory",
+      title: r.length === 1 ? `${name(r[0].brief)} is ready for your review` : `${r.length} campaigns are ready for your review`,
+      message: "Built PAUSED. Check them on the Campaigns page, then switch them on yourself in Google Ads / Meta.", createdAt: r[0].updated_at.toISOString() });
+  }
+  for (const r of failed.rows) items.push({ id: `failed:${r.id}`, type: "error", href: "/factory", title: `${name(r.brief)}: build stopped`,
+    message: (r.error ?? "Open it on the Campaigns page to see why and retry.").slice(0, 200), createdAt: r.updated_at.toISOString() });
+  const n = brain.rows[0]?.n ?? 0;
+  if (n) items.push({ id: `brain:${n}`, type: "warning", href: "/chat", title: `${n} AI step${n > 1 ? "s are" : " is"} waiting`,
+    message: "Open the chat (or the Claude app with our connector) and say \"continue\" so the campaign keeps building.", createdAt: brain.rows[0]?.last?.toISOString() });
+  const now = Date.now();
+  for (const c of conns.rows) {
+    if (!c.token_expires_at || c.has_refresh) continue;   // Google refreshes itself; only tokens without refresh can run out
+    const left = c.token_expires_at.getTime() - now;
+    if (left > 7 * 864e5) continue;
+    const label = c.platform.replace(/_ads$/, "").replace(/^\w/, (x) => x.toUpperCase());
+    items.push({ id: `conn:${c.id}:${left < 0 ? "x" : "s"}`, type: left < 0 ? "error" : "warning", href: "/connections",
+      title: left < 0 ? `${label} connection has expired` : `${label} connection expires in ${Math.max(1, Math.ceil(left / 864e5))} day(s)`,
+      message: `Reconnect ${c.account_name ?? label} on the Connections page so campaigns keep working.` });
+  }
+  for (const x of ann) items.push({ id: `ann:${x.id}`, type: (["info", "warning", "success", "error"].includes(x.type) ? x.type : "info") as Item["type"], title: x.title, message: x.message, createdAt: x.createdAt?.toISOString() });
+  res.json({ notifications: items });
+});
+
 router.post("/platform-request", requireSession, async (req, res) => {
   const user = await getSessionUser(req);
   if (!user) { res.status(401).json({ error: "Unauthorized" }); return; }

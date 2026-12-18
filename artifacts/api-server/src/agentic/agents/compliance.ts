@@ -63,7 +63,8 @@ export function applyCompliance(platform: string, brief: Brief, specIn: unknown)
       if (REPEATED_PUNCT.test(value)) errors.push(`${at}: repeated punctuation is not allowed on Google ("${value}")`);
       const noRera = brief.reraNumber ? value.split(brief.reraNumber).join(" ") : value;
       if (PHONE.test(noRera)) errors.push(`${at}: phone numbers are not allowed in Google ad text — the call asset carries the number`);
-      const shouty = value.split(/\s+/).filter((w) => w.length >= 4 && /^[A-Z]+$/.test(w.replace(/[^A-Za-z]/g, "")) && !ALLOWED_CAPS.has(w.replace(/[^A-Za-z]/g, "")));
+      // The RERA number and other codes with digits (PRM/KA/RERA/1251/..., P51800012345) are registrations, not shouting.
+      const shouty = noRera.split(/\s+/).filter((w) => w.length >= 4 && !/\d/.test(w) && /^[A-Z]+$/.test(w.replace(/[^A-Za-z]/g, "")) && !ALLOWED_CAPS.has(w.replace(/[^A-Za-z]/g, "")));
       if (shouty.length) errors.push(`${at}: avoid all-caps words (${shouty.join(", ")}) — Google editorial policy`);
       if (/headlines|linkText|callouts/.test(at) && value.includes("!")) errors.push(`${at}: no exclamation marks in headlines/short assets on Google`);
     }

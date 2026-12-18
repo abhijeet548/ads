@@ -401,3 +401,23 @@ broad scopes) with a new classic token with only "repo".
   - Prompt library in sync with tools (18 Dec): prompts moved to api-server/src/mcp/promptLibrary.ts (270 prompts, all 268 tools); GET /api/user/prompt-library builds from createToolCatalog(): curated prompts per tool, auto prompt from the description for any new tool, stale prompts dropped, warning logged if out of sync. All $ prompts rewritten in ₹ with Indian examples; create prompts say paused; Google/Meta enable prompts are readiness checks ("you switch it on in Google Ads / Meta", badge), apply_recommendation badge "runs only after your approval". 41 tools that had no prompt now have one (monitors, rules, profile, reports, factory, call/message extensions, audiences, Demand Gen, tracking). get_usage_status no longer talks about plans/quota. Prompts page loads from the API, "Ask in chat" button per prompt (tested desktop+iPhone; 7 empty test chats deleted).
   - Tool sync guard (18 Dec): scripts/check-tool-sync.mjs (pnpm check:tools, runs first in pnpm typecheck, so on every deploy) fails if a tool has no prompt, a prompt names a removed tool, or any file names a non-existent tool. Fixed 47 wrong tool names: Help (docs) hard-coded tool lists removed, now live from /api/user/prompt-library (tools + short desc per platform); Setup count live (268, was "253"); setup/skills list_user_skills -> get_user_skills, amazon_analyze_acos -> amazon_find_wasted_spend, chatgpt_get_campaign_status -> chatgpt_get_performance; utilities amazon_search_terms_report fixed; scope.ts dead google_get_account_hierarchy removed; connector system prompt no longer says "250+". CLAUDE.md rule added.
   - UI rehaul (18 Dec, UI fork): brand-token codemod across 24 frontend files (zinc/white hardcodes -> bg-card/bg-muted/border-border/text-foreground/text-muted-foreground; 188 dark variants added to light tint boxes), so dark mode is navy-on-brand, no white/grey boxes. Chat: user bubble brand blue, assistant markdown readable in dark (prose-invert), mobile chat list opaque, footer wording (switch on yourself). Layout: Home -> chat, simple "Panel online" footer. Admin: payments/Social Login wording and dead plan code removed, link colours fixed. Settings: self-delete removed (ask admin on Team). Privacy wording without quota/subscription. New-campaign form + CSV templates: builderName, projectName, sublocation, propertyType, maxCpc (₹). Audit desktop+iPhone light+dark: grey/white-in-dark 18 -> 0, overflow 0, page errors 0.
+  - Google Search team process (18 Dec, trainer doc): playbook google_search v3 = rules T1-T10 (docs/TRAINER_RULES.md) +
+    code layer agents/process.ts (real-estate briefs): campaign BRAND_{builder}_{project}_search, ad groups
+    {builder}_{project}_{theme} (up to 20), all PHRASE, Manual CPC ₹63 (brief maxCpc overrides; non-INR flagged),
+    paths site-visit/enquire-now, sitelinks LP#1..#n, business name + logo + project photos via new tool
+    google_add_campaign_brand_assets. New brief/sheet fields: builderName, projectName, sublocation, propertyType, maxCpc.
+    Not copied on purpose: ₹0.01 budget trick, broad-then-phrase, internet photos. Test on dummy Google 7104880929:
+    campaign 24639766716 BRAND_test_drx_demo_search built PAUSED (6 ad groups, logo + business name linked) — remove
+    after owner review. Bug found + fixed: RERA numbers in capitals (PRM/KA/RERA/...) were flagged as ALL-CAPS.
+  - Owner rule (18 Dec): connected accounts are live client accounts — no campaign changes/tests there; tests only on
+    dummy account 7104880929 with digitalrubix.co links.
+  - Chat uploads (18 Dec): photos, videos (MP4/MOV/WebM ≤95 MB; nginx 100m) and docs in chat; content sniffing (fake
+    files refused); each photo/video is tagged with its project in the composer (required, or "only to show, not for
+    ads"); chat_files.project/session_id. Wrong-photo guard (agentic/mediaGuard.ts, in preSubmitChecks): a panel
+    upload in a brief must be the team's own, the right kind, tagged, and tagged for this campaign's project —
+    otherwise refused (tested). New Library page (/library, side menu) with project groups, retag, delete; the AI
+    is told each file's project. "Use the Claude app instead · upload images" link removed from chat.
+  - Bell = real notifications (GET /api/user/notifications): campaigns to review, failed builds (7 days), AI steps
+    waiting, connections without refresh about to expire, admin announcements; click opens the page.
+    Search (Ctrl+K) now also finds campaigns (/factory?run=), chats (/chat?c=) and project files (/library?q=).
+    Administration: "Report templates" (Looker) tab removed. Dark-mode brand blue 61% -> 57% (contrast).

@@ -4,16 +4,18 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { Link } from "wouter";
+import { Link, useSearch } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
-import { Copy, Menu, Bot, FileText, Image as ImageIcon, Loader2, Paperclip, Pencil, Plus, Send, Trash2, X, CheckCircle2, AlertTriangle, Wrench } from "lucide-react";
+import { Copy, Menu, Bot, Film, FileText, Image as ImageIcon, Loader2, Paperclip, Pencil, Plus, Send, Trash2, X, CheckCircle2, AlertTriangle, Wrench } from "lucide-react";
 import { VoiceButton } from "@/components/voice";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { BulkPanel, ScopeBar, ScopePicker, type ChatScope } from "@/components/chat-scope";
+import { CHAT_ACCEPT, MediaLibrary, MediaThumb, ProjectBadge, fileProblem, isMedia, isVideo, setFileProject, uploadFile, useRecentProjects } from "@/components/media-files";
+import { Input } from "@/components/ui/input";
 
 // ───────────── API ─────────────
 async function api<T = any>(url: string, options?: RequestInit): Promise<T> {
@@ -24,7 +26,7 @@ async function api<T = any>(url: string, options?: RequestInit): Promise<T> {
 }
 
 interface Session { id: string; title: string; updatedAt: string; busy?: boolean }
-interface Attachment { fileId: string; name: string; mime: string; size: number; url?: string }
+interface Attachment { fileId: string; name: string; mime: string; size: number; url?: string; project?: string }
 interface Message { id: number; role: "user" | "assistant"; text: string; attachments: Attachment[] | null; meta: any; createdAt: string }
 interface Pending { key: string; name: string; mime: string; file?: Attachment; error?: string }
 
@@ -34,7 +36,6 @@ const SUGGESTIONS = [
   "I'm attaching an Excel of projects: create one Meta Leads campaign per row",
   "Optimize my live Google campaign: what should we change?",
 ];
-const ACCEPT = "image/png,image/jpeg,image/webp,image/gif,application/pdf,.csv,.tsv,.txt,.md,.json,.xlsx";
 
 const isTouch = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
 
@@ -45,6 +46,9 @@ export default function ChatPage() {
   const { toast } = useToast();
   const [active, setActive] = useState<string | null>(null);
   const [listOpen, setListOpen] = useState(false); // phones: chat list as a slide-over
+  // Deep link from search: /chat?c=<id> opens that chat.
+  const search = useSearch();
+  useEffect(() => { const c = new URLSearchParams(search).get("c"); if (c) setActive(c); }, [search]);
   const { data: me } = useQuery({ queryKey: ["assistant-me"], queryFn: () => api("/me") });
   const { data: status } = useQuery({ queryKey: ["assistant-status"], queryFn: () => api<{ apiChat: boolean; engines?: { gemini: number; claude: number }; connectorUrl: string; brainWaiting: number }>("/status"), refetchInterval: 60000 });
   const guide = typeof window !== "undefined" && new URLSearchParams(window.location.search).has("guide");
@@ -107,10 +111,11 @@ export default function ChatPage() {
             Signed in as <b>{me.name ?? me.email}</b> <Badge variant="secondary" className="ml-1">{me.role}</Badge>
             {!me.canApprove && <div className="mt-1">You can create and change campaigns; the owner or a reviewer applies changes. New campaigns are switched on in Google Ads / Meta.</div>}
             <MyClaude />
-            <a href="/chat?guide=1" className="mt-1 block underline">Use the Claude app instead · upload images</a>
+            <Link href="/library" className="mt-2 flex w-full items-center gap-1.5 rounded-md border bg-background px-2 py-1.5 text-left text-xs font-medium text-foreground hover:bg-muted"><ImageIcon className="h-3.5 w-3.5" />Library: photos, videos & files</Link>
           </div>
         )}
       </aside>
+
 
       <ConfirmDialog open={!!toDelete} onOpenChange={(o) => { if (!o) setToDelete(null); }}
         title="Delete this chat?" confirmLabel="Delete chat" requirePassword
@@ -171,18 +176,20 @@ function Conversation({ sessionId, initialText }: { sessionId: string; initialTe
   useEffect(() => { bottom.current?.scrollIntoView({ behavior: "smooth" }); }, [messages.length, busy]);
   useEffect(() => { if (!busy) qc.invalidateQueries({ queryKey: ["chat-sessions"] }); }, [busy, qc]);
 
+  // Which project the attached photos/videos are for (remembered per chat), so they never go into another project's ads.
+  const projectKey = `drx_chat_project_${sessionId}`;
+  const [project, setProject] = useState(() => localStorage.getItem(projectKey) ?? "");
+  const [notForAds, setNotForAds] = useState(false);
+  const recentProjects = useRecentProjects();
+
   async function upload(f: File) {
     const key = `${f.name}-${f.size}-${Math.random()}`;
-    if (f.size > 25 * 1024 * 1024) { toast({ title: `${f.name} is over 25 MB`, variant: "destructive" }); return; }
+    const problem = fileProblem(f);
+    if (problem) { toast({ title: "Can't attach this file", description: problem, variant: "destructive" }); return; }
     setPending((p) => [...p, { key, name: f.name, mime: f.type }]);
     try {
-      const res = await fetch("/api/assistant/files", {
-        method: "POST", credentials: "include",
-        headers: { "Content-Type": f.type || "application/octet-stream", "X-File-Name": encodeURIComponent(f.name) }, body: f,
-      });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error ?? res.statusText);
-      setPending((p) => p.map((x) => (x.key === key ? { ...x, file: body.file } : x)));
+      const file = await uploadFile(f, { sessionId, project: notForAds ? "" : project });
+      setPending((p) => p.map((x) => (x.key === key ? { ...x, file } : x)));
     } catch (e) {
       setPending((p) => p.map((x) => (x.key === key ? { ...x, error: (e as Error).message } : x)));
     }
@@ -190,11 +197,20 @@ function Conversation({ sessionId, initialText }: { sessionId: string; initialTe
   const addFiles = (files: FileList | File[] | null) => { Array.from(files ?? []).forEach(upload); };
 
   const uploading = pending.some((p) => !p.file && !p.error);
+  const mediaPending = pending.filter((p) => p.file && isMedia(p.file.mime));
+  const needProject = mediaPending.length > 0 && !notForAds && !project.trim();
   const send = useMutation({
-    mutationFn: () => api(`/sessions/${sessionId}/messages`, {
-      method: "POST", body: JSON.stringify({ text, fileIds: pending.flatMap((p) => (p.file ? [p.file.fileId] : [])) }),
-    }),
-    onSuccess: () => { setText(""); setPending([]); if (box.current) box.current.style.height = "auto"; qc.invalidateQueries({ queryKey: ["chat-messages", sessionId] }); },
+    mutationFn: async () => {
+      // Tag the photos/videos with the project chosen above (or leave them untagged = never used in ads).
+      const tag = notForAds ? "" : project.trim();
+      await Promise.all(mediaPending.filter((p) => (p.file!.project ?? "") !== tag).map((p) => setFileProject(p.file!.fileId, tag)));
+      if (tag) localStorage.setItem(projectKey, tag);
+      const note = mediaPending.length ? (tag ? `\n\n(Attached ${mediaPending.length} photo/video file(s) for project: ${tag})` : `\n\n(Attached ${mediaPending.length} photo/video file(s) only to show you, NOT for ads)`) : "";
+      return api(`/sessions/${sessionId}/messages`, {
+        method: "POST", body: JSON.stringify({ text: text + note, fileIds: pending.flatMap((p) => (p.file ? [p.file.fileId] : [])) }),
+      });
+    },
+    onSuccess: () => { setText(""); setPending([]); setNotForAds(false); if (box.current) box.current.style.height = "auto"; qc.invalidateQueries({ queryKey: ["chat-messages", sessionId] }); qc.invalidateQueries({ queryKey: ["uploads"] }); },
     onError: (e: Error) => toast({ title: "Not sent", description: e.message, variant: "destructive" }),
   });
   const cont = useMutation({
@@ -204,7 +220,7 @@ function Conversation({ sessionId, initialText }: { sessionId: string; initialTe
   });
   const scope = data?.session?.scope ?? null;
   const needScope = !!data && (!scope || (scope.mode === "accounts" && !scope.accounts?.length));
-  const canSend = !needScope && !busy && !send.isPending && !uploading && (text.trim().length > 0 || pending.some((p) => p.file));
+  const canSend = !needScope && !busy && !send.isPending && !uploading && !needProject && (text.trim().length > 0 || pending.some((p) => p.file));
 
   if (needScope) {
     return (
@@ -258,18 +274,38 @@ function Conversation({ sessionId, initialText }: { sessionId: string; initialTe
             <div className="mb-2 flex flex-wrap gap-2">
               {pending.map((p) => (
                 <div key={p.key} className={`flex items-center gap-1 rounded border px-2 py-1 text-xs ${p.error ? "border-red-300 bg-red-50 dark:border-red-900/60 dark:bg-red-950/40" : "bg-muted/50"}`}>
-                  {p.file?.url ? <img src={p.file.url} alt="" className="h-6 w-6 rounded object-cover" /> : p.mime.startsWith("image/") ? <ImageIcon className="h-3.5 w-3.5" /> : <FileText className="h-3.5 w-3.5" />}
-                  <span className="max-w-[160px] truncate">{p.name}</span>
+                  {p.file?.url && isVideo(p.file.mime) ? <Film className="h-4 w-4" />
+                    : p.file?.url ? <img src={p.file.url} alt="" className="h-8 w-8 rounded object-cover" />
+                    : p.mime.startsWith("image/") ? <ImageIcon className="h-3.5 w-3.5" /> : p.mime.startsWith("video/") ? <Film className="h-3.5 w-3.5" /> : <FileText className="h-3.5 w-3.5" />}
+                  <span className="max-w-[160px] truncate" title={p.error ?? p.name}>{p.name}</span>
                   {!p.file && !p.error && <Loader2 className="h-3 w-3 animate-spin" />}
-                  {p.error && <span className="text-red-700 dark:text-red-300">failed</span>}
-                  <button onClick={() => setPending((x) => x.filter((y) => y.key !== p.key))}><X className="h-3 w-3" /></button>
+                  {p.error && <span className="max-w-[220px] truncate text-red-700 dark:text-red-300" title={p.error}>{p.error}</span>}
+                  <button title="Remove" aria-label={`Remove ${p.name}`} onClick={() => {
+                    setPending((x) => x.filter((y) => y.key !== p.key));
+                    // Not sent yet: remove the upload too, so it doesn't sit untagged in the Library.
+                    if (p.file) void fetch(`/api/assistant/files/${p.file.fileId}`, { method: "DELETE", credentials: "include" });
+                  }}><X className="h-3 w-3" /></button>
                 </div>
               ))}
             </div>
           )}
+          {mediaPending.length > 0 && (
+            <div className={`mb-2 rounded-lg border p-2 text-xs ${needProject ? "border-amber-300 bg-amber-50 dark:border-amber-900/60 dark:bg-amber-950/30" : "bg-muted/40"}`}>
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                <label htmlFor="chat-project" className="shrink-0 font-medium">{mediaPending.length === 1 ? "This photo/video is" : `These ${mediaPending.length} photos/videos are`} for project:</label>
+                <Input id="chat-project" list="chat-projects" value={project} disabled={notForAds} onChange={(e) => setProject(e.target.value)} placeholder="e.g. Bollineni Zion" className="h-8 text-sm sm:flex-1" />
+                <datalist id="chat-projects">{recentProjects.map((x) => <option key={x} value={x} />)}</datalist>
+              </div>
+              <label className="mt-1.5 flex items-center gap-1.5 text-muted-foreground">
+                <input type="checkbox" checked={notForAds} onChange={(e) => setNotForAds(e.target.checked)} />
+                Only to show the assistant (a screenshot etc.), not for ads
+              </label>
+              {needProject && <p className="mt-1 text-amber-800 dark:text-amber-300">Type the project name so these files are never used in another project's campaign.</p>}
+            </div>
+          )}
           <div className="flex items-end gap-2">
-            <Button variant="outline" size="icon" title="Attach files (images, PDF, Excel, CSV, text)" onClick={() => fileInput.current?.click()}><Paperclip className="h-4 w-4" /></Button>
-            <input ref={fileInput} type="file" multiple accept={ACCEPT} className="hidden" onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
+            <Button variant="outline" size="icon" title="Attach photos, videos (max 95 MB), PDF, Excel, CSV or text" aria-label="Attach files" onClick={() => fileInput.current?.click()}><Paperclip className="h-4 w-4" /></Button>
+            <input ref={fileInput} type="file" multiple accept={CHAT_ACCEPT} className="hidden" onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
             <VoiceButton text={text} setText={(v) => { setText(v); if (box.current) { box.current.style.height = "auto"; box.current.style.height = `${Math.min(box.current.scrollHeight, 192)}px`; } }} />
             <Textarea
               ref={box} value={text} rows={1} placeholder={isTouch ? "Message the Ads Assistant…" : "Message the Ads Assistant… (Shift+Enter for a new line)"}
@@ -291,13 +327,28 @@ function Conversation({ sessionId, initialText }: { sessionId: string; initialTe
 }
 
 function MessageView({ m, sessionId, latestDraftId }: { m: Message; sessionId: string; latestDraftId: number }) {
+  const [preview, setPreview] = useState<Attachment | null>(null);
   if (m.role === "user") {
     return (
       <div className="flex flex-col items-end gap-1">
+        <Dialog open={!!preview} onOpenChange={(o) => { if (!o) setPreview(null); }}>
+          <DialogContent className="max-w-3xl">
+            <DialogHeader>
+              <DialogTitle className="truncate pr-6">{preview?.name}</DialogTitle>
+              <DialogDescription asChild><div><ProjectBadge project={preview?.project} /></div></DialogDescription>
+            </DialogHeader>
+            {preview?.url && (isVideo(preview.mime)
+              ? <video src={preview.url} controls autoPlay playsInline className="max-h-[70dvh] w-full rounded bg-black" />
+              : <img src={preview.url} alt={preview.name} className="max-h-[70dvh] w-full rounded object-contain" />)}
+          </DialogContent>
+        </Dialog>
         {(m.attachments ?? []).length > 0 && (
           <div className="flex flex-wrap justify-end gap-2">
             {m.attachments!.map((a) => a.url
-              ? <a key={a.fileId} href={a.url} target="_blank" rel="noreferrer"><img src={a.url} alt={a.name} className="h-24 max-w-[180px] rounded border object-cover" /></a>
+              ? <button type="button" key={a.fileId} onClick={() => setPreview(a)} className="space-y-1 text-left" title={`${a.name} — click to view`}>
+                  <MediaThumb f={a} className="h-24 w-[180px] border" />
+                  <ProjectBadge project={a.project} />
+                </button>
               : <a key={a.fileId} href={`/api/assistant/files/${a.fileId}`} target="_blank" rel="noreferrer" className="flex items-center gap-1 rounded border bg-card px-2 py-1 text-xs"><FileText className="h-3.5 w-3.5" />{a.name} · {fmtSize(a.size)}</a>)}
           </div>
         )}
@@ -468,54 +519,13 @@ export function ClaudeMode({ connectorUrl, brainWaiting, apiChat }: { connectorU
 }
 
 function Uploads() {
-  const qc = useQueryClient();
-  const { toast } = useToast();
-  const [busy, setBusy] = useState(0);
-  const [drag, setDrag] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
-  const { data } = useQuery({ queryKey: ["uploads"], queryFn: () => api<{ files: (Attachment & { createdAt: string; mine: boolean })[] }>("/files") });
-  const del = useMutation({ mutationFn: (id: string) => api(`/files/${id}`, { method: "DELETE" }), onSuccess: () => qc.invalidateQueries({ queryKey: ["uploads"] }), onError: (e: Error) => toast({ title: "Not deleted", description: e.message, variant: "destructive" }) });
-
-  async function upload(files: FileList | File[] | null) {
-    for (const f of Array.from(files ?? [])) {
-      if (f.size > 25 * 1024 * 1024) { toast({ title: `${f.name} is over 25 MB`, variant: "destructive" }); continue; }
-      setBusy((n) => n + 1);
-      try {
-        const res = await fetch("/api/assistant/files", { method: "POST", credentials: "include", headers: { "Content-Type": f.type || "application/octet-stream", "X-File-Name": encodeURIComponent(f.name) }, body: f });
-        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? res.statusText);
-      } catch (e) { toast({ title: `${f.name} failed`, description: (e as Error).message, variant: "destructive" }); }
-      finally { setBusy((n) => n - 1); }
-    }
-    qc.invalidateQueries({ queryKey: ["uploads"] });
-  }
-  const files = data?.files ?? [];
   return (
-    <div className="space-y-3 rounded-lg border bg-card p-4"
-      onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
-      onDrop={(e) => { e.preventDefault(); setDrag(false); upload(e.dataTransfer.files); }}>
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <div className="font-medium">4. Upload ad images</div>
-          <p className="text-sm text-muted-foreground">Ad platforms need image links. Upload here and <b>put the project name in the file name</b> (e.g. "Skyline Heights square 1.jpg"). Then tell Claude "use my uploaded Skyline Heights images".</p>
-        </div>
-        <Button onClick={() => input.current?.click()} disabled={busy > 0}>{busy > 0 ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Paperclip className="mr-1 h-4 w-4" />}Upload images</Button>
-        <input ref={input} type="file" multiple accept="image/png,image/jpeg,image/webp,image/gif" className="hidden" onChange={(e) => { upload(e.target.files); e.target.value = ""; }} />
+    <div className="space-y-3 rounded-lg border bg-card p-4">
+      <div>
+        <div className="font-medium">4. Photos and videos for ads</div>
+        <p className="text-sm text-muted-foreground">Ad platforms need links to your files. Upload them here with the project they are for; then tell Claude "use my uploaded &lt;project&gt; photos". A file is only ever used for its own project.</p>
       </div>
-      <div className={`rounded border-2 border-dashed p-3 text-center text-xs ${drag ? "border-blue-400 bg-blue-50 dark:bg-blue-950/40" : "border-slate-200 text-muted-foreground"}`}>Drop images here</div>
-      {files.length > 0 && (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-          {files.map((f) => (
-            <div key={f.fileId} className="space-y-1 rounded border p-2 text-xs">
-              {f.url ? <img src={f.url} alt={f.name} className="h-28 w-full rounded object-cover" loading="lazy" /> : <div className="flex h-28 items-center justify-center rounded bg-muted/50"><FileText className="h-6 w-6" /></div>}
-              <div className="truncate" title={f.name}>{f.name}</div>
-              <div className="flex gap-1">
-                {f.url && <Button size="sm" variant="outline" className="h-7 flex-1 px-2" onClick={() => { navigator.clipboard?.writeText(f.url!); toast({ title: "Image link copied" }); }}><Copy className="mr-1 h-3 w-3" />Link</Button>}
-                {f.mine && <Button size="sm" variant="ghost" className="h-7 px-2 text-red-600 dark:text-red-300" onClick={async () => { if (await askConfirm({ title: `Delete ${f.name}?`, description: "Ads already using this file may stop showing it.", confirmLabel: "Delete", tone: "danger" })) del.mutate(f.fileId); }}><Trash2 className="h-3 w-3" /></Button>}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
+      <MediaLibrary />
     </div>
   );
 }

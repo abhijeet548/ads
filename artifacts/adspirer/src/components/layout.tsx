@@ -65,9 +65,10 @@ const NAV_GROUPS: NavGroup[] = [
     icon: Sparkles,
     info: "Everything starts with the chat: ask, create, change or optimise. Campaigns are built PAUSED; you switch them on in Google Ads / Meta.",
     items: [
-      { name: "Ads Assistant", href: "/chat", info: "Talk to the AI: make, change or optimise campaigns, ask about results. Attach images, PDFs or Excel." },
+      { name: "Ads Assistant", href: "/chat", info: "Talk to the AI: make, change or optimise campaigns, ask about results. Attach photos, videos, PDFs or Excel." },
       { name: "Campaigns", href: "/factory", info: "Everything the AI built or manages: what needs you, what is being built, what is live" },
       { name: "Performance", href: "/dashboard", info: "Spend, clicks and leads across your ad accounts" },
+      { name: "Library", href: "/library", info: "Photos, videos and files for ads, by project. Attach new ones right in the chat." },
     ],
   },
   {
@@ -123,7 +124,7 @@ function getBreadcrumb(path: string, searchStr?: string): { section: string; tit
     return { section: "Administration", title: tabName };
   }
   const crumbs: [string, string, string][] = [
-    ["/dashboard", "Work", "Performance"], ["/factory", "Work", "Campaigns"], ["/chat", "Work", "Ads Assistant"],
+    ["/dashboard", "Work", "Performance"], ["/factory", "Work", "Campaigns"], ["/chat", "Work", "Ads Assistant"], ["/library", "Work", "Library"],
     ["/onboarding", "Setup", "Connect an ad account"], ["/connections", "Setup", "Ad accounts"], ["/skills", "Setup", "AI rules & memory"], ["/team", "Setup", "Team"],
     ["/settings", "Account", "My account"], ["/docs", "Account", "Help"],
     ["/prompts", "Advanced", "Prompt library"], ["/setup", "Advanced", "Use from Claude / ChatGPT"],
@@ -249,11 +250,13 @@ export function Layout({ children }: { children: React.ReactNode }) {
     }
   });
 
+  // Bell: campaigns to review, failed builds, AI steps waiting, expiring connections, team announcements.
   const { data: annData } = useQuery({
-    queryKey: ["user", "announcements"],
-    queryFn: () => fetch("/api/user/announcements", { credentials: "include" }).then((r) => r.json()),
+    queryKey: ["user", "notifications"],
+    queryFn: () => fetch("/api/user/notifications", { credentials: "include" }).then((r) => (r.ok ? r.json() : { notifications: [] })),
     enabled: !!user,
-    staleTime: 60_000,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
   });
 
   const { data: meData } = useQuery({
@@ -268,7 +271,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
     .filter((a) => a.reconnectBy && new Date(a.reconnectBy).getTime() - Date.now() < 14 * 86_400_000)
     .map((a) => ({ name: PLATFORM_NAMES[a.platform] ?? a.platform, when: new Date(a.reconnectBy!), days: Math.ceil((new Date(a.reconnectBy!).getTime() - Date.now()) / 86_400_000) }));
 
-  const announcements = ((annData?.announcements ?? []) as Array<{ id: string; title: string; message: string; type: string }>).filter(
+  const announcements = ((annData?.notifications ?? []) as Array<{ id: string; title: string; message: string; type: string; href?: string; createdAt?: string }>).filter(
     (a) => !dismissedIds.includes(a.id)
   );
 

@@ -1,4 +1,5 @@
 import { platformEnabled, platformOffMessage } from "../lib/platformKeys.js";
+import { checkBriefMedia } from "./mediaGuard.js";
 import { getAccountFacts, isAssetField, runPreflight } from "./accountChecks.js";
 import { randomUUID } from "crypto";
 import { db, pool, agentBatches, agentRuns, agentApprovals, type AgentRun } from "@workspace/db";
@@ -51,6 +52,7 @@ async function preSubmitChecks(userId: string, items: { index: number; brief: Br
   const add = (i: number, e: string) => errors.set(i, [...(errors.get(i) ?? []), e]);
   const known = items.some((x) => x.brief.adAccountId) ? await listWorkspaceAccounts(userId).catch(() => null) : null;
   for (const x of items) {
+    for (const e of await checkBriefMedia(userId, x.brief)) add(x.index, e);
     if (!platformEnabled(x.platform)) { add(x.index, platformOffMessage(x.platform)); continue; }
     if (!x.brief.adAccountId || !known) continue;
     const plat = x.platform === "meta_ads" ? "meta_ads" : "google_ads";

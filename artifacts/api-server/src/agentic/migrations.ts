@@ -214,5 +214,7 @@ export async function runAgenticMigrations(): Promise<void> {
       public_url VARCHAR(500),
       created_at TIMESTAMP NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE chat_files ADD COLUMN IF NOT EXISTS project VARCHAR(120);
+    ALTER TABLE chat_files ADD COLUMN IF NOT EXISTS session_id VARCHAR(36);
   `);
 }

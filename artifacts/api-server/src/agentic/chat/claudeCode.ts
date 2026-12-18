@@ -68,6 +68,8 @@ async function stageFiles(fileIds: string[], cwd: string): Promise<string[]> {
   const notes: string[] = [];
   for (const f of files) {
     const safe = f.name.replace(/[^\w.\- ]+/g, "_").slice(0, 80);
+    const forProject = f.project ? `; uploaded for project "${f.project}" (use it only for that project)` : "; no project given (ask which project before using it)";
+    if (f.mime.startsWith("video/")) { notes.push(`- ${f.name} (video${forProject}); public URL for ads (videoUrls, Meta): ${f.publicUrl}. Google video ads need a YouTube link.`); continue; }
     try {
       const buf = await fs.readFile(filePath(f));
       if (/spreadsheetml|ms-excel/.test(f.mime) || /\.xlsx$/i.test(f.name)) {
@@ -77,7 +79,7 @@ async function stageFiles(fileIds: string[], cwd: string): Promise<string[]> {
       } else {
         const rel = `files/${f.id.slice(0, 8)}-${safe}`;
         await fs.writeFile(path.join(cwd, rel), buf);
-        notes.push(`- ${f.name} (${f.mime}) at ${rel} (Read it)${f.publicUrl ? `; public URL for ads: ${f.publicUrl}` : ""}`);
+        notes.push(`- ${f.name} (${f.mime}) at ${rel} (Read it)${f.publicUrl ? `; public URL for ads: ${f.publicUrl}${forProject}` : ""}`);
       }
     } catch (e) { notes.push(`- ${f.name}: could not be prepared (${(e as Error).message})`); }
   }

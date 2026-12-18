@@ -14,7 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
-import { Link } from "wouter";
+import { Link, useSearch } from "wouter";
 import { Bot, CheckCircle2, XCircle, RotateCcw, Upload, KeyRound, BookOpen, Rocket, ListChecks, Factory, MessageSquare, FileText, Library, Megaphone, Download, Settings2, Sparkles, Loader2 } from "lucide-react";
 import { CHANGE, PLATFORM_NAME, CampaignRow, PlainProposal, PlainSpec, PlainTimeline, StatusPill, SummaryCards, accountLabel, campaignTitle, groupOf, plainStatus, typeName, useAccountMap, useCampaignFilters, type Group, type PlainAccount, type PlainRun } from "@/components/factory-plain";
 
@@ -112,6 +112,9 @@ const CHANGE_KINDS = new Set(["edit", "optimize"]);
 
 export default function FactoryPage() {
   const [openRun, setOpenRun] = useState<string | null>(null);
+  // Deep link from search / notifications: /factory?run=<id> opens that campaign.
+  const search = useSearch();
+  useEffect(() => { const r = new URLSearchParams(search).get("run"); if (r) setOpenRun(r); }, [search]);
   const live = useLiveUpdates();
   const [tab, setTab] = useState(() => { const t = new URLSearchParams(window.location.search).get("tab"); return t && ["home", "new", "campaigns", "settings"].includes(t) ? t : "home"; });
   const [listGroup, setListGroup] = useState<Group | "all">("all");

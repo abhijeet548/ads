@@ -58,7 +58,7 @@ router.get("/files", async (req, res) => {
   const team = await db.select({ id: users.id }).from(users).where(eq(users.teamOwnerId, a.workspaceId));
   const ids = [a.workspaceId, ...team.map((u) => u.id)];
   const rows = await db.select().from(chatFiles).where(inArray(chatFiles.userId, ids)).orderBy(desc(chatFiles.createdAt)).limit(300);
-  res.json({ files: rows.map((f) => ({ fileId: f.id, name: f.name, mime: f.mime, size: f.size, url: f.publicUrl ?? undefined, createdAt: f.createdAt, mine: f.userId === a.actorId })) });
+  res.json({ files: rows.map((f) => ({ fileId: f.id, name: f.name, mime: f.mime, size: f.size, url: f.publicUrl ?? undefined, project: f.project ?? undefined, createdAt: f.createdAt, mine: f.userId === a.actorId })) });
 });
 
 router.delete("/files/:id", async (req, res) => {
@@ -203,7 +203,7 @@ router.post("/sessions/:id/messages", async (req, res) => {
   busy.set(s.id, progress);
   try {
     const content = await buildUserContent(text, files);
-    const attachments = files.map((f) => ({ fileId: f.id, name: f.name, mime: f.mime, size: f.size, url: f.publicUrl ?? undefined }));
+    const attachments = files.map((f) => ({ fileId: f.id, name: f.name, mime: f.mime, size: f.size, url: f.publicUrl ?? undefined, project: f.project ?? undefined }));
     const [msg] = await db.insert(chatMessages).values({ sessionId: s.id, role: "user", text, attachments, apiMessages: [{ role: "user", content }] }).returning({ id: chatMessages.id });
     const first = (await db.select({ id: chatMessages.id }).from(chatMessages).where(eq(chatMessages.sessionId, s.id)).limit(2)).length === 1;
     await db.update(chatSessions).set({ updatedAt: new Date(), ...(first && s.title === "New chat" ? { title: (text.trim() || files[0]?.name || "New chat").replace(/\s+/g, " ").slice(0, 60) } : {}) }).where(eq(chatSessions.id, s.id));
@@ -355,23 +355,60 @@ router.post("/sessions/:id/bulk/submit", async (req, res) => {
 
 // ── Files ──
 const IMAGE = /^image\/(png|jpeg|webp|gif)$/;
-const EXT: Record<string, string> = { "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif" };
+const VIDEO = /^video\/(mp4|quicktime|webm)$/;
+const EXT: Record<string, string> = { "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif", "video/mp4": ".mp4", "video/quicktime": ".mov", "video/webm": ".webm" };
+const MB = 1024 * 1024;
+const MAX_FILE = 25 * MB, MAX_VIDEO = 95 * MB;   // the site's upload limit (Cloudflare) is 100 MB
+const DOC = /^(application\/pdf|text\/(csv|tab-separated-values|plain|markdown)|application\/json|application\/vnd\.openxmlformats-officedocument\.spreadsheetml\.sheet|application\/vnd\.ms-excel)$/;
+/** File content must match its type: a renamed .exe or HTML page is refused. */
+function sniff(buf: Buffer, mime: string): boolean {
+  const h = buf.subarray(0, 16);
+  if (mime === "image/png") return h.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  if (mime === "image/jpeg") return h[0] === 0xff && h[1] === 0xd8;
+  if (mime === "image/gif") return h.subarray(0, 4).toString("latin1") === "GIF8";
+  if (mime === "image/webp") return h.subarray(0, 4).toString("latin1") === "RIFF" && h.subarray(8, 12).toString("latin1") === "WEBP";
+  if (mime === "video/mp4" || mime === "video/quicktime") return h.subarray(4, 8).toString("latin1") === "ftyp" || ["moov", "mdat", "wide", "free"].includes(h.subarray(4, 8).toString("latin1"));
+  if (mime === "video/webm") return h.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]));
+  return true;
+}
+const cleanProject = (v: unknown) => String(v ?? "").replace(/[\r\n\t]/g, " ").replace(/\s+/g, " ").trim().slice(0, 120) || null;
 
-router.post("/files", express.raw({ type: () => true, limit: "25mb" }), async (req, res) => {
+router.post("/files", express.raw({ type: () => true, limit: "100mb" }), async (req, res) => {
   const a = await actorOr401(req, res); if (!a) return;
   const buf = req.body as Buffer;
   if (!Buffer.isBuffer(buf) || !buf.length) { res.status(400).json({ error: "Empty file" }); return; }
   const name = decodeURIComponent(String(req.header("x-file-name") ?? "file")).replace(/[\\/\r\n]/g, "_").slice(0, 200);
-  const mime = String(req.header("content-type") ?? "application/octet-stream").split(";")[0].trim().toLowerCase();
+  let mime = String(req.header("content-type") ?? "application/octet-stream").split(";")[0].trim().toLowerCase();
+  // Browsers send CSV/Excel with odd or empty types: go by the extension for documents.
+  if (!IMAGE.test(mime) && !VIDEO.test(mime)) {
+    const ext = path.extname(name).toLowerCase();
+    mime = ({ ".csv": "text/csv", ".tsv": "text/tab-separated-values", ".txt": "text/plain", ".md": "text/markdown", ".json": "application/json", ".pdf": "application/pdf",
+      ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ".xls": "application/vnd.ms-excel" } as Record<string, string>)[ext] ?? mime;
+  }
+  const isVideo = VIDEO.test(mime);
+  if (!IMAGE.test(mime) && !isVideo && !DOC.test(mime)) { res.status(415).json({ error: `"${name}": this file type is not supported. Use photos (JPG, PNG, WebP, GIF), videos (MP4, MOV, WebM), PDF, Excel, CSV or text.` }); return; }
+  if (buf.length > (isVideo ? MAX_VIDEO : MAX_FILE)) { res.status(413).json({ error: `"${name}" is ${(buf.length / MB).toFixed(0)} MB. Max ${isVideo ? "95 MB for a video" : "25 MB for a photo or document"}.` }); return; }
+  if (!sniff(buf, mime)) { res.status(415).json({ error: `"${name}" is not a real ${mime.split("/")[1].toUpperCase()} file (its content does not match its type).` }); return; }
+  const project = cleanProject(req.header("x-file-project") ? decodeURIComponent(String(req.header("x-file-project"))) : "");
+  const sessionId = /^[0-9a-f-]{36}$/.test(String(req.header("x-session-id") ?? "")) ? String(req.header("x-session-id")) : null;
   const id = randomUUID();
-  const isImage = IMAGE.test(mime);
+  const isImage = IMAGE.test(mime) || isVideo;   // images and videos get a public URL (ad platforms download from it)
   const storedName = `${randomUUID().replace(/-/g, "")}${isImage ? EXT[mime] : path.extname(name).slice(0, 10).replace(/[^.\w]/g, "")}`;
   await fs.mkdir(isImage ? PUBLIC_UPLOADS : PRIVATE_UPLOADS, { recursive: true });
   await fs.writeFile(path.join(isImage ? PUBLIC_UPLOADS : PRIVATE_UPLOADS, storedName), buf);
   const base = (process.env.PUBLIC_URL ?? "").replace(/\/$/, "");
   const publicUrl = isImage ? `${base}/uploads/${storedName}` : null;
-  await db.insert(chatFiles).values({ id, userId: a.actorId, name, mime, size: buf.length, storedName, publicUrl });
-  res.status(201).json({ file: { fileId: id, name, mime, size: buf.length, url: publicUrl ?? undefined } });
+  await db.insert(chatFiles).values({ id, userId: a.actorId, name, mime, size: buf.length, storedName, publicUrl, project, sessionId });
+  res.status(201).json({ file: { fileId: id, name, mime, size: buf.length, url: publicUrl ?? undefined, project: project ?? undefined } });
+});
+
+// Change which project a file is for (own uploads only). Empty = not tied to a project.
+router.patch("/files/:id", async (req, res) => {
+  const a = await actorOr401(req, res); if (!a) return;
+  const project = cleanProject(req.body?.project);
+  const r = await db.update(chatFiles).set({ project }).where(and(eq(chatFiles.id, req.params.id), eq(chatFiles.userId, a.actorId))).returning({ id: chatFiles.id });
+  if (!r.length) { res.status(404).json({ error: "File not found (you can change only your own uploads)" }); return; }
+  res.json({ ok: true, project });
 });
 
 router.get("/files/:id", async (req, res) => {

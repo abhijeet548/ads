@@ -498,11 +498,11 @@ export function MyClaude() {
   if (!data?.available) return null;
   return (
     <>
-      <div className="mt-2 space-y-1 rounded border bg-white p-2 text-xs">
-        <div className="font-medium text-slate-700">Your chat runs on</div>
+      <div className="mt-2 space-y-1 rounded border bg-card p-2 text-xs">
+        <div className="font-medium text-foreground">Your chat runs on</div>
         <button className="flex w-full items-center justify-between gap-2 text-left hover:underline" onClick={() => setOpen(true)} title="Connect or change your own Claude plan">
           <span>1. Your Claude (My Claude)</span>
-          {data.linked || data.serverLogin ? <span className="text-emerald-700">✓ on</span> : <span className="text-amber-700">connect →</span>}
+          {data.linked && data.lastError ? <span className="font-semibold text-amber-700 dark:text-amber-400">expired · update →</span> : data.linked || data.serverLogin ? <span className="text-emerald-700 dark:text-emerald-400">✓ on</span> : <span className="text-amber-700 dark:text-amber-400">connect →</span>}
         </button>
         <div className="flex justify-between"><span>2. Team Claude keys</span><span className={status?.engines?.claude ? "text-emerald-700" : "text-muted-foreground"}>{status?.engines?.claude ? `✓ ${status.engines.claude}` : "none"}</span></div>
         <div className="flex justify-between"><span>3. Gemini (backup)</span><span className={status?.engines?.gemini ? "text-emerald-700" : "text-muted-foreground"}>{status?.engines?.gemini ? `✓ ${status.engines.gemini}` : "none"}</span></div>
@@ -511,7 +511,7 @@ export function MyClaude() {
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Connect your own Claude plan</DialogTitle>
+            <DialogTitle>{data.linked ? "Update your Claude plan token" : "Connect your own Claude plan"}</DialogTitle>
             <DialogDescription>Your chats here will run on <b>your</b> Claude Pro / Max subscription (no API bill). It is used only for you, never for teammates or other customers.</DialogDescription>
           </DialogHeader>
           {data.linked && (
@@ -520,6 +520,7 @@ export function MyClaude() {
               <Button size="sm" variant="ghost" className="text-red-600" onClick={() => del.mutate()}>Disconnect</Button>
             </div>
           )}
+          {data.linked && <p className="text-xs text-muted-foreground">Token expired or logged out? Make a new one with the steps below and click <b>Update token</b>. It replaces the old one, and your chats carry on.</p>}
           <ol className="list-decimal space-y-2 pl-5 text-sm">
             <li>On your own computer, install Claude Code (one time): see <a className="underline" href="https://code.claude.com/docs/en/setup" target="_blank" rel="noreferrer">code.claude.com → Setup</a>.</li>
             <li>Open a terminal and run: <CopyBox value="claude setup-token" label="Command" /></li>
@@ -529,7 +530,7 @@ export function MyClaude() {
           <input type="password" autoComplete="off" className="w-full rounded border px-2 py-1.5 text-sm" placeholder="sk-ant-oat…" value={token} onChange={(e) => setToken(e.target.value)} />
           <p className="text-xs text-muted-foreground">Kept encrypted. Checked with one tiny message before saving (takes ~20 s). Do not share your token with anyone, and do not paste it in a chat.</p>
           <DialogFooter>
-            <Button onClick={() => save.mutate()} disabled={!token.trim() || save.isPending}>{save.isPending ? <><Loader2 className="mr-1 h-4 w-4 animate-spin" />Checking…</> : "Connect"}</Button>
+            <Button onClick={() => save.mutate()} disabled={!token.trim() || save.isPending}>{save.isPending ? <><Loader2 className="mr-1 h-4 w-4 animate-spin" />Checking…</> : data.linked ? "Update token" : "Connect"}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

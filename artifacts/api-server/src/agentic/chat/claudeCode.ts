@@ -219,9 +219,10 @@ export async function runClaudeCodeTurn(opts: { userId: string; sessionId: strin
       throw new AllKeysBusyError(`Your Claude Pro usage limit is reached for now (${text.slice(0, 200)}). It resets in a few hours; a free Gemini key in Campaign Factory → AI keys can answer meanwhile.`);
     }
     if (/not logged in|login|authenticat|OAuth|invalid.*token|expired/i.test(text)) {
+      if (opts.cc.token) await db.update(claudeLinks).set({ lastError: "expired" }).where(eq(claudeLinks.userId, opts.cc.actorId)).catch(() => {});
       throw new AllKeysBusyError(opts.cc.serverLogin
         ? "Claude Code on the server is logged out. On the server run: claude  then  /login  (one time)."
-        : "Your Claude connection has expired. Connect it again: Ads Assistant → My Claude (bottom left).");
+        : "Your Claude plan token has expired or was logged out. Update it: Ads Assistant chat → \"1. Your Claude (My Claude)\" → paste a new token from claude setup-token → Update token. Then send your message again; the chat carries on where it stopped.");
     }
     throw new Error(text || `Claude Code stopped (${r.subtype ?? "no result"})`);
   }

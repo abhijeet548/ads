@@ -209,6 +209,11 @@ superadmin + user, more customers coming). Declined the pool (terms); built per-
 own folder, own role). Server-login access removed. Next for owner: each person (incl. Abhijeet, on his own panel
 login) connects via Ads Assistant → My Claude.
 
+**18 Dec**: gaurav@ connected My Claude (token) and chatted from the panel (answered by Claude Code, his own token).
+SaaS model confirmed: each signup = separate workspace (own team, Google/Meta connections, AI keys, chats, uploads,
+runs). Team members do NOT share the owner's Claude token (terms); they use their own My Claude or the workspace's
+Gemini/Claude API keys.
+
 ## Owner preferences for working style
 - Writes in Hinglish; wants autonomous "do needful" work with decisions taken and explained briefly.
 - Hard rule: nothing that spends money goes live without his review (everything built PAUSED).

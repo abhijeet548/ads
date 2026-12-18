@@ -435,3 +435,9 @@ broad scopes) with a new classic token with only "repo".
     starter examples are business rules now. Tested: bidding rule warned, brand-voice rule not.
   - Ad accounts: "Switch login" button (OAuth with account chooser; replaces the login only when the new sign-in
     succeeds); card shows "Signed in as <name>". Google reconnect now updates the stored name.
+  - Picture guides (18 Dec, owner: "infographic on every option, layman friendly"): components/page-guide.tsx —
+    per page: what it is for, 3-4 numbered icon steps with arrows, the PAUSED safety line, and "What each option
+    means" (icon + plain meaning for every tab/option). Shown once as a card at the top of each page ("Got it"
+    hides it), any time from the new "?" button in the top bar (dialog; chat uses only the dialog). Pages: chat,
+    campaigns (all tabs + settings sub-tabs), library, performance, ad accounts, onboarding, AI rules, team, my
+    account, prompt library, setup, administration (all tabs). Tested desktop light + iPhone dark: no overflow.

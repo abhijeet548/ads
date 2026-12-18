@@ -39,6 +39,7 @@ import { useTheme } from "@/hooks/use-theme";
 import { PasswordDialog } from "@/components/password-dialog";
 import { CommandPalette } from "@/components/command-palette";
 import { NotificationsPopover } from "@/components/notifications-popover";
+import { PageGuideButton, PageGuideCard } from "@/components/page-guide";
 import { UserMenu } from "@/components/user-menu";
 
 interface NavSubItem {
@@ -718,6 +719,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 <Search className="w-4 h-4" />
               </button>
 
+              <PageGuideButton />
+
               {/* Theme Toggle (🌙 / ☀️ Button, Matches Reference Image 3) */}
               <button
                 type="button"
@@ -758,6 +761,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 <Link href="/connections" className="rounded-md bg-amber-500 px-3 py-1.5 font-semibold text-zinc-950 hover:bg-amber-400">Reconnect</Link>
               </div>
             ))}
+            <PageGuideCard />
             {children}
           </main>
         </div>

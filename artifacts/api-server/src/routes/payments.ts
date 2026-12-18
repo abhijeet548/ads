@@ -201,6 +201,14 @@ router.post("/webhook", async (req, res) => {
       const periodStart = startTs ? new Date(startTs * 1000) : undefined;
       const periodEnd = endTs ? new Date(endTs * 1000) : undefined;
       const [dbSub] = await db.select().from(subscriptions).where(eq(subscriptions.stripeCustomerId, customerId)).limit(1);
+      // Ended or unpaid subscriptions fall back to Free (past_due keeps the plan while Stripe retries the card).
+      if (["canceled", "unpaid", "incomplete_expired"].includes(sub.status)) {
+        if (dbSub) {
+          await db.update(subscriptions).set({ plan: "free", status: sub.status === "unpaid" ? "past_due" : "canceled", updatedAt: new Date() }).where(eq(subscriptions.stripeCustomerId, customerId));
+          await syncPlanToUser(dbSub.userId, "free");
+        }
+        break;
+      }
       await applyPlanUpdate(customerId, dbSub?.userId ?? null, plan, sub.id, periodStart, periodEnd);
       break;
     }

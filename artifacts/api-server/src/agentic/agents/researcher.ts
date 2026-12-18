@@ -11,6 +11,8 @@ export interface Research {
   geoTargets: { criteria_id: number; name: string; canonical_name?: string; country_code?: string; target_type?: string }[];
   keywordIdeas: { keyword: string; avgMonthlySearches: number; competition: string; suggestedBidMicros: number }[];
   metaInterests: { id: string; name: string; audienceSize?: number; path?: string }[];
+  /** Meta location keys for the brief's places (cities / regions / countries). Optional: older runs lack it. */
+  metaLocations?: { key: string; name: string; type: string; region?: string; countryCode?: string }[];
   warnings: string[];
   /** Account conversion data (B1/B2/B5), filled by the pipeline after research. */
   tracking?: import("../accountChecks.js").TrackingHealth;
@@ -18,7 +20,7 @@ export interface Research {
 
 export async function runResearch(userId: string, brief: Brief, strategy: Strategy, def: PlaybookDefinition,
   log: (msg: string, data?: unknown) => Promise<void>): Promise<Research> {
-  const out: Research = { geoTargets: [], keywordIdeas: [], metaInterests: [], warnings: [] };
+  const out: Research = { geoTargets: [], keywordIdeas: [], metaInterests: [], metaLocations: [], warnings: [] };
   const ctx = { userId, allowGoLive: false };
 
   if (def.research.googleGeo || def.research.googleKeywords) {
@@ -53,6 +55,19 @@ export async function runResearch(userId: string, brief: Brief, strategy: Strate
       }
     }
     await log("meta_search_targeting", { queries: strategy.interestQueries, found: out.metaInterests.length });
+  }
+
+  // R1: target the brief's cities, not the whole country. Keys come only from Meta's location search.
+  if (def.research.metaGeo && brief.adAccountId) {
+    const missing: string[] = [];
+    for (const place of brief.locations.slice(0, 15)) {
+      const r = await callTool(ctx, "meta_search_targeting", { query: place, type: "locations", accountId: brief.adAccountId });
+      const results = (r.ok && r.json ? ((r.json as { results?: NonNullable<Research["metaLocations"]> }).results ?? []) : []).slice(0, 4);
+      if (!results.length) missing.push(place);
+      for (const l of results) if (l.key && !out.metaLocations!.some((x) => x.key === l.key)) out.metaLocations!.push(l);
+    }
+    if (missing.length) out.warnings.push(`No Meta location found for: ${missing.join(", ")}`);
+    await log("meta_search_targeting (locations)", { places: brief.locations, found: out.metaLocations!.length });
   }
 
   return out;

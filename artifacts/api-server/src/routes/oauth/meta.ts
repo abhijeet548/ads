@@ -10,7 +10,10 @@ import { issueOAuthState, consumeOAuthState } from "../../lib/oauthState.js";
 const router = Router();
 
 // Pages + lead forms are needed to build lead ads and pick Pages; these need Meta App Review (Advanced Access) for non-admin users.
-const SCOPES = "ads_management,ads_read,business_management,pages_show_list,pages_read_engagement,leads_retrieval";
+// pages_manage_ads: needed to read/create Instant Forms (lead ads). Each permission must also be added to the
+// Meta app's use case, or the connect dialog shows "Invalid Scopes". META_OAUTH_SCOPES overrides the list.
+const SCOPES = process.env.META_OAUTH_SCOPES?.trim() ||
+  "ads_management,ads_read,business_management,pages_show_list,pages_read_engagement,leads_retrieval,pages_manage_ads";
 // v21.0 is removed by Meta on 21 Jan 2027; keep in step with the tools (mcp/tools/meta.ts uses v25.0).
 const GRAPH_VERSION = process.env.META_GRAPH_VERSION ?? "v25.0";
 

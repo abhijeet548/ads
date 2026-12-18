@@ -43,6 +43,7 @@ ${opts.knowledge ? `\nAPPROVED KNOWLEDGE (trainer-approved datasets — follow i
     geoTargets: research.geoTargets.slice(0, 20),
     keywordIdeas: research.keywordIdeas.slice(0, 40),
     metaInterests: research.metaInterests.slice(0, 40),
+    ...(research.metaLocations ? { metaLocations: research.metaLocations.slice(0, 40) } : {}),
     warnings: research.warnings,
     // Real account conversion data: choose bidding from the approved table (B1/B2), never from instinct.
     accountTracking: research.tracking ?? null,

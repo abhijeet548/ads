@@ -115,6 +115,26 @@ export function validateSpec(spec: unknown, rules: ValidationRules, brief: Brief
       const id = (value as { id?: string })?.id;
       if (!id || !allowedInterests.has(id)) errors.push(`${at} interest ${id} is not in research.metaInterests — use only listed ids`);
     }
+    if (research.metaLocations) {
+      const known = new Map(research.metaLocations.map((l) => [String(l.key), l]));
+      const placed = [
+        ...collect(spec, "adSets[].targeting.cities[]"), ...collect(spec, "adSets[].targeting.regions[]"),
+        ...collect(spec, "cities[]"), ...collect(spec, "regions[]"),
+      ];
+      for (const { at, value } of placed) {
+        const v = value as { key?: string; countryCode?: string };
+        const hit = known.get(String(v?.key));
+        if (!hit) errors.push(`${at} location key ${v?.key} is not in research.metaLocations — use only listed keys`);
+        else if (hit.countryCode && v.countryCode !== hit.countryCode) errors.push(`${at} countryCode must be ${hit.countryCode} (from research.metaLocations)`);
+      }
+      // R1: when research found the brief's cities/regions, a country-only ad set would silently target the whole country.
+      const local = research.metaLocations.some((l) => l.type === "city" || l.type === "region");
+      const sets = Array.isArray(s.adSets) ? (s.adSets as { targeting?: Record<string, unknown[]> }[]).map((a, i) => ({ at: `adSets[${i}].targeting`, t: a.targeting ?? {} }))
+        : ("ageMin" in s ? [{ at: "spec", t: s as Record<string, unknown[]> }] : []);
+      if (local) for (const { at, t } of sets) {
+        if (!(t.cities as unknown[])?.length && !(t.regions as unknown[])?.length) errors.push(`${at}: the brief names specific places — target them with cities/regions from research.metaLocations instead of whole countries (R1)`);
+      }
+    }
   }
 
   // Index references must point at real elements

@@ -48,6 +48,7 @@ const GOOGLE_RULES = [
 
 const META_RULES = [
   ...PROCESS_RULES,
+  "M1: Location targeting — when the brief names cities or states, target them with cities/regions from research.metaLocations (key, name, countryCode copied exactly); use countries only for country-wide briefs. Never widen a city brief to a whole country.",
   "M2: Headline max 40 characters; keep primary text under 125 characters so it isn't truncated. M3: emojis and line breaks are fine; no bold or HTML.",
   "M4: 2-3 ads per ad set, each testing a different angle (benefit, offer, proof) when enough images exist.",
   "M5: Interests only from research.metaInterests (exact id + name), treated as suggestions; Advantage+ Audience is the default and broad audiences are preferred for conversion goals.",
@@ -392,7 +393,7 @@ function metaStandard(opts: {
     requiredBriefFields: ["adAccountId", "metaPageId", "businessName", "product", "landingPageUrl", "dailyBudget", "locations", "imageUrls", ...(opts.extraRequired ?? [])],
     defaults: { metaObjective: opts.objective, optimizationGoal: opts.optimizationGoal, conversionEvent: opts.conversionEvent },
     rules: [...META_RULES, ...(opts.extraRules ?? [])],
-    research: { metaInterests: true },
+    research: { metaInterests: true, metaGeo: true },
     validation: META_STANDARD_VALIDATION,
     buildSteps: [
       {
@@ -447,7 +448,7 @@ const metaLeads: PlaybookDefinition = {
   requiredBriefFields: ["adAccountId", "metaPageId", "leadFormId", "businessName", "product", "landingPageUrl", "dailyBudget", "locations", "imageUrls"],
   defaults: {},
   rules: [...META_RULES, "Lead ads: adBody ≤125 chars, lead with the offer, end with a clear reason to submit the form."],
-  research: {},
+  research: { metaGeo: true },
   validation: {
     textLimits: [{ path: "adTitle", max: 40 }, { path: "adBody", max: 125 }],
     counts: [], bannedPhrases: META_STANDARD_VALIDATION.bannedPhrases, urlPaths: [],
@@ -464,7 +465,7 @@ const metaLeads: PlaybookDefinition = {
         accountId: "{{brief.adAccountId}}", campaignName: "{{spec.campaignName}}", adSetName: "{{spec.adSetName}}", adName: "{{spec.adName}}",
         dailyBudgetCents: "{{derived.metaBudgetMinor}}", leadFormId: "{{brief.leadFormId}}", pageId: "{{brief.metaPageId}}",
         imageHash: "{{entities.imageHash}}", adTitle: "{{spec.adTitle}}", adBody: "{{spec.adBody}}",
-        geoLocations: { countries: "{{spec.countries}}" }, ageMin: "{{spec.ageMin}}", ageMax: "{{spec.ageMax}}",
+        geoLocations: "{{derived.metaGeoLocations}}", ageMin: "{{spec.ageMin}}", ageMax: "{{spec.ageMax}}",
         specialAdCategories: "{{derived.specialAdCategories}}", specialAdCategoryCountry: "{{derived.specialAdCategoryCountry}}",
       },
       save: { key: "leadResult", from: "" },

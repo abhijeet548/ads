@@ -48,6 +48,8 @@ export function applyCompliance(platform: string, brief: Brief, specIn: unknown)
   const metaCountries = new Set<string>([
     ...collect(spec, "adSets[].targeting.countries[]").map((x) => String(x.value)),
     ...collect(spec, "countries[]").map((x) => String(x.value)),
+    ...["adSets[].targeting.cities[]", "adSets[].targeting.regions[]", "cities[]", "regions[]"]
+      .flatMap((p) => collect(spec, p)).map((x) => String((x.value as { countryCode?: string })?.countryCode ?? "")).filter(Boolean),
   ]);
 
   // ── Google editorial policy ──

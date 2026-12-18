@@ -8,6 +8,10 @@ import { z } from "zod";
 
 const matchType = z.enum(["BROAD", "PHRASE", "EXACT"]);
 const countryCode = z.string().regex(/^[A-Z]{2}$/, "must be a 2-letter ISO country code, e.g. IN");
+/** A Meta city/region picked from research.metaLocations (key + the country it is in, for housing rules). */
+const metaPlace = z.object({ key: z.string().min(1), name: z.string(), countryCode: countryCode, radiusKm: z.number().min(1).max(80).optional() });
+const hasPlace = (g: { countries?: unknown[]; cities?: unknown[]; regions?: unknown[] }) => !!(g.countries?.length || g.cities?.length || g.regions?.length);
+const PLACE_MSG = "target countries, or cities/regions from research.metaLocations";
 
 export const SPEC_SCHEMAS = {
   google_search: z.object({
@@ -87,12 +91,14 @@ export const SPEC_SCHEMAS = {
     adSets: z.array(z.object({
       name: z.string().min(2).max(100),
       targeting: z.object({
-        countries: z.array(countryCode).min(1),
+        countries: z.array(countryCode).min(1).optional(),
+        cities: z.array(metaPlace).max(250).optional(),
+        regions: z.array(metaPlace).max(50).optional(),
         ageMin: z.number().int().min(13).max(65),
         ageMax: z.number().int().min(18).max(65),
         genders: z.array(z.union([z.literal(1), z.literal(2)])).optional(),
         interests: z.array(z.object({ id: z.string(), name: z.string() })).max(25).optional(),
-      }),
+      }).refine(hasPlace, PLACE_MSG),
     })).min(1).max(5),
     ads: z.array(z.object({
       name: z.string().min(2).max(100),
@@ -111,10 +117,12 @@ export const SPEC_SCHEMAS = {
     adName: z.string().min(2).max(100),
     adTitle: z.string(),
     adBody: z.string(),
-    countries: z.array(countryCode).min(1),
+    countries: z.array(countryCode).min(1).optional(),
+    cities: z.array(metaPlace).max(250).optional(),
+    regions: z.array(metaPlace).max(50).optional(),
     ageMin: z.number().int().min(18).max(65),
     ageMax: z.number().int().min(18).max(65),
-  }),
+  }).refine(hasPlace, PLACE_MSG),
 } as const;
 
 export type SpecKind = keyof typeof SPEC_SCHEMAS;
@@ -145,8 +153,14 @@ export const SPEC_GUIDE: Record<SpecKind, string> = {
   google_app: `{ "campaignName", "adTexts": string[] (1-4) }`,
   meta_standard: `{
   "campaignName",
-  "adSets": [{ "name", "targeting": { "countries": ["IN"], "ageMin", "ageMax", "genders"?: [1|2], "interests"?: [{ "id", "name" }] // ONLY items from research.metaInterests } }],
+  "adSets": [{ "name", "targeting": {
+      "cities"?: [{ "key", "name", "countryCode", "radiusKm"? }], "regions"?: [{ "key", "name", "countryCode" }] // ONLY items from research.metaLocations; use these whenever the brief names cities or states
+      "countries"?: ["IN"] // only when the brief targets a whole country
+      "ageMin", "ageMax", "genders"?: [1|2], "interests"?: [{ "id", "name" }] // ONLY items from research.metaInterests } }],
   "ads": [{ "name", "adSetIndex": index into adSets, "imageIndex": index into brief.imageUrls, "headline", "primaryText", "description"?, "callToAction": "LEARN_MORE"|"SIGN_UP"|"GET_QUOTE"|"CONTACT_US"|"DOWNLOAD" }]
 }`,
-  meta_leads: `{ "campaignName", "adSetName", "adName", "adTitle", "adBody", "countries": ["IN"], "ageMin", "ageMax" }`,
+  meta_leads: `{ "campaignName", "adSetName", "adName", "adTitle", "adBody",
+  "cities"?: [{ "key", "name", "countryCode", "radiusKm"? }], "regions"?: [{ "key", "name", "countryCode" }] // ONLY from research.metaLocations; use whenever the brief names cities or states
+  "countries"?: ["IN"] // only when the brief targets a whole country
+  "ageMin", "ageMax" }`,
 };

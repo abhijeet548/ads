@@ -20,6 +20,11 @@ export function deriveValues(brief: Brief, spec: unknown): Record<string, unknow
     metaBudgetMinor,
     metaAdSetBudgetMinor: Math.floor(metaBudgetMinor / Math.max(1, adSets)),
     businessName25: brief.businessName.slice(0, 25),
+    // meta_leads: countries, or cities/regions picked from research (geo keys only, no names sent).
+    metaGeoLocations: (() => {
+      const s = (spec ?? {}) as { countries?: string[]; cities?: unknown[]; regions?: unknown[] };
+      return { countries: s.countries, cities: s.cities, regions: s.regions };
+    })(),
   };
 }
 

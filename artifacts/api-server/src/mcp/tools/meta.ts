@@ -34,9 +34,23 @@ async function postMetaApi(accessToken: string, path: string, body: Record<strin
       body: JSON.stringify({ ...body, access_token: accessToken }),
     });
     const data: any = await res.json();
-    if (data.error) throw new Error(`Meta API error (#${data.error.code}): ${data.error.message}`);
+    if (data.error) {
+      // Meta's generic "(#100) Invalid parameter" hides the real reason in error_user_title / error_user_msg.
+      const e = data.error;
+      const detail = [e.error_subcode ? `subcode ${e.error_subcode}` : "", e.error_user_title, e.error_user_msg].filter(Boolean).join(" — ");
+      throw new Error(`Meta API error (#${e.code}): ${e.message}${detail ? ` [${detail}]` : ""}`);
+    }
     return data;
   }, { maxAttempts: 3, initialDelayMs: 1000, retryOn: isRejectedBeforeWrite });
+}
+
+/** Meta geo_locations from countries / city keys / region keys. Cities and regions replace their country (Meta rejects overlaps). */
+export function metaGeoLocations(t: { countries?: string[]; cities?: { key: string; radiusKm?: number }[]; regions?: { key: string }[] }): Record<string, unknown> | null {
+  const geo: Record<string, unknown> = {};
+  if (t.cities?.length) geo.cities = t.cities.map((c) => ({ key: String(c.key), ...(c.radiusKm ? { radius: c.radiusKm, distance_unit: "kilometer" } : {}) }));
+  if (t.regions?.length) geo.regions = t.regions.map((r) => ({ key: String(r.key) }));
+  if (!geo.cities && !geo.regions && t.countries?.length) geo.countries = t.countries;
+  return Object.keys(geo).length ? geo : null;
 }
 
 function noAccount() {
@@ -146,6 +160,8 @@ export function registerMetaAdsTools(server: McpServer, auth: AuthContext) {
         const body: Record<string, any> = { name, objective, status, special_ad_categories: specialAdCategories };
         if (specialAdCategories.length) body.special_ad_category_country = specialAdCategoryCountry ?? [];
         if (dailyBudgetCents) body.daily_budget = dailyBudgetCents;
+        // Required by Meta when the budget sits on the ad sets. false = each ad set spends exactly its approved budget.
+        else body.is_adset_budget_sharing_enabled = false;
         const data = await postMetaApi(account.accessToken, `${accountId}/campaigns`, body);
         return { content: [{ type: "text" as const, text: data.id ? JSON.stringify({ campaign_id: data.id, message: `Campaign "${name}" created. Next: use meta_create_ad_set to define audience and budget.` }) : JSON.stringify(data) }] };
       } catch (e: any) {
@@ -189,7 +205,11 @@ export function registerMetaAdsTools(server: McpServer, auth: AuthContext) {
       startTime: z.string().optional().describe("ISO 8601 datetime — defaults to now"),
       endTime: z.string().optional().describe("ISO 8601 datetime — optional"),
       targeting: z.object({
-        countries: z.array(z.string()).describe("Country codes e.g. ['IN','US']"),
+        countries: z.array(z.string()).optional().describe("Country codes e.g. ['IN','US'] — leave out when targeting cities/regions inside them"),
+        cities: z.array(z.object({ key: z.string(), name: z.string().optional(), radiusKm: z.number().optional() })).optional()
+          .describe("Cities by Meta location key (from meta_search_targeting type=locations)"),
+        regions: z.array(z.object({ key: z.string(), name: z.string().optional() })).optional()
+          .describe("States/regions by Meta location key (from meta_search_targeting type=locations)"),
         ageMin: z.number().default(18),
         ageMax: z.number().default(65),
         genders: z.array(z.number()).optional().describe("1=male, 2=female, omit for all"),
@@ -202,8 +222,10 @@ export function registerMetaAdsTools(server: McpServer, auth: AuthContext) {
       const account = await getMetaAccount(auth.userId);
       if (!account) return noAccount();
       try {
+        const geo = metaGeoLocations(targeting);
+        if (!geo) return { content: [{ type: "text" as const, text: "Targeting needs countries, cities or regions." }], isError: true };
         const targetingSpec: Record<string, any> = {
-          geo_locations: { countries: targeting.countries },
+          geo_locations: geo,
           age_min: targeting.ageMin,
           age_max: targeting.ageMax,
         };
@@ -589,16 +611,25 @@ export function registerMetaAdsTools(server: McpServer, auth: AuthContext) {
 
   server.tool(
     "meta_search_targeting",
-    "Search Meta interest and behaviour targeting options by keyword. Returns targeting IDs to use when creating ad sets.",
+    "Search Meta targeting options by keyword: interests/behaviours, or locations (cities, regions, countries) to get the location keys ad sets need.",
     {
-      query: z.string().describe("Keyword to search e.g. 'real estate', 'cricket', 'yoga'"),
-      type: z.enum(["interests", "behaviors", "demographics"]).default("interests").describe("Targeting type"),
+      query: z.string().describe("Keyword to search e.g. 'real estate', 'cricket', or a place name like 'Noida' when type = locations"),
+      type: z.enum(["interests", "behaviors", "demographics", "locations"]).default("interests").describe("Targeting type"),
       accountId: z.string().describe("Meta ad account ID for context (act_XXXXXXX)"),
     },
     async ({ query, type, accountId }) => {
       const account = await getMetaAccount(auth.userId);
       if (!account) return noAccount();
       try {
+        if (type === "locations") {
+          const geo = await callMetaApi(account.accessToken, `search`, {
+            type: "adgeolocation", q: query, location_types: JSON.stringify(["city", "region", "country"]), limit: "10",
+          }) as any;
+          const results = (geo.data ?? []).map((g: any) => ({
+            key: String(g.key), name: g.name, type: g.type, region: g.region, countryCode: g.country_code, countryName: g.country_name,
+          }));
+          return { content: [{ type: "text" as const, text: JSON.stringify({ query, type, results }, null, 2) }] };
+        }
         const data = await callMetaApi(account.accessToken, `search`, {
           type: "adinterestsuggestion",
           interest_list: JSON.stringify([query]),
@@ -1003,7 +1034,7 @@ export function registerMetaAdsTools(server: McpServer, auth: AuthContext) {
       imageHash: z.string().describe("Image hash from your ad library — use meta_list_images to find it"),
       adTitle: z.string().max(40).describe("Ad headline (max 40 chars)"),
       adBody: z.string().max(125).describe("Ad primary text (max 125 chars)"),
-      geoLocations: z.object({ countries: z.array(z.string()).optional(), cities: z.array(z.object({ key: z.string(), name: z.string() })).optional() }).describe("Geo targeting"),
+      geoLocations: z.object({ countries: z.array(z.string()).optional(), cities: z.array(z.object({ key: z.string(), name: z.string().optional(), radiusKm: z.number().optional() })).optional(), regions: z.array(z.object({ key: z.string(), name: z.string().optional() })).optional() }).describe("Geo targeting: countries, or cities/regions by Meta location key"),
       ageMin: z.number().optional().default(18),
       ageMax: z.number().optional().default(65),
       specialAdCategories: z.array(z.enum(["HOUSING", "FINANCIAL_PRODUCTS_SERVICES", "EMPLOYMENT"])).default([]),
@@ -1012,17 +1043,20 @@ export function registerMetaAdsTools(server: McpServer, auth: AuthContext) {
     async ({ accountId, campaignName, adSetName, adName, dailyBudgetCents, leadFormId, pageId, imageHash, adTitle, adBody, geoLocations, ageMin, ageMax, specialAdCategories, specialAdCategoryCountry }) => {
       const account = await getMetaAccount(auth.userId);
       if (!account) return noAccount();
+      const leadGeo = metaGeoLocations(geoLocations);
+      if (!leadGeo) return { content: [{ type: "text" as const, text: "Targeting needs countries, cities or regions." }], isError: true };
       try {
         const campData = await postMetaApi(account.accessToken, `${accountId}/campaigns`, {
           name: campaignName, objective: "OUTCOME_LEADS", status: "PAUSED",
           special_ad_categories: specialAdCategories,
+          is_adset_budget_sharing_enabled: false, // required with ad-set budgets; keeps each ad set's budget exact
           ...(specialAdCategories.length ? { special_ad_category_country: specialAdCategoryCountry ?? [] } : {}),
         });
         const campId = campData.id;
         const adSetData = await postMetaApi(account.accessToken, `${accountId}/adsets`, {
           name: adSetName, campaign_id: campId, daily_budget: dailyBudgetCents,
           billing_event: "IMPRESSIONS", optimization_goal: "LEAD_GENERATION",
-          targeting: { geo_locations: geoLocations, age_min: ageMin, age_max: ageMax },
+          targeting: { geo_locations: leadGeo, age_min: ageMin, age_max: ageMax },
           status: "PAUSED",
         });
         const adSetId = adSetData.id;

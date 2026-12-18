@@ -44,7 +44,7 @@ const GROUPS: { heading: string; admin?: boolean; items: { label: string; to: st
   ] },
   { heading: "Account", items: [
     { label: "My account", to: "/settings", icon: Settings, keywords: "password profile" },
-    { label: "Help", to: "/docs", icon: BookOpen, keywords: "docs guide" },
+    { label: "Help (opens in a new tab)", to: "/docs", icon: BookOpen, keywords: "docs guide" },
     { label: "Use from Claude / ChatGPT", to: "/setup", icon: KeyRound, keywords: "mcp connector key" },
     { label: "Prompt library", to: "/prompts", icon: FileCode },
   ] },
@@ -93,7 +93,7 @@ export function CommandPalette({
             {gi > 0 && <CommandSeparator />}
             <CommandGroup heading={g.heading}>
               {g.items.map((i) => (
-                <CommandItem key={i.to} value={`${i.label} ${i.keywords ?? ""}`} onSelect={() => runCommand(() => setLocation(i.to))} className="flex cursor-pointer items-center gap-2">
+                <CommandItem key={i.to} value={`${i.label} ${i.keywords ?? ""}`} onSelect={() => runCommand(() => (i.to.startsWith("/docs") ? window.open(i.to, "_blank", "noopener") : setLocation(i.to)))} className="flex cursor-pointer items-center gap-2">
                   <i.icon className="h-4 w-4 text-muted-foreground" /><span>{i.label}</span>
                 </CommandItem>
               ))}

@@ -417,7 +417,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
                     >
                       <Link
                         href={group.href}
-                        onClick={() => setMobileDrawerOpen(false)}
+                        onClick={(e: React.MouseEvent) => {
+                          setMobileDrawerOpen(false);
+                          if (group.href?.startsWith("/docs")) { e.preventDefault(); window.open(group.href, "_blank", "noopener"); }
+                        }}
                         className="flex items-center gap-2.5 flex-1 min-w-0 text-left"
                       >
                         <group.icon
@@ -577,8 +580,12 @@ export function Layout({ children }: { children: React.ReactNode }) {
                           >
                             <Link
                               href={item.href}
-                              onClick={() => {
+                              target={item.href.startsWith("/docs") ? "_blank" : undefined}
+                              rel={item.href.startsWith("/docs") ? "noopener" : undefined}
+                              onClick={(e: React.MouseEvent) => {
                                 setMobileDrawerOpen(false);
+                                // Help is a public page: from inside the panel it opens in a new tab.
+                                if (item.href.startsWith("/docs")) { e.preventDefault(); window.open(item.href, "_blank", "noopener"); return; }
                                 if (item.href.includes("?tab=")) {
                                   setTimeout(() => {
                                     window.dispatchEvent(new Event("locationchange"));

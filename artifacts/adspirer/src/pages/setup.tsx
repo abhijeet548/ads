@@ -324,7 +324,7 @@ export default function SetupPage() {
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
             Connect AI Client (MCP Setup)
           </h1>
-          <Badge variant="outline" className="text-xs font-medium border-blue-200 text-blue-700 bg-blue-50/50">
+          <Badge variant="outline" className="text-xs font-medium border-blue-200 text-blue-700 bg-blue-50/50 dark:border-blue-900/60 dark:text-blue-300 dark:bg-blue-950/40">
             Model Context Protocol
           </Badge>
         </div>
@@ -372,7 +372,7 @@ export default function SetupPage() {
               <div className="flex items-start gap-3">
                 <AlertCircle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                 <div>
-                  <p className="font-semibold text-zinc-900 dark:text-zinc-100">No API Key Generated Yet</p>
+                  <p className="font-semibold text-foreground">No API Key Generated Yet</p>
                   <p className="text-xs text-amber-800 dark:text-amber-300/80 mt-0.5">
                     Generate an API key with 1-click to immediately populate your Bearer token and ready-to-run configuration snippets.
                   </p>
@@ -392,7 +392,7 @@ export default function SetupPage() {
               <div className="flex items-start gap-3">
                 <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                 <div>
-                  <p className="font-semibold text-zinc-900 dark:text-zinc-100">API Key Generated Successfully!</p>
+                  <p className="font-semibold text-foreground">API Key Generated Successfully!</p>
                   <p className="text-xs text-emerald-800 dark:text-emerald-300/80 mt-0.5">
                     Your key is active and populated below. Copy it now into your AI client settings.
                   </p>
@@ -402,7 +402,7 @@ export default function SetupPage() {
                 size="sm"
                 variant="outline"
                 onClick={() => copy(newlyGeneratedKey, "key")}
-                className="h-8 text-xs font-semibold gap-1.5 border-emerald-300 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:text-emerald-300 rounded-xl shrink-0 self-start sm:self-auto"
+                className="h-8 text-xs font-semibold gap-1.5 border-emerald-300 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:text-emerald-300 rounded-xl shrink-0 self-start sm:self-auto dark:hover:bg-emerald-950/60"
               >
                 {copiedType === "key" ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                 Copy Key
@@ -413,10 +413,10 @@ export default function SetupPage() {
           {/* Grid: Credentials Card & Client Configuration */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             {/* Left Col: Server Credentials */}
-            <Card className="lg:col-span-1 shadow-xs border-zinc-200/80 dark:border-zinc-800">
+            <Card className="lg:col-span-1 shadow-xs border-border">
               <CardHeader className="pb-3 border-b">
                 <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                  <KeyRound className="w-4 h-4 text-blue-600" />
+                  <KeyRound className="w-4 h-4 text-blue-600 dark:text-blue-300" />
                   MCP Server Endpoint
                 </CardTitle>
                 <CardDescription className="text-xs">
@@ -426,15 +426,15 @@ export default function SetupPage() {
               <CardContent className="pt-4 space-y-4 text-xs">
                 <div>
                   <p className="font-medium text-muted-foreground mb-1">Server SSE URL</p>
-                  <div className="flex items-center gap-1.5 p-2 rounded-lg bg-zinc-50 dark:bg-zinc-950 border font-mono text-zinc-800 dark:text-zinc-200">
+                  <div className="flex items-center gap-1.5 p-2 rounded-lg bg-muted/50 border font-mono text-foreground">
                     <span className="flex-1 truncate">{mcpUrl}</span>
                     <button
                       onClick={() => copy(mcpUrl, "url")}
-                      className="p-1 rounded hover:bg-zinc-200 dark:hover:bg-zinc-800 transition-colors"
+                      className="p-1 rounded hover:bg-muted transition-colors"
                       title="Copy URL"
                     >
                       {copiedType === "url" ? (
-                        <Check className="w-3.5 h-3.5 text-emerald-600" />
+                        <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-300" />
                       ) : (
                         <Copy className="w-3.5 h-3.5 text-muted-foreground" />
                       )}
@@ -454,15 +454,15 @@ export default function SetupPage() {
                       {generateKeyMutation.isPending ? "Generating..." : "+ New Key"}
                     </button>
                   </div>
-                  <div className="flex items-center gap-1.5 p-2 rounded-lg bg-zinc-50 dark:bg-zinc-950 border font-mono text-zinc-800 dark:text-zinc-200">
+                  <div className="flex items-center gap-1.5 p-2 rounded-lg bg-muted/50 border font-mono text-foreground">
                     <span className="flex-1 truncate">{activeKey}</span>
                     <button
                       onClick={() => copy(activeKey, "key")}
-                      className="p-1 rounded hover:bg-zinc-200 dark:hover:bg-zinc-800 transition-colors"
+                      className="p-1 rounded hover:bg-muted transition-colors"
                       title="Copy Key"
                     >
                       {copiedType === "key" ? (
-                        <Check className="w-3.5 h-3.5 text-emerald-600" />
+                        <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-300" />
                       ) : (
                         <Copy className="w-3.5 h-3.5 text-muted-foreground" />
                       )}
@@ -483,7 +483,7 @@ export default function SetupPage() {
                     </div>
                     <div className="flex items-center justify-between">
                       <span>Connected Networks</span>
-                      <span className="font-semibold text-emerald-600 dark:text-emerald-400">7 Platforms</span>
+                      <span className="font-semibold text-emerald-700 dark:text-emerald-400">7 Platforms</span>
                     </div>
                     <div className="flex items-center justify-between">
                       <span>Looker Studio Engine</span>
@@ -495,12 +495,12 @@ export default function SetupPage() {
             </Card>
 
             {/* Right Col: Client Selector & Interactive Instructions */}
-            <Card className="lg:col-span-2 shadow-xs border-zinc-200/80 dark:border-zinc-800">
+            <Card className="lg:col-span-2 shadow-xs border-border">
               <CardHeader className="pb-3 border-b">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <CardTitle className="text-sm font-semibold">Select Your AI Client</CardTitle>
                   {client.category === "cli" && (
-                    <div className="flex items-center gap-1 bg-zinc-100 dark:bg-zinc-800 p-0.5 rounded-lg text-xs">
+                    <div className="flex items-center gap-1 bg-muted p-0.5 rounded-lg text-xs">
                       {(["win", "mac", "linux"] as const).map((platform) => (
                         <button
                           key={platform}
@@ -508,7 +508,7 @@ export default function SetupPage() {
                           className={cn(
                             "px-2.5 py-1 rounded-md text-[11px] font-medium transition-all capitalize",
                             os === platform
-                              ? "bg-white dark:bg-zinc-900 text-foreground shadow-xs font-semibold"
+                              ? "bg-card text-foreground shadow-xs font-semibold"
                               : "text-muted-foreground hover:text-foreground"
                           )}
                         >
@@ -529,7 +529,7 @@ export default function SetupPage() {
                         "flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-medium border transition-all",
                         selectedClient === c.id
                           ? "bg-blue-600 text-white border-blue-600 shadow-xs"
-                          : "bg-white dark:bg-zinc-900 border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-zinc-700"
+                          : "bg-card border-border text-foreground/85 hover:border-primary/40"
                       )}
                     >
                       <span>{c.icon}</span>
@@ -542,7 +542,7 @@ export default function SetupPage() {
               <CardContent className="pt-5 space-y-5">
                 {client.note && (
                   <div className="p-3 rounded-xl bg-blue-50/60 dark:bg-blue-950/20 border border-blue-200/60 dark:border-blue-900/40 text-xs text-blue-800 dark:text-blue-300 flex items-start gap-2">
-                    <Sparkles className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+                    <Sparkles className="w-4 h-4 text-blue-600 shrink-0 mt-0.5 dark:text-blue-300" />
                     <span>{client.note}</span>
                   </div>
                 )}
@@ -579,7 +579,7 @@ export default function SetupPage() {
                       >
                         {copiedType === "snippet" ? (
                           <>
-                            <Check className="w-3.5 h-3.5 text-emerald-600" /> Copied!
+                            <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-300" /> Copied!
                           </>
                         ) : (
                           <>
@@ -598,7 +598,7 @@ export default function SetupPage() {
           </div>
 
           {/* Quick Prompts to Try */}
-          <Card className="shadow-xs border-zinc-200/80 dark:border-zinc-800">
+          <Card className="shadow-xs border-border">
             <CardHeader className="pb-3">
               <CardTitle className="text-sm font-semibold">Sample Prompts to Test Your Connection</CardTitle>
             </CardHeader>
@@ -615,14 +615,14 @@ export default function SetupPage() {
                   <div
                     key={i}
                     onClick={() => copy(prompt, `prompt-${i}`)}
-                    className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-900 border border-zinc-200/70 dark:border-zinc-800 flex items-start gap-2.5 cursor-pointer hover:border-blue-400 transition-colors group"
+                    className="p-3 rounded-xl bg-muted/50 border border-border flex items-start gap-2.5 cursor-pointer hover:border-blue-400 transition-colors group"
                   >
-                    <ArrowRight className="w-3.5 h-3.5 text-blue-600 shrink-0 mt-0.5 group-hover:translate-x-0.5 transition-transform" />
+                    <ArrowRight className="w-3.5 h-3.5 text-blue-600 shrink-0 mt-0.5 group-hover:translate-x-0.5 transition-transform dark:text-blue-300" />
                     <span className="text-muted-foreground group-hover:text-foreground transition-colors flex-1">
                       "{prompt}"
                     </span>
                     {copiedType === `prompt-${i}` ? (
-                      <Check className="w-3 h-3 text-emerald-600 shrink-0" />
+                      <Check className="w-3 h-3 text-emerald-600 shrink-0 dark:text-emerald-300" />
                     ) : (
                       <Copy className="w-3 h-3 text-muted-foreground/50 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
                     )}
@@ -637,12 +637,12 @@ export default function SetupPage() {
       {/* Tab 2: System Prompt Skill */}
       {activeTab === "skill" && (
         <div className="space-y-6">
-          <Card className="shadow-xs border-zinc-200/80 dark:border-zinc-800">
+          <Card className="shadow-xs border-border">
             <CardHeader className="pb-3 border-b">
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <div>
                   <CardTitle className="text-base font-semibold flex items-center gap-2">
-                    <BookOpen className="w-4 h-4 text-blue-600" />
+                    <BookOpen className="w-4 h-4 text-blue-600 dark:text-blue-300" />
                     Digital Rubix Master Skill Prompt
                   </CardTitle>
                   <CardDescription className="text-xs mt-0.5">

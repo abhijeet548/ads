@@ -65,7 +65,7 @@ export function SheetRows({ rows, max = 500 }: { rows: SheetRowView[]; max?: num
         {rows.slice(0, max).map((r) => (
           <tr key={r.row} className="border-t align-top">
             <td className="py-1.5 pr-2 tabular-nums">{r.row}</td>
-            <td className="py-1.5 pr-2">{r.ok ? <CheckCircle2 className="h-4 w-4 text-emerald-600" /> : <AlertTriangle className="h-4 w-4 text-red-600" />}</td>
+            <td className="py-1.5 pr-2">{r.ok ? <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-300" /> : <AlertTriangle className="h-4 w-4 text-red-600 dark:text-red-300" />}</td>
             <td className="py-1.5">
               <div className="break-words">{r.summary}</div>
               {r.errors.map((e, i) => <div key={i} className="text-red-600 dark:text-red-400">{e}</div>)}

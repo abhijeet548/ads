@@ -63,7 +63,7 @@ function CopyButton({ text }: { text: string }) {
         "flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold transition-all shrink-0 shadow-2xs",
         copied
           ? "bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800"
-          : "bg-white dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 border-zinc-200/80 dark:border-zinc-700/80 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 dark:hover:border-blue-700"
+          : "bg-card text-muted-foreground border-border hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 dark:hover:border-blue-700"
       )}
       title="Copy prompt"
     >
@@ -74,7 +74,7 @@ function CopyButton({ text }: { text: string }) {
         </>
       ) : (
         <>
-          <Copy className="w-3.5 h-3.5 text-zinc-400 group-hover:text-blue-500" />
+          <Copy className="w-3.5 h-3.5 text-muted-foreground group-hover:text-blue-500" />
           <span>Copy</span>
         </>
       )}
@@ -142,25 +142,25 @@ export default function PromptsPage() {
   return (
     <div className="w-full space-y-6 pb-16 min-w-0">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 border-b border-zinc-200/80 dark:border-zinc-800 pb-5">
+      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 border-b border-border pb-5">
         <div>
           <div className="flex items-center gap-2">
             <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-600 to-cyan-500 text-white flex items-center justify-center shadow-xs">
               <Sparkles className="w-5 h-5" />
             </div>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
               Prompt library
             </h1>
             <Badge className="bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300 border-blue-200 dark:border-blue-800 text-[11px] font-bold">
               Copy &amp; use
             </Badge>
           </div>
-          <p className="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 mt-1 max-w-2xl leading-relaxed">
+          <p className="text-xs sm:text-sm text-muted-foreground mt-1 max-w-2xl leading-relaxed">
             Ready-made instructions for every tool the AI has. Press <b>Ask in chat</b> (or copy it), change the details, and send. This list updates by itself when a tool is added.
           </p>
         </div>
-        <div className="flex items-center gap-2 text-xs font-semibold text-zinc-700 dark:text-zinc-300 bg-zinc-100 dark:bg-zinc-800/80 rounded-xl px-3.5 py-2 border border-zinc-200/60 dark:border-zinc-700/60 shrink-0 self-start sm:self-auto">
-          <Sparkles className="w-3.5 h-3.5 text-blue-600" />
+        <div className="flex items-center gap-2 text-xs font-semibold text-foreground/85 bg-muted rounded-xl px-3.5 py-2 border border-border shrink-0 self-start sm:self-auto">
+          <Sparkles className="w-3.5 h-3.5 text-blue-600 dark:text-blue-300" />
           <span>{totalPrompts} prompts · all {data?.totalTools ?? 0} AI tools covered</span>
         </div>
       </div>
@@ -177,14 +177,14 @@ export default function PromptsPage() {
                 "flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-semibold transition-all shadow-2xs",
                 active
                   ? "bg-blue-50 text-blue-700 border-blue-300 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800 shadow-xs"
-                  : "bg-white dark:bg-zinc-900 border-zinc-200/80 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-50 dark:hover:bg-zinc-800"
+                  : "bg-card border-border text-muted-foreground hover:text-foreground hover:bg-muted"
               )}
             >
               <p.Icon className="w-4 h-4 object-contain" />
               {p.name}
               <span className={cn(
                 "text-[10px] px-1.5 py-0.2 rounded-full font-bold",
-                active ? "bg-blue-200/60 text-blue-800 dark:bg-blue-900 dark:text-blue-200" : "bg-zinc-100 dark:bg-zinc-800 text-zinc-500"
+                active ? "bg-blue-200/60 text-blue-800 dark:bg-blue-900 dark:text-blue-200" : "bg-muted text-muted-foreground"
               )}>
                 {p.prompts.length}
               </span>
@@ -196,19 +196,19 @@ export default function PromptsPage() {
       {/* Search & Copy All Row */}
       <div className="flex flex-col sm:flex-row gap-2.5 sm:items-center">
         <div className="relative flex-1 min-w-0">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 pointer-events-none" />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
           <Input
             placeholder="Search prompts or tool names (e.g. wasted spend, budget, RSA)..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="pl-9 h-9 rounded-xl border-zinc-200/80 dark:border-zinc-800 text-xs sm:text-sm"
+            className="pl-9 h-9 rounded-xl border-border text-xs sm:text-sm"
           />
         </div>
         <button
           onClick={handleCopyAll}
-          className="flex items-center justify-center gap-1.5 text-xs font-semibold px-4 h-9 rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300 transition-colors whitespace-nowrap shrink-0 shadow-2xs"
+          className="flex items-center justify-center gap-1.5 text-xs font-semibold px-4 h-9 rounded-xl border border-border bg-card hover:bg-muted text-foreground/85 transition-colors whitespace-nowrap shrink-0 shadow-2xs"
         >
-          {copiedAll ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5 text-zinc-400" />}
+          {copiedAll ? <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-300" /> : <Copy className="w-3.5 h-3.5 text-muted-foreground" />}
           Copy All {filtered.length} Prompts
         </button>
       </div>
@@ -225,12 +225,12 @@ export default function PromptsPage() {
               className={cn(
                 "text-xs px-3 py-1.5 rounded-xl border transition-all font-semibold shadow-2xs",
                 active
-                  ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 border-zinc-900 dark:border-zinc-100"
-                  : "bg-white dark:bg-zinc-900 border-zinc-200/80 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-50 dark:hover:bg-zinc-800"
+                  ? "bg-foreground text-background border-zinc-900 dark:border-zinc-100"
+                  : "bg-card border-border text-muted-foreground hover:text-foreground hover:bg-muted"
               )}
             >
               {cat}
-              <span className={cn("ml-1.5 text-[10px]", active ? "opacity-80" : "text-zinc-400")}>
+              <span className={cn("ml-1.5 text-[10px]", active ? "opacity-80" : "text-muted-foreground")}>
                 {count}
               </span>
             </button>
@@ -240,32 +240,32 @@ export default function PromptsPage() {
 
       {/* Prompts Grouped by Category */}
       {isLoading ? (
-        <div className="flex items-center justify-center gap-2 py-16 text-sm text-zinc-500"><Loader2 className="w-4 h-4 animate-spin" /> Loading prompts…</div>
+        <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground"><Loader2 className="w-4 h-4 animate-spin" /> Loading prompts…</div>
       ) : filtered.length === 0 ? (
-        <div className="text-center py-16 text-zinc-400 border border-dashed rounded-2xl bg-white/50 dark:bg-zinc-900/50">
+        <div className="text-center py-16 text-muted-foreground border border-dashed rounded-2xl bg-card">
           <Search className="w-8 h-8 mx-auto mb-2 opacity-30" />
           <p className="text-sm font-semibold">No prompts match your search</p>
-          <p className="text-xs text-zinc-500 mt-0.5">Try searching for keywords like "budget", "campaign", or "report".</p>
+          <p className="text-xs text-muted-foreground mt-0.5">Try searching for keywords like "budget", "campaign", or "report".</p>
         </div>
       ) : (
         <div className="space-y-6 pb-8">
           {Array.from(grouped.entries()).map(([category, prompts]) => (
             <div key={category} className="space-y-2.5">
               <div className="flex items-center gap-2">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">{category}</h3>
+                <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{category}</h3>
                 <Badge variant="secondary" className="text-[10px] px-1.5 py-0 font-bold">{prompts.length}</Badge>
               </div>
               <div className="grid gap-2">
                 {prompts.map((prompt, i) => (
                   <div
                     key={i}
-                    className="group flex items-start justify-between gap-3 bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 rounded-2xl px-4 py-3 hover:border-zinc-300 dark:hover:border-zinc-700 hover:shadow-xs transition-all"
+                    className="group flex items-start justify-between gap-3 bg-card border border-border rounded-2xl px-4 py-3 hover:border-primary/40 hover:shadow-xs transition-all"
                   >
                     <div className="flex-1 min-w-0">
-                      <p className="text-xs sm:text-sm text-zinc-800 dark:text-zinc-200 leading-relaxed font-medium">
+                      <p className="text-xs sm:text-sm text-foreground leading-relaxed font-medium">
                         &ldquo;{prompt.text}&rdquo;
                       </p>
-                      <p className="text-[10px] text-zinc-400 font-mono mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <p className="text-[10px] text-muted-foreground font-mono mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
                         <span>Tool: <span className="text-blue-600 dark:text-blue-400">{prompt.tool}</span></span>
                         {prompt.switchOn && (
                           <span className="inline-flex items-center gap-1 font-sans font-semibold text-amber-700 bg-amber-50 dark:bg-amber-950/50 dark:text-amber-300 rounded-md px-1.5 py-0.5">

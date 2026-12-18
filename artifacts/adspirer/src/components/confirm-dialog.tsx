@@ -37,7 +37,7 @@ export function ConfirmDialog({
         <div className={`h-1.5 w-full rounded-t-2xl ${danger ? "bg-gradient-to-r from-red-500 via-rose-500 to-orange-400" : "bg-gradient-to-r from-blue-500 to-indigo-500"}`} />
         <div className="space-y-4 px-6 pb-6 pt-5">
           <div className="flex items-start gap-4">
-            <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full ring-8 ${danger ? "bg-red-100 text-red-600 ring-red-50 dark:bg-red-950/60 dark:text-red-400 dark:ring-red-950/30" : "bg-blue-100 text-blue-600 ring-blue-50 dark:bg-blue-950/60 dark:ring-blue-950/30"}`}>
+            <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full ring-8 ${danger ? "bg-red-100 text-red-600 ring-red-50 dark:bg-red-950/60 dark:text-red-400 dark:ring-red-950/30" : "bg-blue-100 text-blue-600 ring-blue-50 dark:bg-blue-950/60 dark:ring-blue-950/30 dark:text-blue-300"}`}>
               {danger ? <Trash2 className="h-5 w-5" /> : <ShieldCheck className="h-5 w-5" />}
             </div>
             <div className="min-w-0 pt-0.5">

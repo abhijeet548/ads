@@ -40,11 +40,11 @@ const realName = (a: ScopeAccount) => {
 };
 const platLabel = (p: string) => (p === "meta_ads" ? "Meta" : "Google");
 
-const TEMPLATE = `operation,runId,instruction,campaignType,adAccountId,businessName,product,landingPageUrl,dailyBudget,currency,locations,vertical,reraNumber,reraWebsite,audience,usps,offers,phone,imageUrls,squareImageUrls,logoUrl,metaPageId,leadFormId,allowDuplicate,notes
-create,,,google_search,1234567890,Acme Realty,3BHK apartments in Baner Pune,https://acme.example/baner,2000,INR,Pune,real_estate,P52100012345,https://maharera.maharashtra.gov.in,Families upgrading homes,Near metro|Clubhouse,Zero brokerage,+919800000000,,,,,,,
-create,,,meta_leads,act_1234567890,Acme Realty,3BHK apartments in Baner Pune,https://acme.example/baner,1500,INR,Pune|Pimpri,real_estate,P52100012345,https://maharera.maharashtra.gov.in,Families 28-50,Near metro,Site visit offer,,,https://acme.example/square.jpg,,123456789,987654321,,
-edit,PUT-RUN-ID-HERE,Raise daily budget by 20% and add negative keywords for rentals,,,,,,,,,,,,,,,,,,,,,,
-optimize,PUT-RUN-ID-HERE,,,,,,,,,,,,,,,,,,,,,,,`;
+const TEMPLATE = `operation,runId,instruction,campaignType,adAccountId,businessName,product,landingPageUrl,dailyBudget,currency,locations,vertical,reraNumber,reraWebsite,builderName,projectName,sublocation,propertyType,maxCpc,audience,usps,offers,phone,imageUrls,squareImageUrls,logoUrl,metaPageId,leadFormId,allowDuplicate,notes
+create,,,google_search,1234567890,Acme Realty,3BHK apartments in Baner Pune,https://acme.example/baner,2000,INR,Pune,real_estate,P52100012345,https://maharera.maharashtra.gov.in,Acme,Baner Heights,Baner,residential,63,Families upgrading homes,Near metro|Clubhouse,Zero brokerage,+919800000000,,,,,,,
+create,,,meta_leads,act_1234567890,Acme Realty,3BHK apartments in Baner Pune,https://acme.example/baner,1500,INR,Pune|Pimpri,real_estate,P52100012345,https://maharera.maharashtra.gov.in,Acme,Baner Heights,Baner,residential,,Families 28-50,Near metro,Site visit offer,,,https://acme.example/square.jpg,,123456789,987654321,,
+edit,PUT-RUN-ID-HERE,Raise daily budget by 20% and add negative keywords for rentals,,,,,,,,,,,,,,,,,,,,,,,,,,,
+optimize,PUT-RUN-ID-HERE,,,,,,,,,,,,,,,,,,,,,,,,,,,,`;
 
 function downloadTemplate() {
   const url = URL.createObjectURL(new Blob([TEMPLATE], { type: "text/csv" }));
@@ -156,7 +156,7 @@ function AccountChooser({ sessionId, initial, onDone, onCancel }: { sessionId: s
 
       <div className="max-h-[45dvh] overflow-y-auto rounded-lg border">
         {isLoading && <div className="flex items-center gap-2 p-4 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Loading your ad accounts…</div>}
-        {error && <div className="p-4 text-sm text-red-600">{(error as Error).message}</div>}
+        {error && <div className="p-4 text-sm text-red-600 dark:text-red-300">{(error as Error).message}</div>}
         {!isLoading && !error && !all.length && <div className="p-4 text-sm">No ad accounts connected yet. <Link href="/connections" className="underline">Connect Google or Meta</Link> first.</div>}
         {!isLoading && all.length > 0 && !shown.length && <div className="p-4 text-sm text-muted-foreground">No account matches “{q}”.</div>}
         {groups.map(([g, list]) => (
@@ -285,7 +285,7 @@ export function BulkPanel({ sessionId, onAskFix }: { sessionId: string; onAskFix
     onError: (e: Error) => toast({ title: "Not submitted", description: e.message, variant: "destructive" }),
   });
   if (isLoading) return <div className="flex items-center gap-2 border-b px-4 py-3 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Checking the sheet…</div>;
-  if (error || data?.error) return <div className="border-b px-4 py-3 text-sm text-red-600">{(error as Error)?.message ?? data?.error}</div>;
+  if (error || data?.error) return <div className="border-b px-4 py-3 text-sm text-red-600 dark:text-red-300">{(error as Error)?.message ?? data?.error}</div>;
   return (
     <div className="border-b bg-card">
       <div className="mx-auto flex max-w-3xl flex-wrap items-center gap-2 px-4 py-2 text-sm">

@@ -82,7 +82,7 @@ const TONE: Record<Tone, string> = {
   blue: "bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300",
   violet: "bg-violet-100 text-violet-800 dark:bg-violet-950/60 dark:text-violet-300",
   green: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300",
-  gray: "bg-zinc-100 text-zinc-600 dark:bg-zinc-900 dark:text-zinc-300",
+  gray: "bg-muted text-muted-foreground",
 };
 
 /** One plain status + the next step for a person. */
@@ -123,9 +123,9 @@ export function SummaryCards({ runs, onPick }: { runs: PlainRun[]; onPick: (g: G
   const main = runs.filter((r) => !CHANGE.has(r.kind) || groupOf(r) !== "live");
   const count = (g: Group) => main.filter((r) => groupOf(r) === g).length;
   const cards: { g: Group; title: string; hint: string; cls: string; icon: ReactNode }[] = [
-    { g: "needs_you", title: "Needs you", hint: "Check, decide or fix", cls: "border-amber-300 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30", icon: <AlertTriangle className="h-5 w-5 text-amber-600" /> },
-    { g: "building", title: "Being built", hint: "Nothing to do, just wait", cls: "border-blue-200 bg-blue-50 dark:border-blue-900 dark:bg-blue-950/30", icon: <Hammer className="h-5 w-5 text-blue-600" /> },
-    { g: "live", title: "Live & managed", hint: "Running or managed here", cls: "border-emerald-200 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/30", icon: <PlayCircle className="h-5 w-5 text-emerald-600" /> },
+    { g: "needs_you", title: "Needs you", hint: "Check, decide or fix", cls: "border-amber-300 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30", icon: <AlertTriangle className="h-5 w-5 text-amber-600 dark:text-amber-300" /> },
+    { g: "building", title: "Being built", hint: "Nothing to do, just wait", cls: "border-blue-200 bg-blue-50 dark:border-blue-900 dark:bg-blue-950/30", icon: <Hammer className="h-5 w-5 text-blue-600 dark:text-blue-300" /> },
+    { g: "live", title: "Live & managed", hint: "Running or managed here", cls: "border-emerald-200 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/30", icon: <PlayCircle className="h-5 w-5 text-emerald-600 dark:text-emerald-300" /> },
   ];
   return (
     <div className="grid gap-3 sm:grid-cols-3">

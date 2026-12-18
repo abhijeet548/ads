@@ -57,7 +57,7 @@ const PLATFORM_DOCS = [
     id: "google-ads",
     name: "Google Ads",
     icon: "🟡",
-    color: "border-yellow-200 bg-yellow-50",
+    color: "border-yellow-200 bg-yellow-50 dark:border-yellow-900/60 dark:bg-yellow-950/40",
     steps: [
       { adminOnly: true, title: "Create a Google Ads Manager Account (MCC)", desc: "You need a Google Ads Manager Account to access the API. If you manage client accounts, you likely already have one. Go to ads.google.com to create one.", note: "A standard Google Ads account works if you only need access to your own campaigns." },
       { adminOnly: true, title: "Apply for a Developer Token", desc: "Go to Google Ads → Tools & Settings → API Center. Click 'Apply for basic access'. Fill in your application — describe that you're building tools to manage your own campaigns.", note: "Developer token approval can take 1–3 business days for test access. Production access requires a more detailed application." },
@@ -73,7 +73,7 @@ const PLATFORM_DOCS = [
     id: "meta-ads",
     name: "Meta Ads",
     icon: "🔵",
-    color: "border-blue-200 bg-blue-50",
+    color: "border-blue-200 bg-blue-50 dark:border-blue-900/60 dark:bg-blue-950/40",
     steps: [
       { adminOnly: true, title: "Create a Meta Developer Account", desc: "Go to developers.facebook.com and log in with your Facebook account. Accept the developer terms." },
       { adminOnly: true, title: "Create a Meta App", desc: "Click My Apps → Create App. Choose 'Business' as the app type. Give it a name like 'Digital Rubix Ads Manager'." },
@@ -89,7 +89,7 @@ const PLATFORM_DOCS = [
     id: "linkedin-ads",
     name: "LinkedIn Ads",
     icon: "🔷",
-    color: "border-sky-200 bg-sky-50",
+    color: "border-sky-200 bg-sky-50 dark:border-sky-900/60 dark:bg-sky-950/40",
     steps: [
       { adminOnly: true, title: "Create a LinkedIn App", desc: "Go to developer.linkedin.com → My Apps → Create App. Associate it with a LinkedIn Company Page (required for ad access)." },
       { adminOnly: true, title: "Request Marketing Developer Platform access", desc: "Under Products in your app, request 'Marketing Developer Platform'. LinkedIn reviews these manually.", note: "This can take 1–5 business days. Describe your use case clearly: managing your own ad campaigns via an AI assistant." },
@@ -104,7 +104,7 @@ const PLATFORM_DOCS = [
     id: "tiktok-ads",
     name: "TikTok Ads",
     icon: "⬛",
-    color: "border-pink-200 bg-pink-50",
+    color: "border-pink-200 bg-pink-50 dark:border-pink-900/60 dark:bg-pink-950/40",
     steps: [
       { adminOnly: true, title: "Create a TikTok for Business Developer Account", desc: "Go to ads.tiktok.com → Tools → TikTok for Developers. Create a developer account and then create a new app." },
       { adminOnly: true, title: "Apply for Marketing API access", desc: "In your app settings, apply for the Marketing API. Fill in your business info and use case.", note: "TikTok reviews Marketing API applications — it can take 3–7 business days." },
@@ -119,7 +119,7 @@ const PLATFORM_DOCS = [
     id: "amazon-ads",
     name: "Amazon Ads",
     icon: "🛒",
-    color: "border-amber-200 bg-amber-50",
+    color: "border-amber-200 bg-amber-50 dark:border-amber-900/60 dark:bg-amber-950/40",
     steps: [
       { adminOnly: true, title: "Create Amazon Advertising Developer Account", desc: "Go to advertising.amazon.com and register for the Amazon Ads API." },
       { adminOnly: true, title: "Create LwA (Login with Amazon) App", desc: "Set up OAuth client credentials in the Amazon Developer Console with your callback URL.", note: "Callback URL: https://yourdomain.com/api/oauth/amazon/callback" },
@@ -132,7 +132,7 @@ const PLATFORM_DOCS = [
     id: "chatgpt-ads",
     name: "ChatGPT Ads",
     icon: "🟢",
-    color: "border-emerald-200 bg-emerald-50",
+    color: "border-emerald-200 bg-emerald-50 dark:border-emerald-900/60 dark:bg-emerald-950/40",
     steps: [
       { title: "Connect via Digital Rubix Hub", desc: "Link your ChatGPT Ads placement connector directly from Onboarding or Connections." },
       { title: "Test with your AI", desc: 'Ask: "Check active conversational sponsor placements on ChatGPT" to verify.' },
@@ -143,7 +143,7 @@ const PLATFORM_DOCS = [
     id: "microsoft-ads",
     name: "Microsoft Ads",
     icon: "🪟",
-    color: "border-cyan-200 bg-cyan-50",
+    color: "border-cyan-200 bg-cyan-50 dark:border-cyan-900/60 dark:bg-cyan-950/40",
     steps: [
       { adminOnly: true, title: "Create Microsoft Advertising Developer Token", desc: "Go to developer.microsoftadvertising.com and obtain a developer token for Bing Ads." },
       { title: "Connect in Dashboard", desc: "Go to Dashboard → Ad Platforms → Microsoft Ads → Connect. Authorize your Bing search account." },
@@ -278,14 +278,14 @@ export default function DocsPage() {
   }, [slug]);
 
   return (
-    <div className="min-h-screen bg-zinc-50/70 dark:bg-zinc-950 text-foreground transition-colors selection:bg-blue-500/20">
+    <div className="min-h-screen bg-muted/50 text-foreground transition-colors selection:bg-blue-500/20">
       <PublicNav />
 
       <div className="flex max-w-7xl mx-auto min-w-0">
         {/* Sidebar */}
-        <aside className="hidden lg:block w-64 border-r border-zinc-200/80 dark:border-zinc-800 sticky top-16 h-[calc(100vh-64px)] overflow-y-auto shrink-0 bg-white/70 dark:bg-zinc-900/70 backdrop-blur-xs">
-          <div className="p-4 border-b border-zinc-200/80 dark:border-zinc-800">
-            <div className="flex items-center gap-2 bg-zinc-100 dark:bg-zinc-800/80 border border-zinc-200/60 dark:border-zinc-700/60 rounded-xl px-3 py-2 text-xs text-muted-foreground">
+        <aside className="hidden lg:block w-64 border-r border-border sticky top-16 h-[calc(100vh-64px)] overflow-y-auto shrink-0 bg-card backdrop-blur-xs">
+          <div className="p-4 border-b border-border">
+            <div className="flex items-center gap-2 bg-muted border border-border rounded-xl px-3 py-2 text-xs text-muted-foreground">
               <Search className="w-3.5 h-3.5" />
               <span>Search docs…</span>
             </div>
@@ -302,14 +302,14 @@ export default function DocsPage() {
                   "w-full text-left px-3 py-2 rounded-xl text-xs font-semibold transition-all",
                   activeSection === s.id
                     ? "bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400 shadow-2xs"
-                    : "text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100/70 dark:hover:bg-zinc-800/50"
+                    : "text-muted-foreground hover:text-foreground hover:bg-muted"
                 )}
               >
                 {s.label}
               </button>
             ))}
-            <div className="pt-3 border-t border-zinc-200/80 dark:border-zinc-800 mt-3">
-              <p className="px-3 text-[10px] font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-wider mb-2">Ad Platforms</p>
+            <div className="pt-3 border-t border-border mt-3">
+              <p className="px-3 text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-2">Ad Platforms</p>
               {PLATFORM_DOCS.map((p) => {
                 const PIcon = PLATFORM_ICON_MAP[p.id];
                 return (
@@ -320,7 +320,7 @@ export default function DocsPage() {
                       "w-full text-left px-3 py-1.5 rounded-xl text-xs font-medium transition-colors flex items-center gap-2",
                       activeSection === "ad-platforms" && activePlatform === p.id
                         ? "bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400 font-semibold"
-                        : "text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100/70 dark:hover:bg-zinc-800/50"
+                        : "text-muted-foreground hover:text-foreground hover:bg-muted"
                     )}
                   >
                     {PIcon ? <PIcon className="w-4 h-4 shrink-0" /> : <span>{p.icon}</span>}
@@ -329,15 +329,15 @@ export default function DocsPage() {
                 );
               })}
             </div>
-            <div className="pt-3 border-t border-zinc-200/80 dark:border-zinc-800 mt-3">
-              <p className="px-3 text-[10px] font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-wider mb-2">AI Clients</p>
+            <div className="pt-3 border-t border-border mt-3">
+              <p className="px-3 text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-2">AI Clients</p>
               {AI_CLIENT_DOCS.map((c) => {
                 const AIcon = AI_ICON_MAP[c.id];
                 return (
                   <button
                     key={c.id}
                     onClick={() => { setActiveSection("ai-clients"); setActiveAI(c.id); document.getElementById("ai-clients")?.scrollIntoView({ behavior: "smooth" }); }}
-                    className="w-full text-left px-3 py-1.5 rounded-xl text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100/70 dark:hover:bg-zinc-800/50 transition-colors flex items-center gap-2"
+                    className="w-full text-left px-3 py-1.5 rounded-xl text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors flex items-center gap-2"
                   >
                     {AIcon ? <AIcon className="w-4 h-4 shrink-0" /> : <span>{c.icon}</span>}
                     <span className="truncate">{c.name}</span>
@@ -358,34 +358,34 @@ export default function DocsPage() {
                 <BookOpen className="w-5 h-5 text-blue-600 dark:text-blue-400" />
               </div>
               <div>
-                <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">Documentation</h1>
+                <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">Documentation</h1>
                 <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">Complete guide to Digital Rubix — Ads Automation Suite</p>
               </div>
             </div>
 
             <div className="bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/60 dark:border-blue-900/50 rounded-2xl p-4 sm:p-6 mb-8 shadow-2xs">
-              <h2 className="text-lg sm:text-xl font-bold text-zinc-900 dark:text-zinc-100 mt-0 mb-3 break-words">What is Digital Rubix?</h2>
-              <p className="text-zinc-700 dark:text-zinc-300 leading-relaxed text-sm">
+              <h2 className="text-lg sm:text-xl font-bold text-foreground mt-0 mb-3 break-words">What is Digital Rubix?</h2>
+              <p className="text-foreground/85 leading-relaxed text-sm">
                 Digital Rubix is a hosted <strong>MCP (Model Context Protocol) server</strong> with <strong>production tools</strong> for Google Ads, Meta Ads, LinkedIn Ads and TikTok Ads (Amazon Ads, ChatGPT Ads and Microsoft Ads are coming soon) — plus a built-in <strong>Looker Studio link generator</strong> that opens pre-wired dashboards in one click. It connects your advertising accounts to modern AI assistants — Claude, Cursor, ChatGPT, Claude Code, Windsurf, Gemini CLI, and VS Code. Once connected, you can manage campaigns, audit wasted budget, and launch creatives through natural language.
               </p>
             </div>
 
-            <h2 className="text-xl font-bold text-zinc-900 dark:text-zinc-100 mb-4">How MCP works</h2>
+            <h2 className="text-xl font-bold text-foreground mb-4">How MCP works</h2>
             <div className="grid md:grid-cols-3 gap-4 mb-8">
               {[
                 { step: "1", title: "Connect ad accounts", desc: "You authorize Digital Rubix via OAuth to read and manage your ad accounts. We store only encrypted tokens, never your credentials." },
                 { step: "2", title: "AI calls MCP tools", desc: "When you ask Claude or ChatGPT a question, it calls Digital Rubix's MCP tools to fetch or update data on your behalf." },
                 { step: "3", title: "Results returned", desc: "Digital Rubix fetches real-time data from the ad platforms and returns it to your AI, which presents the answer in natural language." },
               ].map(({ step, title, desc }) => (
-                <div key={step} className="bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 rounded-2xl p-5 shadow-2xs">
+                <div key={step} className="bg-card border border-border rounded-2xl p-5 shadow-2xs">
                   <div className="w-7 h-7 bg-blue-600 text-white rounded-full flex items-center justify-center text-xs font-bold mb-3">{step}</div>
-                  <h3 className="font-semibold text-zinc-900 dark:text-zinc-100 mb-2">{title}</h3>
+                  <h3 className="font-semibold text-foreground mb-2">{title}</h3>
                   <p className="text-xs sm:text-sm text-muted-foreground">{desc}</p>
                 </div>
               ))}
             </div>
 
-            <h2 className="text-xl font-bold text-zinc-900 dark:text-zinc-100 mb-4">Quick start (5 minutes)</h2>
+            <h2 className="text-xl font-bold text-foreground mb-4">Quick start (5 minutes)</h2>
             <div className="space-y-3 mb-8">
               {[
                 "Get a login from your admin (Team), then sign in at digitalrubix.co",
@@ -395,14 +395,14 @@ export default function DocsPage() {
                 'Ask your AI: "List my Google Ads campaigns" to confirm it works',
               ].map((text, i) => (
                 <div key={i} className="flex items-start gap-3">
-                  <div className="w-6 h-6 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-600 dark:text-blue-400 flex items-center justify-center text-xs font-bold flex-shrink-0 mt-0.5">{i + 1}</div>
-                  <p className="text-sm text-zinc-700 dark:text-zinc-300">{text}</p>
+                  <div className="w-6 h-6 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 flex items-center justify-center text-xs font-bold flex-shrink-0 mt-0.5">{i + 1}</div>
+                  <p className="text-sm text-foreground/85">{text}</p>
                 </div>
               ))}
             </div>
 
-            <div className="bg-zinc-50 dark:bg-zinc-900/50 border border-zinc-200/80 dark:border-zinc-800 rounded-2xl p-5 shadow-2xs">
-              <h3 className="font-semibold text-zinc-800 dark:text-zinc-200 mb-3">Example prompts to try:</h3>
+            <div className="bg-muted/50 border border-border rounded-2xl p-5 shadow-2xs">
+              <h3 className="font-semibold text-foreground mb-3">Example prompts to try:</h3>
               <div className="grid md:grid-cols-2 gap-2">
                 {[
                   '"List my Google Ads campaigns sorted by spend"',
@@ -412,8 +412,8 @@ export default function DocsPage() {
                   '"Create a Google Ads campaign named \'Summer Sale\'"',
                   '"Increase the budget on my top Meta campaigns by 20%"',
                 ].map((p, i) => (
-                  <div key={i} className="flex items-start gap-2 bg-white dark:bg-zinc-900 border border-zinc-200/70 dark:border-zinc-800 rounded-xl p-3 shadow-2xs">
-                    <span className="text-blue-500 text-sm flex-shrink-0">→</span>
+                  <div key={i} className="flex items-start gap-2 bg-card border border-border rounded-xl p-3 shadow-2xs">
+                    <span className="text-primary text-sm flex-shrink-0">→</span>
                     <p className="text-sm text-muted-foreground italic">{p}</p>
                   </div>
                 ))}
@@ -423,7 +423,7 @@ export default function DocsPage() {
 
           {/* AD PLATFORMS */}
           <section id="ad-platforms" className="mb-16 scroll-mt-20">
-            <h2 className="text-2xl font-bold text-zinc-900 dark:text-zinc-100 mb-2">Ad Platform Setup</h2>
+            <h2 className="text-2xl font-bold text-foreground mb-2">Ad Platform Setup</h2>
             <p className="text-muted-foreground mb-6 text-sm">
               {isAdmin
                 ? "Step-by-step setup for each ad platform. Operator steps (creating developer apps and adding secrets) are marked Admin only — clients see only the connect step."
@@ -447,7 +447,7 @@ export default function DocsPage() {
                       "flex items-center gap-2 px-4 py-2 rounded-xl border text-sm font-medium transition-all shadow-2xs",
                       activePlatform === p.id
                         ? "bg-blue-600 border-blue-600 text-white font-semibold shadow-xs"
-                        : "bg-white dark:bg-zinc-900 border-zinc-200/80 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:border-blue-400 hover:bg-zinc-50 dark:hover:bg-zinc-800"
+                        : "bg-card border-border text-foreground/85 hover:border-blue-400 hover:bg-muted"
                     )}
                   >
                     {PIcon ? <PIcon className="w-4 h-4 shrink-0" /> : <span>{p.icon}</span>}{p.name}
@@ -459,7 +459,7 @@ export default function DocsPage() {
             {PLATFORM_DOCS.filter((p) => p.id === activePlatform).map((platform) => (
               <div key={platform.id}>
                 <div className={cn("border rounded-2xl p-6 mb-6 shadow-2xs", platform.color)}>
-                  <h3 className="text-xl font-bold text-zinc-900 dark:text-zinc-100 mb-6 flex items-center gap-3">
+                  <h3 className="text-xl font-bold text-foreground mb-6 flex items-center gap-3">
                     {PLATFORM_ICON_MAP[platform.id] ? (() => { const I = PLATFORM_ICON_MAP[platform.id]; return <I className="w-8 h-8" />; })() : <span>{platform.icon}</span>}
                     {platform.name} — Full Setup Guide
                   </h3>
@@ -470,7 +470,7 @@ export default function DocsPage() {
                       <div key={i} className="flex gap-4">
                         <div className="w-7 h-7 rounded-full bg-blue-600 text-white flex items-center justify-center text-sm font-bold flex-shrink-0">{i + 1}</div>
                         <div className="flex-1 min-w-0">
-                          <h4 className="font-semibold text-zinc-900 dark:text-zinc-100 mb-1 flex items-center gap-2 flex-wrap">
+                          <h4 className="font-semibold text-foreground mb-1 flex items-center gap-2 flex-wrap">
                             <span className="break-words">{step.title}</span>
                             {"adminOnly" in step && step.adminOnly && (
                               <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
@@ -479,7 +479,7 @@ export default function DocsPage() {
                               </span>
                             )}
                           </h4>
-                          <p className="text-sm text-zinc-700 dark:text-zinc-300 mb-2">{step.desc}</p>
+                          <p className="text-sm text-foreground/85 mb-2">{step.desc}</p>
                           {step.note && (
                             <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 rounded-xl px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
                               ⚠️ {step.note}
@@ -492,19 +492,19 @@ export default function DocsPage() {
                 </div>
 
                 <div className="grid md:grid-cols-2 gap-6">
-                  <div className="bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 rounded-2xl p-5 shadow-2xs">
-                    <h4 className="font-semibold text-zinc-900 dark:text-zinc-100 mb-3">Required OAuth Scopes</h4>
+                  <div className="bg-card border border-border rounded-2xl p-5 shadow-2xs">
+                    <h4 className="font-semibold text-foreground mb-3">Required OAuth Scopes</h4>
                     <ul className="space-y-2">
                       {platform.scopes.map((s) => (
                         <li key={s} className="flex items-center gap-2 text-sm">
-                          <span className="text-blue-500">●</span>
-                          <code className="bg-zinc-100 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 px-1.5 py-0.5 rounded text-xs">{s}</code>
+                          <span className="text-primary">●</span>
+                          <code className="bg-muted text-foreground px-1.5 py-0.5 rounded text-xs">{s}</code>
                         </li>
                       ))}
                     </ul>
                   </div>
-                  <div className="bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 rounded-2xl p-5 shadow-2xs">
-                    <h4 className="font-semibold text-zinc-900 dark:text-zinc-100 mb-3">
+                  <div className="bg-card border border-border rounded-2xl p-5 shadow-2xs">
+                    <h4 className="font-semibold text-foreground mb-3">
                       AI tools {user ? <span className="text-xs font-normal text-muted-foreground">({liveTools(platform.id).length}, live list)</span> : null}
                     </h4>
                     {!user && <p className="text-xs text-muted-foreground">Sign in to see the live list of tools.</p>}
@@ -524,7 +524,7 @@ export default function DocsPage() {
 
           {/* AI CLIENTS */}
           <section id="ai-clients" className="mb-16 scroll-mt-20">
-            <h2 className="text-2xl font-bold text-zinc-900 dark:text-zinc-100 mb-2">AI Client Integration</h2>
+            <h2 className="text-2xl font-bold text-foreground mb-2">AI Client Integration</h2>
             <p className="text-muted-foreground mb-6 text-sm">Connect Digital Rubix to your preferred AI assistant. You'll need your MCP Server URL and API key from the dashboard.</p>
 
             <div className="flex flex-wrap gap-2 mb-8">
@@ -538,7 +538,7 @@ export default function DocsPage() {
                       "flex items-center gap-2 px-4 py-2 rounded-xl border text-sm font-medium transition-all shadow-2xs",
                       activeAI === c.id
                         ? "bg-blue-600 border-blue-600 text-white font-semibold shadow-xs"
-                        : "bg-white dark:bg-zinc-900 border-zinc-200/80 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:border-blue-400 hover:bg-zinc-50 dark:hover:bg-zinc-800"
+                        : "bg-card border-border text-foreground/85 hover:border-blue-400 hover:bg-muted"
                     )}
                   >
                     {AIcon ? <AIcon className="w-4 h-4 shrink-0" /> : <span>{c.icon}</span>}{c.name}
@@ -549,8 +549,8 @@ export default function DocsPage() {
 
             {AI_CLIENT_DOCS.filter((c) => c.id === activeAI).map((client) => (
               <div key={client.id}>
-                <div className="bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 rounded-2xl p-6 mb-6 shadow-2xs">
-                  <h3 className="text-xl font-bold text-zinc-900 dark:text-zinc-100 mb-6 flex items-center gap-3">
+                <div className="bg-card border border-border rounded-2xl p-6 mb-6 shadow-2xs">
+                  <h3 className="text-xl font-bold text-foreground mb-6 flex items-center gap-3">
                     {(() => { const I = AI_ICON_MAP[client.id]; return I ? <I className="w-8 h-8" /> : <span>{client.icon}</span>; })()}
                     {client.name} — Setup Guide
                   </h3>
@@ -559,8 +559,8 @@ export default function DocsPage() {
                       <div key={i} className="flex gap-4">
                         <div className="w-7 h-7 rounded-full bg-blue-600 text-white flex items-center justify-center text-sm font-bold flex-shrink-0">{i + 1}</div>
                         <div className="flex-1">
-                          <h4 className="font-semibold text-zinc-900 dark:text-zinc-100 mb-1">{step.title}</h4>
-                          <p className="text-sm text-zinc-700 dark:text-zinc-300 mb-2">{step.desc}</p>
+                          <h4 className="font-semibold text-foreground mb-1">{step.title}</h4>
+                          <p className="text-sm text-foreground/85 mb-2">{step.desc}</p>
                           {(step as any).codeSnippet && (
                             <div className="bg-zinc-950 text-emerald-400 rounded-xl px-4 py-3 font-mono text-xs overflow-x-auto border border-zinc-800">
                               {(step as any).codeSnippet}
@@ -573,7 +573,7 @@ export default function DocsPage() {
 
                   {client.configSnippet && (
                     <div className="mt-6">
-                      <p className="text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-2">mcp.json config file:</p>
+                      <p className="text-sm font-medium text-foreground/85 mb-2">mcp.json config file:</p>
                       <div className="bg-zinc-950 text-emerald-400 rounded-xl px-4 py-3 font-mono text-xs overflow-x-auto border border-zinc-800">
                         <pre>{client.configSnippet}</pre>
                       </div>
@@ -587,8 +587,8 @@ export default function DocsPage() {
                   )}
                 </div>
 
-                <div className="bg-zinc-50 dark:bg-zinc-900/50 border border-zinc-200/80 dark:border-zinc-800 rounded-2xl p-5 shadow-2xs">
-                  <h4 className="font-semibold text-zinc-800 dark:text-zinc-200 mb-2">Example prompt to try:</h4>
+                <div className="bg-muted/50 border border-border rounded-2xl p-5 shadow-2xs">
+                  <h4 className="font-semibold text-foreground mb-2">Example prompt to try:</h4>
                   <p className="text-sm text-muted-foreground italic">{client.example}</p>
                 </div>
               </div>
@@ -597,41 +597,41 @@ export default function DocsPage() {
 
           {/* API REFERENCE */}
           <section id="api-reference" className="mb-16 scroll-mt-20">
-            <h2 className="text-2xl font-bold text-zinc-900 dark:text-zinc-100 mb-2">API Reference</h2>
+            <h2 className="text-2xl font-bold text-foreground mb-2">API Reference</h2>
             <p className="text-muted-foreground mb-6 text-sm">Technical details about authentication and plan limits.</p>
 
             <div className="space-y-6">
-              <div className="bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 rounded-2xl p-6 shadow-2xs">
-                <h3 className="font-semibold text-zinc-900 dark:text-zinc-100 mb-4">Authentication</h3>
-                <p className="text-sm text-zinc-700 dark:text-zinc-300 mb-4">All MCP requests are authenticated using Bearer tokens. Create your API key from the Dashboard.</p>
+              <div className="bg-card border border-border rounded-2xl p-6 shadow-2xs">
+                <h3 className="font-semibold text-foreground mb-4">Authentication</h3>
+                <p className="text-sm text-foreground/85 mb-4">All MCP requests are authenticated using Bearer tokens. Create your API key from the Dashboard.</p>
                 <div className="bg-zinc-950 text-emerald-400 rounded-xl px-4 py-3 font-mono text-xs mb-4 border border-zinc-800">
                   Authorization: Bearer dr_live_xxxxxxxxxxxxxxxxxxxx
                 </div>
                 <div className="grid md:grid-cols-2 gap-4 text-sm">
-                  <div className="bg-zinc-50 dark:bg-zinc-800/50 rounded-xl p-4 border border-zinc-200/60 dark:border-zinc-800">
-                    <p className="font-semibold text-zinc-900 dark:text-zinc-100 mb-1 text-xs">MCP Server URL</p>
-                    <code className="text-xs bg-zinc-200/80 dark:bg-zinc-700 text-zinc-800 dark:text-zinc-200 px-2 py-1 rounded font-mono">https://yourdomain.com/mcp/sse</code>
+                  <div className="bg-muted/50 rounded-xl p-4 border border-border">
+                    <p className="font-semibold text-foreground mb-1 text-xs">MCP Server URL</p>
+                    <code className="text-xs bg-muted text-foreground px-2 py-1 rounded font-mono">https://yourdomain.com/mcp/sse</code>
                   </div>
-                  <div className="bg-zinc-50 dark:bg-zinc-800/50 rounded-xl p-4 border border-zinc-200/60 dark:border-zinc-800">
-                    <p className="font-semibold text-zinc-900 dark:text-zinc-100 mb-1 text-xs">Transport Protocol</p>
-                    <code className="text-xs bg-zinc-200/80 dark:bg-zinc-700 text-zinc-800 dark:text-zinc-200 px-2 py-1 rounded font-mono">SSE (Server-Sent Events)</code>
+                  <div className="bg-muted/50 rounded-xl p-4 border border-border">
+                    <p className="font-semibold text-foreground mb-1 text-xs">Transport Protocol</p>
+                    <code className="text-xs bg-muted text-foreground px-2 py-1 rounded font-mono">SSE (Server-Sent Events)</code>
                   </div>
                 </div>
               </div>
 
-              <div className="bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 rounded-2xl p-6 shadow-2xs">
-                <h3 className="font-semibold text-zinc-900 dark:text-zinc-100 mb-4">Tool Call Limits by Plan</h3>
+              <div className="bg-card border border-border rounded-2xl p-6 shadow-2xs">
+                <h3 className="font-semibold text-foreground mb-4">Tool Call Limits by Plan</h3>
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead>
-                      <tr className="border-b border-zinc-200 dark:border-zinc-800">
-                        <th className="text-left py-2.5 text-zinc-500 dark:text-zinc-400 font-semibold text-xs uppercase tracking-wider">Plan</th>
-                        <th className="text-left py-2.5 text-zinc-500 dark:text-zinc-400 font-semibold text-xs uppercase tracking-wider">Tool Calls/Month</th>
-                        <th className="text-left py-2.5 text-zinc-500 dark:text-zinc-400 font-semibold text-xs uppercase tracking-wider">Price</th>
-                        <th className="text-left py-2.5 text-zinc-500 dark:text-zinc-400 font-semibold text-xs uppercase tracking-wider">Best for</th>
+                      <tr className="border-b border-border">
+                        <th className="text-left py-2.5 text-muted-foreground font-semibold text-xs uppercase tracking-wider">Plan</th>
+                        <th className="text-left py-2.5 text-muted-foreground font-semibold text-xs uppercase tracking-wider">Tool Calls/Month</th>
+                        <th className="text-left py-2.5 text-muted-foreground font-semibold text-xs uppercase tracking-wider">Price</th>
+                        <th className="text-left py-2.5 text-muted-foreground font-semibold text-xs uppercase tracking-wider">Best for</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                    <tbody className="divide-y divide-border">
                       {[
                         { plan: "Free",  calls: "15",    price: "$0",    for: "Testing and evaluation" },
                         { plan: "Plus",  calls: "150",   price: "$49",   for: "Individual advertisers" },
@@ -639,9 +639,9 @@ export default function DocsPage() {
                         { plan: "Max",   calls: "3,000", price: "$199",  for: "Agencies & power users" },
                       ].map((row) => (
                         <tr key={row.plan}>
-                          <td className="py-3 font-semibold text-zinc-900 dark:text-zinc-100">{row.plan}</td>
-                          <td className="py-3 text-zinc-700 dark:text-zinc-300">{row.calls}</td>
-                          <td className="py-3 text-zinc-700 dark:text-zinc-300 font-medium">{row.price}/mo</td>
+                          <td className="py-3 font-semibold text-foreground">{row.plan}</td>
+                          <td className="py-3 text-foreground/85">{row.calls}</td>
+                          <td className="py-3 text-foreground/85 font-medium">{row.price}/mo</td>
                           <td className="py-3 text-muted-foreground text-xs">{row.for}</td>
                         </tr>
                       ))}
@@ -651,12 +651,12 @@ export default function DocsPage() {
                 <p className="text-xs text-muted-foreground mt-3">Tool calls reset on the 1st of each month. Unused calls do not roll over.</p>
               </div>
 
-              <div className="bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 rounded-2xl p-6 shadow-2xs">
-                <h3 className="font-semibold text-zinc-900 dark:text-zinc-100 mb-4">What counts as a tool call?</h3>
+              <div className="bg-card border border-border rounded-2xl p-6 shadow-2xs">
+                <h3 className="font-semibold text-foreground mb-4">What counts as a tool call?</h3>
                 <div className="grid md:grid-cols-2 gap-4 text-sm">
                   <div>
                     <p className="font-semibold text-emerald-700 dark:text-emerald-400 mb-2">✅ Counts as 1 tool call:</p>
-                    <ul className="space-y-1.5 text-zinc-600 dark:text-zinc-400 text-xs sm:text-sm">
+                    <ul className="space-y-1.5 text-muted-foreground text-xs sm:text-sm">
                       <li>• Fetching campaign performance data</li>
                       <li>• Pausing or enabling a campaign</li>
                       <li>• Creating a new ad campaign</li>
@@ -667,7 +667,7 @@ export default function DocsPage() {
                   </div>
                   <div>
                     <p className="font-semibold text-rose-600 dark:text-rose-400 mb-2">❌ Does NOT count:</p>
-                    <ul className="space-y-1.5 text-zinc-600 dark:text-zinc-400 text-xs sm:text-sm">
+                    <ul className="space-y-1.5 text-muted-foreground text-xs sm:text-sm">
                       <li>• AI reasoning/thinking (tokens)</li>
                       <li>• Failed/errored requests</li>
                       <li>• Rate-limited requests</li>
@@ -683,7 +683,7 @@ export default function DocsPage() {
 
           {/* FAQ */}
           <section id="faq" className="mb-16 scroll-mt-20">
-            <h2 className="text-2xl font-bold text-zinc-900 dark:text-zinc-100 mb-2">Frequently Asked Questions</h2>
+            <h2 className="text-2xl font-bold text-foreground mb-2">Frequently Asked Questions</h2>
             <p className="text-muted-foreground mb-6 text-sm">Common questions about Digital Rubix Ads Suite.</p>
             <div className="space-y-4">
               {[
@@ -695,9 +695,9 @@ export default function DocsPage() {
                 { q: "Do tool calls reset monthly?", a: "Yes. Your count resets on the 1st of each calendar month. Unused calls do not roll over." },
                 { q: "How do I get support?", a: "Use the support chat in your Dashboard. You can also check this documentation for step-by-step guides." },
               ].map((item, i) => (
-                <div key={i} className="bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 rounded-2xl p-6 shadow-2xs">
-                  <h3 className="font-semibold text-zinc-900 dark:text-zinc-100 mb-2">{item.q}</h3>
-                  <p className="text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">{item.a}</p>
+                <div key={i} className="bg-card border border-border rounded-2xl p-6 shadow-2xs">
+                  <h3 className="font-semibold text-foreground mb-2">{item.q}</h3>
+                  <p className="text-sm text-muted-foreground leading-relaxed">{item.a}</p>
                 </div>
               ))}
             </div>
@@ -705,9 +705,9 @@ export default function DocsPage() {
 
           <div className="bg-blue-600 rounded-2xl p-8 text-center shadow-xs">
             <h3 className="text-xl font-bold text-white mb-2">Ready to start?</h3>
-            <p className="text-blue-100 mb-6 text-sm">Open the Ads Assistant and tell it what you need. No login yet? Ask your admin.</p>
+            <p className="text-white/90 mb-6 text-sm">Open the Ads Assistant and tell it what you need. No login yet? Ask your admin.</p>
             <Link href="/chat">
-              <Button className="bg-white text-blue-600 hover:bg-blue-50 font-semibold rounded-xl shadow-xs">
+              <Button className="bg-card text-blue-600 hover:bg-blue-50 font-semibold rounded-xl shadow-xs dark:text-blue-300 dark:hover:bg-blue-950/60">
                 Open the panel <ArrowRight className="w-4 h-4 ml-2" />
               </Button>
             </Link>

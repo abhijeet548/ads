@@ -42,17 +42,11 @@ const PLATFORM_LABELS: Record<string, string> = {
   tiktok_ads: "TikTok Ads", amazon_ads: "Amazon Ads", chatgpt_ads: "ChatGPT Ads",
   microsoft_ads: "Microsoft Ads", utilities: "Utilities",
 };
-const PLAN_COLORS: Record<string, string> = {
-  free: "bg-slate-500/20 text-slate-400",
-  plus: "bg-blue-500/20 text-blue-400",
-  pro: "bg-purple-500/20 text-purple-400",
-  max: "bg-amber-500/20 text-amber-400",
-};
 const ALERT_STYLES: Record<string, { icon: any; color: string }> = {
-  info: { icon: Info, color: "bg-blue-500/10 text-blue-600 border-blue-200" },
-  warning: { icon: AlertTriangle, color: "bg-amber-500/10 text-amber-600 border-amber-200" },
-  success: { icon: CheckCircle2, color: "bg-green-500/10 text-green-600 border-green-200" },
-  error: { icon: XCircle, color: "bg-red-500/10 text-red-600 border-red-200" },
+  info: { icon: Info, color: "bg-blue-500/10 text-blue-600 border-blue-200 dark:text-blue-300 dark:border-blue-900/60" },
+  warning: { icon: AlertTriangle, color: "bg-amber-500/10 text-amber-600 border-amber-200 dark:text-amber-300 dark:border-amber-900/60" },
+  success: { icon: CheckCircle2, color: "bg-green-500/10 text-green-600 border-green-200 dark:text-green-300 dark:border-green-900/60" },
+  error: { icon: XCircle, color: "bg-red-500/10 text-red-600 border-red-200 dark:text-red-300 dark:border-red-900/60" },
 };
 const STATUS_ICONS: Record<string, React.ReactNode> = {
   success: <CheckCircle className="w-3.5 h-3.5 text-green-500" />,
@@ -66,13 +60,13 @@ function apiFetch(path: string, opts?: RequestInit) {
 
 function KpiCard({ icon: Icon, label, value, sub, color }: { icon: any; label: string; value: string | number; sub?: string; color?: string }) {
   return (
-    <Card className="rounded-2xl border border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-2xs hover:shadow-xs transition-shadow">
+    <Card className="rounded-2xl border border-border bg-card shadow-2xs hover:shadow-xs transition-shadow">
       <CardContent className="p-5">
         <div className="flex items-start justify-between">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">{label}</p>
-            <p className="text-2xl sm:text-3xl font-extrabold text-zinc-900 dark:text-zinc-100 tracking-tight mt-1.5">{value}</p>
-            {sub && <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">{sub}</p>}
+            <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{label}</p>
+            <p className="text-2xl sm:text-3xl font-extrabold text-foreground tracking-tight mt-1.5">{value}</p>
+            {sub && <p className="text-xs text-muted-foreground mt-1">{sub}</p>}
           </div>
           <div className={cn("p-2.5 rounded-xl shrink-0 shadow-2xs", color ?? "bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400")}>
             <Icon className="w-5 h-5" />
@@ -98,7 +92,7 @@ function ApiHealthWidget() {
   const statusColor = (status: string) => {
     if (status === "healthy") return "text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200/60 dark:border-emerald-800";
     if (status === "degraded") return "text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/60 border-rose-200/60 dark:border-rose-800";
-    return "text-zinc-500 dark:text-zinc-400 bg-zinc-100 dark:bg-zinc-800 border-zinc-200 dark:border-zinc-700";
+    return "text-muted-foreground bg-muted border-border";
   };
 
   const statusDot = (status: string) => {
@@ -111,7 +105,7 @@ function ApiHealthWidget() {
     <Card>
       <CardHeader className="pb-2">
         <CardTitle className="text-sm flex items-center gap-2">
-          <Activity className="w-4 h-4 text-blue-600" />
+          <Activity className="w-4 h-4 text-blue-600 dark:text-blue-300" />
           API Health (last hour)
         </CardTitle>
       </CardHeader>
@@ -222,18 +216,6 @@ function UsersTab() {
   const { data, isLoading } = useQuery({
     queryKey: ["admin", "users", search, offset],
     queryFn: () => apiFetch(`/api/admin/users?search=${encodeURIComponent(search)}&limit=${limit}&offset=${offset}`).then((r) => r.json()),
-  });
-
-  const planMutation = useMutation({
-    mutationFn: ({ id, plan }: { id: string; plan: string }) =>
-      apiFetch(`/api/admin/users/${id}/plan`, { method: "PATCH", body: JSON.stringify({ plan }) }),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["admin"] }); toast({ title: "Plan updated" }); },
-    onError: () => toast({ title: "Failed to update plan", variant: "destructive" }),
-  });
-
-  const resetMutation = useMutation({
-    mutationFn: (id: string) => apiFetch(`/api/admin/users/${id}/reset-calls`, { method: "PATCH" }),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["admin"] }); toast({ title: "Tool calls reset to 0" }); },
   });
 
   const deleteMutation = useMutation({
@@ -507,7 +489,7 @@ function AlertsTab() {
                       title={a.active ? "Deactivate" : "Activate"}
                       onClick={() => toggleMutation.mutate({ id: a.id, active: !a.active })}
                     >
-                      {a.active ? <ToggleRight className="w-4 h-4 text-green-600" /> : <ToggleLeft className="w-4 h-4 text-muted-foreground" />}
+                      {a.active ? <ToggleRight className="w-4 h-4 text-green-600 dark:text-green-300" /> : <ToggleLeft className="w-4 h-4 text-muted-foreground" />}
                     </Button>
                     <Button
                       size="sm" variant="ghost"
@@ -563,7 +545,7 @@ function ToolCallRow({ tc }: { tc: any }) {
           {tc.platform && <span className="text-base">{PLATFORM_ICONS[tc.platform] ?? "📊"}</span>}
         </td>
         <td className="px-4 py-2.5 text-xs text-muted-foreground truncate max-w-[160px]">
-          <Badge className={cn("text-[10px] px-1 py-0 mr-1.5", PLAN_COLORS[tc.userPlan ?? "free"])}>{tc.userPlan}</Badge>
+
           {tc.userEmail ?? tc.userId}
         </td>
         <td className="px-4 py-2.5 text-xs text-muted-foreground">{tc.durationMs ? `${tc.durationMs}ms` : "—"}</td>
@@ -771,11 +753,11 @@ function CopyButton({ value }: { value: string }) {
 
 function StatusBadge({ ok, label }: { ok: boolean; label?: string }) {
   return ok ? (
-    <span className="inline-flex items-center gap-1 text-xs bg-green-50 text-green-700 border border-green-200 rounded-full px-2 py-0.5 font-medium">
+    <span className="inline-flex items-center gap-1 text-xs bg-green-50 text-green-700 border border-green-200 rounded-full px-2 py-0.5 font-medium dark:bg-green-950/40 dark:text-green-300 dark:border-green-900/60">
       <CheckCircle2 className="w-3 h-3" />{label ?? "Configured"}
     </span>
   ) : (
-    <span className="inline-flex items-center gap-1 text-xs bg-red-50 text-red-600 border border-red-200 rounded-full px-2 py-0.5 font-medium">
+    <span className="inline-flex items-center gap-1 text-xs bg-red-50 text-red-600 border border-red-200 rounded-full px-2 py-0.5 font-medium dark:bg-red-950/40 dark:text-red-300 dark:border-red-900/60">
       <XCircle className="w-3 h-3" />{label ?? "Not set"}
     </span>
   );
@@ -828,11 +810,11 @@ function CredentialField({
       <div className="flex items-center justify-between gap-2">
         <code className="text-xs font-mono text-muted-foreground">{label ?? envKey}</code>
         {isSet ? (
-          <span className="inline-flex items-center gap-1 text-[10px] text-green-600 font-medium">
+          <span className="inline-flex items-center gap-1 text-[10px] text-green-600 font-medium dark:text-green-300">
             <CheckCircle2 className="w-3 h-3" />{sourceText}
           </span>
         ) : (
-          <span className={cn("text-[10px] font-medium", info?.source === "removed" ? "text-amber-600" : "text-red-500")}>{sourceText}</span>
+          <span className={cn("text-[10px] font-medium", info?.source === "removed" ? "text-amber-600 dark:text-amber-300" : "text-red-500")}>{sourceText}</span>
         )}
       </div>
       {isSet && (
@@ -840,7 +822,7 @@ function CredentialField({
           <code className="flex-1 truncate text-xs font-mono">{revealed ?? info?.preview ?? "••••"}</code>
           {revealed
             ? <><CopyButton value={revealed} /><button type="button" onClick={() => setRevealed(null)} className="p-0.5 text-muted-foreground hover:text-foreground" title="Hide"><EyeOff className="w-3.5 h-3.5" /></button></>
-            : <button type="button" onClick={() => setAskReveal(true)} className="inline-flex items-center gap-1 text-[11px] text-blue-600 hover:underline" title="Show the full value (asks for your password)"><Eye className="w-3.5 h-3.5" />Show</button>}
+            : <button type="button" onClick={() => setAskReveal(true)} className="inline-flex items-center gap-1 text-[11px] text-blue-600 hover:underline dark:text-blue-300" title="Show the full value (asks for your password)"><Eye className="w-3.5 h-3.5" />Show</button>}
           {info?.updatedAt && <span className="hidden text-[10px] text-muted-foreground sm:inline">· {new Date(info.updatedAt).toLocaleDateString()}</span>}
         </div>
       )}
@@ -864,7 +846,7 @@ function CredentialField({
             value={value}
             onChange={(e) => setValue(e.target.value)}
             placeholder={isSet ? "Enter new value to update…" : (placeholder ?? `Paste ${envKey} here…`)}
-            className="w-full h-8 text-xs px-2 pr-7 border rounded-md bg-white font-mono focus:outline-none focus:ring-1 focus:ring-blue-500"
+            className="w-full h-8 text-xs px-2 pr-7 border rounded-md bg-card font-mono focus:outline-none focus:ring-1 focus:ring-blue-500"
           />
           <button
             type="button"
@@ -885,7 +867,7 @@ function CredentialField({
           <button
             onClick={() => setAskRemove(true)}
             disabled={clearMut.isPending}
-            className="h-8 px-2 text-xs border border-red-200 text-red-600 rounded-md hover:bg-red-50 disabled:opacity-40 flex items-center gap-1 shrink-0"
+            className="h-8 px-2 text-xs border border-red-200 text-red-600 rounded-md hover:bg-red-50 disabled:opacity-40 flex items-center gap-1 shrink-0 dark:border-red-900/60 dark:text-red-300 dark:hover:bg-red-950/60"
             title="Remove: switches it off"
           >
             <Trash2 className="w-3 h-3" />
@@ -916,7 +898,7 @@ function IntegrationCard({
   callbackUrls, webhookUrl, note, extraSteps, consoleUrl, sharedNote,
 }: IntegrationCardProps) {
   return (
-    <Card className={cn("border rounded-2xl shadow-2xs", configured ? "border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/20 dark:bg-emerald-950/20" : "border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900")}>
+    <Card className={cn("border rounded-2xl shadow-2xs", configured ? "border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/20 dark:bg-emerald-950/20" : "border-border bg-card")}>
       <CardContent className="pt-4 pb-4 space-y-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -927,7 +909,7 @@ function IntegrationCard({
         </div>
 
         {sharedNote && (
-          <div className="bg-blue-50 border border-blue-100 rounded p-2 text-xs text-blue-700">
+          <div className="bg-blue-50 border border-blue-100 rounded p-2 text-xs text-blue-700 dark:bg-blue-950/40 dark:border-blue-900/60 dark:text-blue-300">
             <Info className="w-3 h-3 inline mr-1" />{sharedNote}
           </div>
         )}
@@ -955,10 +937,10 @@ function IntegrationCard({
           <div className="space-y-1.5">
             <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">OAuth Callback URLs — add in developer console</p>
             {callbackUrls!.map((u) => (
-              <div key={u.url} className="flex items-center gap-1 bg-blue-50 border border-blue-100 rounded px-2 py-1.5">
+              <div key={u.url} className="flex items-center gap-1 bg-blue-50 border border-blue-100 rounded px-2 py-1.5 dark:bg-blue-950/40 dark:border-blue-900/60">
                 <Link2 className="w-3 h-3 text-blue-500 shrink-0" />
-                <span className="text-[10px] text-blue-400 mr-1 shrink-0">{u.label}</span>
-                <code className="text-xs font-mono text-blue-700 break-all flex-1">{u.url}</code>
+                <span className="text-[10px] text-blue-700 dark:text-blue-300 mr-1 shrink-0">{u.label}</span>
+                <code className="text-xs font-mono text-blue-700 break-all flex-1 dark:text-blue-300">{u.url}</code>
                 <CopyButton value={u.url} />
               </div>
             ))}
@@ -968,16 +950,16 @@ function IntegrationCard({
         {webhookUrl && (
           <div>
             <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1">Webhook URL — add in dashboard</p>
-            <div className="flex items-center gap-1 bg-green-50 border border-green-100 rounded px-2 py-1.5">
-              <Link2 className="w-3 h-3 text-green-600 shrink-0" />
-              <code className="text-xs font-mono text-green-700 break-all flex-1">{webhookUrl}</code>
+            <div className="flex items-center gap-1 bg-green-50 border border-green-100 rounded px-2 py-1.5 dark:bg-green-950/40 dark:border-green-900/60">
+              <Link2 className="w-3 h-3 text-green-600 shrink-0 dark:text-green-300" />
+              <code className="text-xs font-mono text-green-700 break-all flex-1 dark:text-green-300">{webhookUrl}</code>
               <CopyButton value={webhookUrl} />
             </div>
           </div>
         )}
 
         {note && (
-          <div className="bg-amber-50 border border-amber-100 rounded p-2 text-xs text-amber-800">
+          <div className="bg-amber-50 border border-amber-100 rounded p-2 text-xs text-amber-800 dark:bg-amber-950/40 dark:border-amber-900/60 dark:text-amber-300">
             <Info className="w-3 h-3 inline mr-1" />{note}
           </div>
         )}
@@ -988,7 +970,7 @@ function IntegrationCard({
             <ol className="space-y-0.5">
               {extraSteps!.map((step, i) => (
                 <li key={i} className="text-xs text-muted-foreground flex items-start gap-1.5">
-                  <span className="text-blue-500 font-bold shrink-0">{i + 1}.</span>{step}
+                  <span className="text-primary font-bold shrink-0">{i + 1}.</span>{step}
                 </li>
               ))}
             </ol>
@@ -996,7 +978,7 @@ function IntegrationCard({
         )}
 
         {consoleUrl && (
-          <a href={consoleUrl} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-xs text-blue-600 hover:underline">
+          <a href={consoleUrl} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-xs text-blue-600 hover:underline dark:text-blue-300">
             <ExternalLink className="w-3 h-3" />Open Developer Console
           </a>
         )}
@@ -1035,11 +1017,11 @@ function IntegrationsTab() {
       {/* ── App URL ── */}
       <div>
         <div className="flex items-center gap-2 mb-1">
-          <Globe className="w-4 h-4 text-zinc-500 dark:text-zinc-400" />
-          <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">App Configuration</h2>
+          <Globe className="w-4 h-4 text-muted-foreground" />
+          <h2 className="text-base font-semibold text-foreground">App Configuration</h2>
         </div>
         <p className="text-sm text-muted-foreground mb-4">Set your public URL first — it's used to generate correct OAuth callback URLs for all platforms.</p>
-        <Card className="border border-zinc-200/80 dark:border-zinc-800 rounded-2xl bg-white dark:bg-zinc-900 shadow-2xs max-w-xl">
+        <Card className="border border-border rounded-2xl bg-card shadow-2xs max-w-xl">
           <CardContent className="pt-4 pb-4 space-y-3">
             <CredentialField
               envKey="PUBLIC_URL"
@@ -1060,11 +1042,11 @@ function IntegrationsTab() {
       {/* ── Sign-in ── */}
       <div className="rounded-xl border bg-muted/30 p-4 text-sm">
         <div className="flex items-center gap-2 font-semibold mb-1">
-          <ShieldCheck className="w-4 h-4 text-blue-600" /> Sign-in to the panel
+          <ShieldCheck className="w-4 h-4 text-blue-600 dark:text-blue-300" /> Sign-in to the panel
         </div>
         <p className="text-muted-foreground">
           People sign in with email + password, or with <b>Google</b> if their Google email is added in Team.
-          Google sign-in uses the same Google keys as below (no separate keys). It is {gConfigured ? <b className="text-emerald-600">on</b> : <b>off until the Google keys are added</b>}.
+          Google sign-in uses the same Google keys as below (no separate keys). It is {gConfigured ? <b className="text-emerald-600 dark:text-emerald-300">on</b> : <b>off until the Google keys are added</b>}.
           Facebook / LinkedIn sign-in is not used (internal tool).
         </p>
       </div>
@@ -1072,55 +1054,52 @@ function IntegrationsTab() {
       {/* ── Ad Platform OAuth ── */}
       <div>
         <div className="flex items-center gap-2 mb-1">
-          <Globe className="w-4 h-4 text-purple-600" />
+          <Globe className="w-4 h-4 text-purple-600 dark:text-purple-300" />
           <h2 className="text-base font-semibold">Ad Platform OAuth</h2>
         </div>
         <p className="text-sm text-muted-foreground mb-4">
-          Allow users to connect their ad accounts. Google, Meta, and LinkedIn share credentials with Social Login above — you just need to add the extra callback URL and enable the Ads API.
+          Keys that let your team connect ad accounts. Add each key once here; copy the callback addresses into the platform's developer console.
         </p>
         <div className="grid md:grid-cols-2 gap-4">
           <IntegrationCard
             title="Google Ads" icon="🟡"
             configured={gConfigured}
             fields={[
-              { envKey: "GOOGLE_CLIENT_ID", label: "Client ID (shared with Google Social Login)" },
-              { envKey: "GOOGLE_CLIENT_SECRET", label: "Client Secret (shared)" },
+              { envKey: "GOOGLE_CLIENT_ID", label: "Client ID (also used for Google sign-in)" },
+              { envKey: "GOOGLE_CLIENT_SECRET", label: "Client Secret" },
               { envKey: "GOOGLE_ADS_DEVELOPER_TOKEN", label: "Developer Token", helpUrl: "https://developers.google.com/google-ads/api/docs/get-started/dev-token", helpText: "Required to fetch your Google Ads customer accounts via API. Get it from Google Ads → Tools → API Center." },
             ]}
             saved={saved} fromEnv={fromEnv}
             callbackUrls={[{ label: "ads connect", url: `${BASE}/api/oauth/google/callback` }, { label: "Google sign-in", url: `${BASE}/api/auth/social/google/callback` }]}
-            note="Same credentials as Google Social Login. Enable 'Google Ads API' in Cloud Console. Developer Token is required for MCP tools to list/manage campaigns."
+            note="Also used for Google sign-in. Enable 'Google Ads API' in Cloud Console. Developer Token is required for MCP tools to list/manage campaigns."
             extraSteps={["Enable 'Google Ads API' in API Library", "Add both callback URLs to Authorized Redirect URIs", "Get Developer Token from Google Ads → Tools → API Center"]}
             consoleUrl="https://console.cloud.google.com/apis/credentials"
-            sharedNote="Uses the same GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET as Social Login."
           />
           <IntegrationCard
             title="Meta / Facebook Ads" icon="🔵"
             configured={metaConfigured}
             fields={[
-              { envKey: "META_APP_ID", label: "App ID (shared with Facebook Social Login)" },
-              { envKey: "META_APP_SECRET", label: "App Secret (shared)" },
+              { envKey: "META_APP_ID", label: "App ID" },
+              { envKey: "META_APP_SECRET", label: "App Secret" },
             ]}
             saved={saved} fromEnv={fromEnv}
             callbackUrls={[{ label: "ads connect", url: `${BASE}/api/oauth/meta/callback` }]}
             note="Add 'Marketing API' product to your Facebook app."
             extraSteps={["Add 'Marketing API' product to your Facebook app", "Request ads_management and ads_read permissions"]}
             consoleUrl="https://developers.facebook.com/apps"
-            sharedNote="Uses the same META_APP_ID and META_APP_SECRET as Social Login."
           />
           <IntegrationCard
             title="LinkedIn Ads" icon="🔷"
             configured={liConfigured}
             fields={[
-              { envKey: "LINKEDIN_CLIENT_ID", label: "Client ID (shared with LinkedIn Social Login)" },
-              { envKey: "LINKEDIN_CLIENT_SECRET", label: "Client Secret (shared)" },
+              { envKey: "LINKEDIN_CLIENT_ID", label: "Client ID" },
+              { envKey: "LINKEDIN_CLIENT_SECRET", label: "Client Secret" },
             ]}
             saved={saved} fromEnv={fromEnv}
             callbackUrls={[{ label: "ads connect", url: `${BASE}/api/oauth/linkedin/callback` }]}
             note="Request 'Advertising API' access in LinkedIn app products."
             extraSteps={["Request 'Advertising API' access in LinkedIn app products", "Add r_ads and rw_ads to OAuth scopes"]}
             consoleUrl="https://www.linkedin.com/developers/apps"
-            sharedNote="Uses the same LINKEDIN_CLIENT_ID and LINKEDIN_CLIENT_SECRET as Social Login."
           />
           <IntegrationCard
             title="TikTok Ads" icon="⬛"
@@ -1210,7 +1189,7 @@ function CampaignLogTab() {
                   </td>
                   <td className="px-4 py-2.5 text-xs text-muted-foreground">{c.userEmail ?? c.userId}</td>
                   <td className="px-4 py-2.5">
-                    <Badge className={cn("text-[10px]", (c.status === "live" || c.status === "published") ? "bg-green-500/20 text-green-600" : (c.status === "failed" || c.status === "error") ? "bg-red-500/20 text-red-600" : "bg-amber-500/20 text-amber-600")}>
+                    <Badge className={cn("text-[10px]", (c.status === "live" || c.status === "published") ? "bg-green-500/20 text-green-600 dark:text-green-300" : (c.status === "failed" || c.status === "error") ? "bg-red-500/20 text-red-600 dark:text-red-300" : "bg-amber-500/20 text-amber-600 dark:text-amber-300")}>
                       {c.status}
                     </Badge>
                   </td>
@@ -1290,7 +1269,7 @@ function AssetLibraryTab() {
               </div>
               <p className="text-[10px] text-muted-foreground truncate">{a.userEmail ?? a.userId}</p>
               {a.publicUrl && (
-                <a href={a.publicUrl} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-[10px] text-blue-600 hover:underline">
+                <a href={a.publicUrl} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-[10px] text-blue-600 hover:underline dark:text-blue-300">
                   <ExternalLink className="w-2.5 h-2.5" />View
                 </a>
               )}
@@ -1327,9 +1306,9 @@ function TokenExpiryTab() {
     if (!dateStr) return { label: "Never expires", color: "text-muted-foreground" };
     const d = new Date(dateStr);
     const daysLeft = Math.ceil((d.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
-    if (daysLeft < 0) return { label: `Expired ${Math.abs(daysLeft)}d ago`, color: "text-red-600" };
+    if (daysLeft < 0) return { label: `Expired ${Math.abs(daysLeft)}d ago`, color: "text-red-600 dark:text-red-300" };
     if (daysLeft <= 3) return { label: `Expires in ${daysLeft}d`, color: "text-red-500" };
-    if (daysLeft <= 7) return { label: `Expires in ${daysLeft}d`, color: "text-amber-600" };
+    if (daysLeft <= 7) return { label: `Expires in ${daysLeft}d`, color: "text-amber-600 dark:text-amber-300" };
     return { label: `Expires ${d.toLocaleDateString()}`, color: "text-muted-foreground" };
   };
 
@@ -1364,7 +1343,7 @@ function TokenExpiryTab() {
       {expired.length > 0 && (
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm flex items-center gap-2 text-red-600">
+            <CardTitle className="text-sm flex items-center gap-2 text-red-600 dark:text-red-300">
               <XCircle className="w-4 h-4" />Expired Tokens ({expired.length})
             </CardTitle>
           </CardHeader>
@@ -1377,7 +1356,7 @@ function TokenExpiryTab() {
       {expiringSoon.length > 0 && (
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm flex items-center gap-2 text-amber-600">
+            <CardTitle className="text-sm flex items-center gap-2 text-amber-600 dark:text-amber-300">
               <AlertCircle className="w-4 h-4" />Expiring Soon ({expiringSoon.length})
             </CardTitle>
           </CardHeader>
@@ -1480,9 +1459,9 @@ function LookerTemplatesTab() {
             <code className="font-mono bg-muted px-1 rounded mx-1">/reporting/</code>
             in <code className="font-mono bg-muted px-1 rounded text-xs">https://lookerstudio.google.com/reporting/<b>YOUR-ID</b>/page/...</code>
           </p>
-          <div className="bg-blue-50 border border-blue-200 rounded p-3 text-xs">
-            <div className="font-medium text-blue-900 mb-1">How to publish a template</div>
-            <ol className="list-decimal pl-4 space-y-0.5 text-blue-800">
+          <div className="bg-blue-50 border border-blue-200 rounded p-3 text-xs dark:bg-blue-950/40 dark:border-blue-900/60">
+            <div className="font-medium text-blue-900 mb-1 dark:text-blue-300">How to publish a template</div>
+            <ol className="list-decimal pl-4 space-y-0.5 text-blue-800 dark:text-blue-300">
               <li>Build the report in Looker Studio with parameterised data sources for Google Ads / GA4.</li>
               <li>Click <em>Share</em> → set "Anyone on the internet with the link can view".</li>
               <li>Copy the report ID from the URL and paste it below.</li>
@@ -1513,12 +1492,12 @@ function LookerTemplatesTab() {
                       <div className="flex items-center gap-2">
                         <span className="font-medium text-sm">{t.name}</span>
                         {t.configured ? (
-                          <Badge className="bg-green-100 text-green-700 border-green-200 text-[10px]">configured</Badge>
+                          <Badge className="bg-green-100 text-green-700 border-green-200 text-[10px] dark:bg-green-950/40 dark:text-green-300 dark:border-green-900/60">configured</Badge>
                         ) : (
                           <Badge variant="outline" className="text-[10px] text-muted-foreground">blank report</Badge>
                         )}
                         <Badge variant="outline" className="text-[10px] uppercase">{t.source}</Badge>
-                        {dirty && <Badge className="bg-amber-100 text-amber-700 border-amber-200 text-[10px]">unsaved</Badge>}
+                        {dirty && <Badge className="bg-amber-100 text-amber-700 border-amber-200 text-[10px] dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-900/60">unsaved</Badge>}
                       </div>
                       <p className="text-xs text-muted-foreground mt-0.5">{t.description}</p>
                       <p className="text-[10px] text-muted-foreground mt-1 font-mono">env: {t.envVar}</p>
@@ -1577,8 +1556,8 @@ function LookerTemplatesTab() {
 }
 
 const TAB_ICONS: Record<string, any> = {
-  "Overview": TrendingUp, "Users": Users, "Payments": DollarSign,
-  "Payment Settings": Settings, "Integrations": Key,
+  "Overview": TrendingUp, "Users": Users,
+  "Integrations": Key,
   "Looker Templates": BarChart3, "Alerts": Bell,
   "Tool Calls": Activity, "MCP Tools": Server,
   "Campaign Log": Layers, "Asset Library": BookOpen, "Token Expiry": Clock,
@@ -1592,7 +1571,7 @@ const TAB_FROM_URL: Record<string, Tab> = {
   "campaign-log": "Campaign Log", "asset-library": "Asset Library", "token-expiry": "Token Expiry",
 };
 const TAB_TO_URL: Record<string, string> = {
-  Overview: "overview", Users: "users", Payments: "payments",
+  Overview: "overview", Users: "users",
   "Payment Settings": "payment-settings", Integrations: "integrations",
   "Looker Templates": "looker-templates",
   Alerts: "alerts", "Tool Calls": "tool-calls", "MCP Tools": "mcp-tools",
@@ -1664,13 +1643,13 @@ export default function AdminPage() {
             </Badge>
           </div>
           <p className="text-muted-foreground text-xs sm:text-sm mt-1">
-            Users, payments, platform keys, logs and tools for the whole panel. Only super admins see this.
+            People, platform keys, logs and tools for the whole panel. Only super admins see this.
           </p>
         </div>
       </div>
 
       {/* Tabs */}
-      <div className="flex items-center gap-1.5 p-1.5 bg-zinc-100/90 dark:bg-zinc-800/60 rounded-2xl overflow-x-auto scrollbar-none border border-zinc-200/80 dark:border-zinc-800">
+      <div className="flex items-center gap-1.5 p-1.5 bg-muted rounded-2xl overflow-x-auto scrollbar-none border border-border">
         {TABS.map((tab) => {
           const Icon = TAB_ICONS[tab];
           const isActive = activeTab === tab;
@@ -1681,11 +1660,11 @@ export default function AdminPage() {
               className={cn(
                 "px-3.5 py-2 text-xs font-semibold rounded-xl transition-all whitespace-nowrap flex items-center gap-2 shrink-0",
                 isActive
-                  ? "bg-white dark:bg-zinc-900 text-blue-600 dark:text-blue-400 shadow-xs border border-zinc-200/60 dark:border-zinc-700/60"
-                  : "text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-white/50 dark:hover:bg-zinc-800/40"
+                  ? "bg-card text-blue-600 dark:text-blue-400 shadow-xs border border-border"
+                  : "text-muted-foreground hover:text-foreground hover:bg-muted"
               )}
             >
-              {Icon && <Icon className={cn("w-3.5 h-3.5", isActive ? "text-blue-600 dark:text-blue-400" : "text-zinc-400 dark:text-zinc-500")} />}
+              {Icon && <Icon className={cn("w-3.5 h-3.5", isActive ? "text-blue-600 dark:text-blue-400" : "text-muted-foreground")} />}
               <span>{TAB_LABEL[tab] ?? tab}</span>
             </button>
           );

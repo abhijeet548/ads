@@ -147,7 +147,7 @@ function SidebarToggleButton({
       type="button"
       onClick={onToggle}
       className={cn(
-        "w-9 h-9 rounded-xl border border-zinc-200/80 dark:border-zinc-800 flex items-center justify-center text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800/80 transition-colors shadow-2xs shrink-0",
+        "w-9 h-9 rounded-xl border border-border flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors shadow-2xs shrink-0",
         className
       )}
       title={collapsed ? "Expand sidebar ( [ )" : "Collapse sidebar ( [ )"}
@@ -299,13 +299,13 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
   return (
     <TooltipProvider delayDuration={200}>
-      <div className="h-screen w-full bg-zinc-50/70 dark:bg-zinc-950 flex antialiased selection:bg-blue-500/20 text-foreground transition-colors overflow-hidden">
+      <div className="h-screen w-full bg-background flex antialiased selection:bg-blue-500/20 text-foreground transition-colors overflow-hidden">
         {/* ========================================================= */}
         {/* DESKTOP & MOBILE SIDEBAR                                  */}
         {/* ========================================================= */}
         <aside
           className={cn(
-            "fixed inset-y-0 left-0 z-50 h-screen bg-white dark:bg-zinc-900 border-r border-zinc-200/80 dark:border-zinc-800 flex flex-col transition-all duration-200 ease-in-out shadow-xs",
+            "fixed inset-y-0 left-0 z-50 h-screen bg-card border-r border-border flex flex-col transition-all duration-200 ease-in-out shadow-xs",
             // Width variations based on collapsed state on desktop (272px gives ample room for labels + badges)
             isCollapsed ? "lg:w-[72px]" : "lg:w-[272px]",
             // Mobile drawer variations
@@ -313,7 +313,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
           )}
         >
           {/* Sidebar Top Header */}
-          <div className="flex items-center justify-between h-16 px-4 border-b border-zinc-200/80 dark:border-zinc-800 shrink-0">
+          <div className="flex items-center justify-between h-16 px-4 border-b border-border shrink-0">
             {!isCollapsed || mobileDrawerOpen ? (
               <div className="flex items-center justify-between w-full">
                 <Link href="/chat" className="flex items-center gap-2.5 group">
@@ -327,7 +327,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                     className="hidden lg:flex"
                   />
                   <button
-                    className="lg:hidden text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 p-1 rounded-md"
+                    className="lg:hidden text-muted-foreground hover:text-foreground p-1 rounded-md"
                     onClick={() => setMobileDrawerOpen(false)}
                     aria-label="Close menu"
                   >
@@ -386,7 +386,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                             "w-11 h-11 rounded-2xl flex items-center justify-center transition-all duration-200",
                             hasActiveChild
                               ? "bg-blue-50 text-blue-600 dark:bg-blue-950/70 dark:text-blue-400 font-bold shadow-2xs"
-                              : "text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 hover:bg-zinc-100/80 dark:hover:bg-zinc-800/60"
+                              : "text-muted-foreground hover:text-foreground hover:bg-muted"
                           )}
                         >
                           <group.icon className="w-5 h-5" />
@@ -412,7 +412,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                         "flex items-center justify-between px-2.5 py-2 rounded-xl group/header transition-all",
                         isDirectLinkActive
                           ? "bg-blue-50/80 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 shadow-2xs font-semibold"
-                          : "text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100/70 dark:hover:bg-zinc-800/50"
+                          : "text-foreground/85 hover:bg-muted"
                       )}
                     >
                       <Link
@@ -426,7 +426,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                         <group.icon
                           className={cn(
                             "w-[18px] h-[18px] shrink-0 transition-colors",
-                            isDirectLinkActive ? "text-blue-600 dark:text-blue-400" : "text-zinc-500 dark:text-zinc-400"
+                            isDirectLinkActive ? "text-blue-600 dark:text-blue-400" : "text-muted-foreground"
                           )}
                         />
                         <span
@@ -460,7 +460,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                                 "p-1 cursor-help transition-colors rounded",
                                 isDirectLinkActive
                                   ? "text-blue-400 hover:text-blue-600"
-                                  : "text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
+                                  : "text-muted-foreground hover:text-foreground"
                               )}
                               aria-label={`About ${group.name}`}
                             >
@@ -489,7 +489,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                       "flex items-center justify-between px-2.5 py-2 rounded-xl group/header transition-all",
                       hasActiveChild
                         ? "bg-blue-50/80 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 shadow-2xs font-semibold"
-                        : "text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100/70 dark:hover:bg-zinc-800/50"
+                        : "text-foreground/85 hover:bg-muted"
                     )}
                   >
                     <button
@@ -500,7 +500,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                       <group.icon
                         className={cn(
                           "w-[18px] h-[18px] shrink-0 transition-colors",
-                          hasActiveChild ? "text-blue-600 dark:text-blue-400" : "text-zinc-500 dark:text-zinc-400"
+                          hasActiveChild ? "text-blue-600 dark:text-blue-400" : "text-muted-foreground"
                         )}
                       />
                       <span
@@ -527,7 +527,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                               "p-1 cursor-help transition-colors rounded",
                               hasActiveChild
                                 ? "text-blue-400 hover:text-blue-600"
-                                : "text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
+                                : "text-muted-foreground hover:text-foreground"
                             )}
                             aria-label={`About ${group.name}`}
                           >
@@ -549,7 +549,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                             "p-1 transition-colors rounded",
                             hasActiveChild
                               ? "text-blue-600 dark:text-blue-400"
-                              : "text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
+                              : "text-muted-foreground hover:text-foreground"
                           )}
                         >
                           {isGroupExpanded ? (
@@ -564,7 +564,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
                   {/* Sub-items with Branch Connector Line (Tree style) */}
                   {hasSubItems && isGroupExpanded && (
-                    <div className="mt-1 space-y-0.5 pl-3.5 border-l border-zinc-200/90 dark:border-zinc-800/90 ml-4.5">
+                    <div className="mt-1 space-y-0.5 pl-3.5 border-l border-border ml-4.5">
                       {group.items?.map((item) => {
                         const tabMatch = new URLSearchParams(currentSearch).get("tab");
                         const isTabActive = item.href.includes("?tab=")
@@ -597,7 +597,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                                 "flex items-center gap-2 flex-1 min-w-0 px-2.5 py-1.5 rounded-lg text-[12.5px] transition-colors leading-relaxed",
                                 isTabActive
                                   ? "text-blue-600 dark:text-blue-400 font-semibold bg-blue-50/50 dark:bg-blue-950/40"
-                                  : "text-zinc-500 dark:text-zinc-400 font-normal hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100/60 dark:hover:bg-zinc-800/40"
+                                  : "text-muted-foreground font-normal hover:text-foreground hover:bg-muted"
                               )}
                             >
                               <span className="truncate">{item.name}</span>
@@ -607,7 +607,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                             <Tooltip>
                               <TooltipTrigger asChild>
                                 <span
-                                  className="p-1 text-zinc-300 hover:text-zinc-500 dark:text-zinc-600 dark:hover:text-zinc-300 opacity-0 group-hover/item:opacity-100 transition-opacity cursor-help"
+                                  className="p-1 text-muted-foreground/60 hover:text-foreground opacity-0 group-hover/item:opacity-100 transition-opacity cursor-help"
                                   aria-label={`About ${item.name}`}
                                 >
                                   <Info className="w-3.5 h-3.5" />
@@ -629,22 +629,18 @@ export function Layout({ children }: { children: React.ReactNode }) {
           </nav>
 
           {/* Sidebar Bottom Production Status Bar (Matches Reference Image 1 & 2) */}
-          <div className="p-3 border-t border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/60 shrink-0">
+          <div className="p-3 border-t border-border bg-muted/50 shrink-0">
             {!isCollapsed || mobileDrawerOpen ? (
               <div className="flex items-center justify-between text-xs">
                 <div className="flex items-center gap-2">
                   <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                  <span className="font-mono text-[11px] text-zinc-600 dark:text-zinc-400 font-medium">
-                    v1.0.1 <span className="text-zinc-400 dark:text-zinc-500">#prod</span>
-                  </span>
+                  <span className="text-[11px] text-muted-foreground font-medium">Panel online</span>
                 </div>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-950/70 px-2 py-0.5 rounded-full border border-emerald-200/60 dark:border-emerald-800">
-                  Production
-                </span>
+                <span className="text-[10px] text-muted-foreground">v1.0.1</span>
               </div>
             ) : (
               <div className="flex items-center justify-center">
-                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" title="Production v1.0.1 (Live)" />
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" title="Panel online" />
               </div>
             )}
           </div>
@@ -668,11 +664,11 @@ export function Layout({ children }: { children: React.ReactNode }) {
           )}
         >
           {/* Top Header / App Bar (Fixed at top of main column) */}
-          <header className="h-16 shrink-0 border-b border-zinc-200/80 dark:border-zinc-800 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md z-30 flex items-center justify-between px-4 sm:px-6 lg:px-8 transition-colors">
+          <header className="h-16 shrink-0 border-b border-border bg-card backdrop-blur-md z-30 flex items-center justify-between px-4 sm:px-6 lg:px-8 transition-colors">
             {/* Left Header Controls: Mobile Menu Button + Breadcrumb */}
             <div className="flex items-center gap-3 sm:gap-4 min-w-0">
               <button
-                className="lg:hidden p-2 rounded-xl border border-zinc-200 dark:border-zinc-800 text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
+                className="lg:hidden p-2 rounded-xl border border-border text-muted-foreground hover:bg-muted"
                 aria-label="Open mobile menu"
                 onClick={() => setMobileDrawerOpen(true)}
               >
@@ -680,16 +676,16 @@ export function Layout({ children }: { children: React.ReactNode }) {
               </button>
 
               {/* 3-Tier Breadcrumb (Matches Reference Image 3: Home > Section > Title) */}
-              <nav className="flex items-center gap-2 text-[13px] text-zinc-400 dark:text-zinc-500 font-medium truncate">
-                <Link href="/dashboard" className="hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors">
+              <nav className="flex items-center gap-2 text-[13px] text-muted-foreground font-medium truncate">
+                <Link href="/chat" className="hover:text-foreground transition-colors">
                   Home
                 </Link>
-                <ChevronRight className="w-3 h-3 text-zinc-300 dark:text-zinc-600 shrink-0" />
-                <span className="hidden sm:inline text-zinc-500 dark:text-zinc-400">
+                <ChevronRight className="w-3 h-3 text-muted-foreground/60 shrink-0" />
+                <span className="hidden sm:inline text-muted-foreground">
                   {breadcrumb.section}
                 </span>
-                <ChevronRight className="w-3 h-3 text-zinc-300 dark:text-zinc-600 shrink-0 hidden sm:inline" />
-                <span className="font-semibold text-zinc-900 dark:text-zinc-100 text-[13.5px] truncate">
+                <ChevronRight className="w-3 h-3 text-muted-foreground/60 shrink-0 hidden sm:inline" />
+                <span className="font-semibold text-foreground text-[13.5px] truncate">
                   {breadcrumb.title}
                 </span>
               </nav>
@@ -701,11 +697,11 @@ export function Layout({ children }: { children: React.ReactNode }) {
               <button
                 type="button"
                 onClick={() => setCommandPaletteOpen(true)}
-                className="hidden lg:flex items-center gap-2.5 h-9 w-52 xl:w-72 2xl:w-80 px-3 rounded-xl bg-zinc-50 dark:bg-zinc-800/80 border border-zinc-200/80 dark:border-zinc-800 text-zinc-400 hover:border-zinc-300 dark:hover:border-zinc-700 hover:text-zinc-600 dark:hover:text-zinc-300 transition-all text-xs"
+                className="hidden lg:flex items-center gap-2.5 h-9 w-52 xl:w-72 2xl:w-80 px-3 rounded-xl bg-muted/50 border border-border text-muted-foreground hover:border-primary/40 hover:text-foreground transition-all text-xs"
               >
                 <Search className="w-3.5 h-3.5 shrink-0" />
                 <span className="flex-1 text-left truncate">Search...</span>
-                <kbd className="hidden lg:inline-flex items-center gap-0.5 text-[10px] font-mono font-medium text-zinc-500 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded px-1.5 py-0.5">
+                <kbd className="hidden lg:inline-flex items-center gap-0.5 text-[10px] font-mono font-medium text-muted-foreground bg-card border border-border rounded px-1.5 py-0.5">
                   ⌘K
                 </kbd>
               </button>
@@ -713,7 +709,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
               <button
                 type="button"
                 onClick={() => setCommandPaletteOpen(true)}
-                className="lg:hidden w-9 h-9 rounded-xl border border-zinc-200/80 dark:border-zinc-800 flex items-center justify-center text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800/80 shrink-0"
+                className="lg:hidden w-9 h-9 rounded-xl border border-border flex items-center justify-center text-muted-foreground hover:bg-muted shrink-0"
                 aria-label="Search"
               >
                 <Search className="w-4 h-4" />
@@ -723,7 +719,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
               <button
                 type="button"
                 onClick={toggleTheme}
-                className="w-9 h-9 rounded-xl border border-zinc-200/80 dark:border-zinc-800 flex items-center justify-center text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800/80 transition-colors shadow-2xs"
+                className="w-9 h-9 rounded-xl border border-border flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors shadow-2xs"
                 title={isDark ? "Switch to light mode" : "Switch to dark mode"}
                 aria-label="Toggle theme"
               >

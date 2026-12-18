@@ -56,7 +56,7 @@ const STATUS_COLOR: Record<string, string> = {
   queued: "bg-slate-100 text-slate-700 dark:bg-slate-950/60 dark:text-slate-300", running: "bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300", needs_input: "bg-orange-100 text-orange-800 dark:bg-orange-950/60 dark:text-orange-300", awaiting_brain: "bg-violet-100 text-violet-800 dark:bg-violet-950/60 dark:text-violet-300",
   awaiting_review: "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300", approved: "bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300",
   live: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300", applied: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300",
-  rejected: "bg-zinc-200 text-zinc-700 dark:bg-zinc-950/60 dark:text-zinc-300", failed: "bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300", cancelled: "bg-zinc-100 text-zinc-500 dark:bg-zinc-950/60 dark:text-zinc-300",
+  rejected: "bg-zinc-200 text-foreground/85 dark:bg-card", failed: "bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300", cancelled: "bg-muted text-muted-foreground dark:bg-card",
 };
 
 const STATUS_LABEL: Record<string, [string, string]> = {
@@ -75,16 +75,16 @@ function StatusBadge({ status }: { status: string }) {
 
 // ───────────── CSV ─────────────
 
-const NUMBER_FIELDS = new Set(["dailyBudget", "monthlyBudget"]); // the single-campaign form
+const NUMBER_FIELDS = new Set(["dailyBudget", "monthlyBudget", "maxCpc"]); // the single-campaign form
 
 // CSV / Excel rows are read and checked on the server (POST /api/agentic/sheet/check), same as the chat's bulk sheet.
 
-const CSV_TEMPLATE = `operation,runId,instruction,campaignType,adAccountId,businessName,product,landingPageUrl,dailyBudget,currency,locations,vertical,reraNumber,reraWebsite,audience,usps,offers,phone,imageUrls,squareImageUrls,logoUrl,metaPageId,leadFormId,pixelId,notes
-create,,,google_search,1234567890,Acme Realty,3BHK apartments in Baner Pune,https://acme.example/baner,2000,INR,Pune,real_estate,P52100012345,https://maharera.maharashtra.gov.in,Families upgrading homes,Near metro|Clubhouse,Zero brokerage,+919800000000,,,,,,,
-create,,,google_demandgen,1234567890,Acme Realty,3BHK apartments in Baner Pune,https://acme.example/baner,1500,INR,Pune,real_estate,P52100012345,https://maharera.maharashtra.gov.in,Young families,Near metro,,,https://acme.example/wide.jpg,https://acme.example/square.jpg,https://acme.example/logo.png,,,,
-create,,,meta_leads,act_1234567890,Acme Realty,3BHK apartments in Baner Pune,https://acme.example/baner,1500,INR,India,real_estate,P52100012345,https://maharera.maharashtra.gov.in,Families 28-50,Near metro,Site visit offer,,https://acme.example/square.jpg,,,123456789,987654321,,
-edit,PUT-RUN-ID-HERE,Raise daily budget by 20% and add 5 negative keywords for rentals,,,,,,,,,,,,,,,,,,,,,,
-optimize,PUT-RUN-ID-HERE,,,,,,,,,,,,,,,,,,,,,,,`;
+const CSV_TEMPLATE = `operation,runId,instruction,campaignType,adAccountId,businessName,product,landingPageUrl,dailyBudget,currency,locations,vertical,reraNumber,reraWebsite,builderName,projectName,sublocation,propertyType,maxCpc,audience,usps,offers,phone,imageUrls,squareImageUrls,logoUrl,metaPageId,leadFormId,pixelId,notes
+create,,,google_search,1234567890,Acme Realty,3BHK apartments in Baner Pune,https://acme.example/baner,2000,INR,Pune,real_estate,P52100012345,https://maharera.maharashtra.gov.in,Acme,Baner Heights,Baner,residential,63,Families upgrading homes,Near metro|Clubhouse,Zero brokerage,+919800000000,,,,,,,
+create,,,google_demandgen,1234567890,Acme Realty,3BHK apartments in Baner Pune,https://acme.example/baner,1500,INR,Pune,real_estate,P52100012345,https://maharera.maharashtra.gov.in,Acme,Baner Heights,Baner,residential,,Young families,Near metro,,,https://acme.example/wide.jpg,https://acme.example/square.jpg,https://acme.example/logo.png,,,,
+create,,,meta_leads,act_1234567890,Acme Realty,3BHK apartments in Baner Pune,https://acme.example/baner,1500,INR,India,real_estate,P52100012345,https://maharera.maharashtra.gov.in,Acme,Baner Heights,Baner,residential,,Families 28-50,Near metro,Site visit offer,,https://acme.example/square.jpg,,,123456789,987654321,,
+edit,PUT-RUN-ID-HERE,Raise daily budget by 20% and add 5 negative keywords for rentals,,,,,,,,,,,,,,,,,,,,,,,,,,,
+optimize,PUT-RUN-ID-HERE,,,,,,,,,,,,,,,,,,,,,,,,,,,,`;
 
 // ───────────── Page ─────────────
 
@@ -180,7 +180,7 @@ function AiWorkBanner() {
   if (!data || (!data.pending && !job?.running && !(job?.error && Date.now() - (job.finishedAt ?? 0) < 600_000))) return null;
   return (
     <div className="flex flex-col gap-3 rounded-xl border border-violet-300 bg-violet-50 p-4 text-sm dark:border-violet-900 dark:bg-violet-950/30 sm:flex-row sm:items-center">
-      <Sparkles className="h-5 w-5 shrink-0 text-violet-600" />
+      <Sparkles className="h-5 w-5 shrink-0 text-violet-600 dark:text-violet-300" />
       <div className="min-w-0 flex-1">
         {job?.running ? (
           <><b>The AI is working…</b> {job.step} <span className="text-muted-foreground">(you can leave this page; it carries on)</span></>
@@ -190,7 +190,7 @@ function AiWorkBanner() {
             {!data.canRun && <div className="mt-1">To let the panel do it, connect your Claude plan in <Link href="/chat" className="underline">Ads Assistant</Link> → “1. Your Claude (My Claude)”.</div>}</>
         )}
       </div>
-      {job?.running ? <Loader2 className="h-5 w-5 animate-spin text-violet-600" /> :
+      {job?.running ? <Loader2 className="h-5 w-5 animate-spin text-violet-600 dark:text-violet-300" /> :
         data.canRun ? <Button onClick={() => start.mutate()} disabled={start.isPending}><Sparkles className="mr-1 h-4 w-4" />Do it now</Button>
           : <Link href="/chat"><Button variant="outline">Connect Claude</Button></Link>}
     </div>
@@ -484,7 +484,7 @@ function RunsTable({ status, selectable, onOpen }: { status?: string; selectable
                 <div className="min-w-0 flex-1">
                   <div className="font-medium leading-snug break-words">{r.campaignName ?? `${r.brief?.businessName} — ${r.brief?.product}`}</div>
                   {r.campaignName && <div className="text-xs text-muted-foreground break-words">{r.brief?.businessName} — {r.brief?.product}</div>}
-                  {r.error && <div className="mt-1 text-xs text-red-600 line-clamp-2"><FriendlyError text={r.error} plain={r.errorPlain} compact /></div>}
+                  {r.error && <div className="mt-1 text-xs text-red-600 line-clamp-2 dark:text-red-300"><FriendlyError text={r.error} plain={r.errorPlain} compact /></div>}
                   <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
                     <StatusBadge status={r.status} />
                     <code>{r.campaignType}</code>
@@ -511,7 +511,7 @@ function RunsTable({ status, selectable, onOpen }: { status?: string; selectable
                   <TableCell>
                     <div className="font-medium">{r.campaignName ?? `${r.brief?.businessName} — ${r.brief?.product}`}</div>
                     {r.campaignName && <div className="max-w-md truncate text-xs text-muted-foreground">{r.brief?.businessName} — {r.brief?.product}</div>}
-                    {r.error && <div className="max-w-md truncate text-xs text-red-600"><FriendlyError text={r.error} plain={r.errorPlain} compact /></div>}
+                    {r.error && <div className="max-w-md truncate text-xs text-red-600 dark:text-red-300"><FriendlyError text={r.error} plain={r.errorPlain} compact /></div>}
                   </TableCell>
                   <TableCell><code className="text-xs">{r.campaignType}</code></TableCell>
                   <TableCell className="text-xs hidden xl:table-cell">{r.kind}</TableCell>
@@ -542,7 +542,7 @@ function Preflight({ run, onRecheck, onConfirmQr, pending }: { run: any; onReche
   const pf = run.validation?.preflight;
   const qr = pf?.items.find((i: any) => i.id === "rera_qr" && i.result !== "pass");
   return (
-    <div className={`rounded border p-2 text-xs ${pf && !pf.ok ? "border-red-300 bg-red-50" : "border-slate-200"}`}>
+    <div className={`rounded border p-2 text-xs ${pf && !pf.ok ? "border-red-300 bg-red-50 dark:border-red-900/60 dark:bg-red-950/40" : "border-slate-200"}`}>
       <div className="mb-1 flex items-center justify-between">
         <b>Launch checklist {pf ? (pf.ok ? "— clear" : "— fix the ❌ items before you turn it on") : "— not run yet"}</b>
         <Button size="sm" variant="ghost" onClick={onRecheck} disabled={pending}>Re-check</Button>
@@ -617,7 +617,7 @@ function RunSheet({ runId, onClose, onOpen, runs, accounts, playbooks }: {
             </div>
 
             {run.status === "awaiting_review" && (
-              <Card className="border-amber-300">
+              <Card className="border-amber-300 dark:border-amber-900/60">
                 <CardHeader className="pb-3"><CardTitle className="text-base">{isChange ? "Your decision" : "Check it, then switch it on yourself"}</CardTitle>
                   <CardDescription>{isChange ? "Read the change below. Apply puts it in the ad account. Nothing is switched on." : `Look through “What will run” below. When you are happy, open ${PLATFORM_NAME[run.platform]} and switch the campaign on. The panel notices within ~15 minutes and marks it Live. Want something different? Write it in the box and click Request changes.`}</CardDescription></CardHeader>
                 <CardContent className="space-y-3">
@@ -688,7 +688,7 @@ function RunSheet({ runId, onClose, onOpen, runs, accounts, playbooks }: {
               </div>
             )}
             {run.validation?.verification?.checked && (
-              <div className={`rounded-lg border p-3 text-sm ${run.validation.verification.complete === false ? "border-red-300 text-red-700" : "text-muted-foreground"}`}>
+              <div className={`rounded-lg border p-3 text-sm ${run.validation.verification.complete === false ? "border-red-300 text-red-700 dark:border-red-900/60 dark:text-red-300" : "text-muted-foreground"}`}>
                 <b className="text-foreground">Checked after building:</b> {run.validation.verification.campaignFound ? <>the campaign is in the ad account{run.validation.verification.status ? <> ({String(run.validation.verification.status).toLowerCase()})</> : null}</> : <b>the campaign was not found</b>}.
                 {run.validation.verification.found && <> It has {Object.entries(run.validation.verification.found).map(([k, n]) => `${n} ${String(k).replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase()}`).join(", ")}.</>}
                 {run.validation.verification.gaps?.length > 0 && <> <b>Something is missing:</b> {run.validation.verification.gaps.map((g: string) => g.replace(/expected (\d+), found (\d+)/, "planned $1, found $2")).join("; ")}. Build it again, or add them in the ad account.</>}
@@ -729,7 +729,7 @@ function RunSheet({ runId, onClose, onOpen, runs, accounts, playbooks }: {
                 <TabsContent value="log">
                   <div className="space-y-1">
                     {data.events.map((e: any) => (
-                      <details key={e.id} className={`rounded border p-2 text-xs ${e.type === "error" ? "border-red-300 bg-red-50" : ""}`}>
+                      <details key={e.id} className={`rounded border p-2 text-xs ${e.type === "error" ? "border-red-300 bg-red-50 dark:border-red-900/60 dark:bg-red-950/40" : ""}`}>
                         <summary className="cursor-pointer"><span className="text-muted-foreground">{new Date(e.createdAt).toLocaleTimeString()} · {e.stage} · {e.type}</span> — {e.message}</summary>
                         {e.data && <Json value={e.data} />}
                       </details>
@@ -877,7 +877,7 @@ function AiKeys() {
                     <TableCell>{k.priority}</TableCell>
                     <TableCell>{k.requestsTotal}</TableCell>
                     <TableCell className="text-xs">
-                      {!k.isActive ? "disabled" : cooling ? <span className="text-amber-700" title={k.lastError ?? ""}>cooling down until {new Date(k.cooldownUntil).toLocaleTimeString()}</span> : <span className="text-emerald-700">ready</span>}
+                      {!k.isActive ? "disabled" : cooling ? <span className="text-amber-700 dark:text-amber-300" title={k.lastError ?? ""}>cooling down until {new Date(k.cooldownUntil).toLocaleTimeString()}</span> : <span className="text-emerald-700 dark:text-emerald-300">ready</span>}
                     </TableCell>
                     <TableCell className="space-x-1 text-right">
                       {cooling && <Button size="sm" variant="ghost" onClick={() => patch.mutate({ id: k.id, body: { clearCooldown: true } })}>Clear</Button>}
@@ -935,10 +935,13 @@ const FIELD_LABELS: Record<string, [string, string?]> = {
   appId: ["App ID"], appStore: ["App store", "GOOGLE_APP_STORE or APPLE_APP_STORE"], youtubeVideoUrl: ["YouTube video link"], videoUrls: ["Video links", "Comma separated"],
   vertical: ["Industry", "e.g. real_estate"], reraNumber: ["RERA number"], reraWebsite: ["State RERA website"], audience: ["Who should see it", "e.g. Families looking to upgrade"],
   usps: ["Selling points", "Comma separated, e.g. Near metro, Clubhouse"], offers: ["Offer (only if real)"], phone: ["Phone number"], competitors: ["Competitors", "Comma separated"],
+  builderName: ["Builder name", "e.g. Bollineni (used in campaign and ad group names)"], projectName: ["Project name", "e.g. Zion"],
+  sublocation: ["Sub-location", "e.g. Sholinganallur (area inside the city)"], propertyType: ["Property type", "residential / commercial / plots"],
+  maxCpc: ["Max cost per click", "e.g. 63 (team default for Google Search)"],
   startDate: ["Start date", "YYYY-MM-DD"], endDate: ["End date", "YYYY-MM-DD"], notes: ["Anything else the AI should know"], language: ["Ad language", "e.g. en, hi"],
 };
 const BASIC_FIELDS = ["businessName", "product", "landingPageUrl", "dailyBudget", "locations"];
-const OPTIONAL_FIELDS = ["vertical", "reraNumber", "reraWebsite", "reraQrOnImages", "audience", "usps", "offers", "phone", "competitors", "monthlyBudget", "language", "startDate", "endDate", "notes"];
+const OPTIONAL_FIELDS = ["builderName", "projectName", "sublocation", "propertyType", "maxCpc", "vertical", "reraNumber", "reraWebsite", "reraQrOnImages", "audience", "usps", "offers", "phone", "competitors", "monthlyBudget", "language", "startDate", "endDate", "notes"];
 const LIST_FIELDS = new Set(["locations", "imageUrls", "squareImageUrls", "usps", "competitors", "videoUrls"]);
 
 function BriefForm() {
@@ -976,10 +979,10 @@ function BriefForm() {
 
   const field = (f: string, req: boolean) => {
     const [label, hint] = FIELD_LABELS[f] ?? [f];
-    const isBudget = f === "dailyBudget" || f === "monthlyBudget";
+    const isBudget = f === "dailyBudget" || f === "monthlyBudget" || f === "maxCpc";
     return (
       <label key={f} className="block text-sm">
-        <span className="font-medium">{label}{req ? <span className="text-red-600"> *</span> : null}</span>
+        <span className="font-medium">{label}{req ? <span className="text-red-600 dark:text-red-300"> *</span> : null}</span>
         {f === "notes" ? <Textarea className="mt-1" value={values[f] ?? ""} onChange={(e) => set(f, e.target.value)} />
           : <div className="relative mt-1">
               {isBudget && <span className="pointer-events-none absolute left-3 top-2 text-sm text-muted-foreground">{account?.currency === "INR" || !account ? "₹" : account.currency}</span>}
@@ -994,7 +997,7 @@ function BriefForm() {
       <CardHeader><CardTitle className="text-base">New campaign</CardTitle><CardDescription>It is built PAUSED and checked. Nothing spends until you switch it on in {PLATFORM_NAME[platform]}.</CardDescription></CardHeader>
       <CardContent className="space-y-5">
         <div className="grid gap-3 md:grid-cols-2">
-          <label className="block text-sm"><span className="font-medium">Campaign type <span className="text-red-600">*</span></span>
+          <label className="block text-sm"><span className="font-medium">Campaign type <span className="text-red-600 dark:text-red-300">*</span></span>
             <select className="mt-1 h-9 w-full rounded-md border bg-background px-2 text-sm" value={type} onChange={(e) => { setType(e.target.value); set("adAccountId", ""); }}>
               {(["google_ads", "meta_ads"] as const).map((pl) => (
                 <optgroup key={pl} label={PLATFORM_NAME[pl]}>
@@ -1004,7 +1007,7 @@ function BriefForm() {
             </select>
             {playbook?.description && <span className="mt-1 block text-xs text-muted-foreground">{playbook.description}</span>}
           </label>
-          <label className="block text-sm"><span className="font-medium">Ad account <span className="text-red-600">*</span></span>
+          <label className="block text-sm"><span className="font-medium">Ad account <span className="text-red-600 dark:text-red-300">*</span></span>
             {myAccounts.length ? (
               <select className="mt-1 h-9 w-full rounded-md border bg-background px-2 text-sm" value={values.adAccountId ?? ""} onChange={(e) => set("adAccountId", e.target.value)}>
                 <option value="">Choose…</option>

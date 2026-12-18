@@ -61,7 +61,7 @@ export default function PerformancePage() {
       </div>
 
       {isLoading && <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Reading your ad accounts… (first time can take up to a minute)</div>}
-      {error && <div className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">Could not load: {(error as Error).message}</div>}
+      {error && <div className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">Could not load: {(error as Error).message}</div>}
 
       {data && data.accounts.length === 0 && (
         <Card><CardContent className="space-y-3 p-6 text-center">
@@ -113,7 +113,7 @@ export default function PerformancePage() {
             ))}
             {failed.map((a) => (
               <div key={a.platform + a.id} className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-900 dark:bg-amber-950/30">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-300" />
                 <div className="min-w-0"><b>{a.name ?? a.id}</b> ({PLATFORM_NAME[a.platform] ?? a.platform}): could not read the numbers right now.
                   <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Technical details</summary>{a.error}</details></div>
               </div>

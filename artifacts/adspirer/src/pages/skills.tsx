@@ -38,7 +38,7 @@ const CATEGORY_LABELS: Record<string, string> = {
 };
 
 const CATEGORY_COLORS: Record<string, string> = {
-  general: "bg-slate-100 text-slate-700 dark:bg-zinc-800 dark:text-zinc-300",
+  general: "bg-slate-100 text-slate-700 dark:bg-muted dark:text-muted-foreground",
   google_ads: "bg-blue-100 text-blue-700 dark:bg-blue-950/40 dark:text-blue-400",
   meta_ads: "bg-indigo-100 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-400",
   linkedin_ads: "bg-sky-100 text-sky-700 dark:bg-sky-950/40 dark:text-sky-400",
@@ -365,20 +365,20 @@ export default function SkillsPage() {
   return (
     <div className="w-full space-y-6 pb-16 min-w-0">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 border-b border-zinc-200/80 dark:border-zinc-800 pb-5">
+      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 border-b border-border pb-5">
         <div>
           <div className="flex items-center gap-2">
             <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-600 to-cyan-500 text-white flex items-center justify-center shadow-xs">
               <Brain className="w-5 h-5" />
             </div>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
               AI rules &amp; memory
             </h1>
             <Badge className="bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300 border-blue-200 dark:border-blue-800 text-[11px] font-bold">
               Always followed
             </Badge>
           </div>
-          <p className="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 mt-1 max-w-2xl leading-relaxed">
+          <p className="text-xs sm:text-sm text-muted-foreground mt-1 max-w-2xl leading-relaxed">
             Write your business rules once &mdash; brand words, budget limits, naming, what never to say. The AI reads them before every chat and campaign.
           </p>
         </div>
@@ -396,16 +396,16 @@ export default function SkillsPage() {
 
       {/* Active Status Banner */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-3.5 sm:p-4 rounded-2xl bg-gradient-to-r from-blue-50/80 via-cyan-50/50 to-white dark:from-blue-950/30 dark:via-zinc-900 dark:to-zinc-900 border border-blue-200/70 dark:border-blue-900/50 text-xs sm:text-sm shadow-2xs">
-        <div className="flex items-center gap-2.5 text-zinc-800 dark:text-zinc-200">
+        <div className="flex items-center gap-2.5 text-foreground">
           <div className="w-8 h-8 rounded-xl bg-blue-600 flex items-center justify-center text-white shrink-0 shadow-2xs">
             <Sparkles className="w-4 h-4" />
           </div>
           <div>
-            <span className="font-bold text-zinc-900 dark:text-zinc-100">
+            <span className="font-bold text-foreground">
               {activeCount} Custom Rule{activeCount !== 1 ? "s" : ""}
             </span>{" "}
             +{" "}
-            <span className="font-bold text-zinc-900 dark:text-zinc-100">
+            <span className="font-bold text-foreground">
               {DEFAULT_SKILLS.length} System Defaults
             </span>{" "}
             active in AI agent session memory.
@@ -420,17 +420,17 @@ export default function SkillsPage() {
       {/* Search & Platform Filter Bar */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
         <div className="relative flex-1">
-          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
+          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <Input
             placeholder="Search skills by name, instruction, or keyword..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="pl-9 text-xs sm:text-sm h-9 rounded-xl border-zinc-200/80 dark:border-zinc-800"
+            className="pl-9 text-xs sm:text-sm h-9 rounded-xl border-border"
           />
         </div>
         <Select value={selectedCategory} onValueChange={setSelectedCategory}>
-          <SelectTrigger className="w-full sm:w-[200px] text-xs h-9 rounded-xl border-zinc-200/80 dark:border-zinc-800">
-            <SlidersHorizontal className="w-3.5 h-3.5 mr-1.5 text-zinc-400" />
+          <SelectTrigger className="w-full sm:w-[200px] text-xs h-9 rounded-xl border-border">
+            <SlidersHorizontal className="w-3.5 h-3.5 mr-1.5 text-muted-foreground" />
             <SelectValue placeholder="All Platforms" />
           </SelectTrigger>
           <SelectContent>
@@ -447,19 +447,19 @@ export default function SkillsPage() {
       {/* Tabs */}
       <Tabs defaultValue="custom" className="w-full">
         <div className="flex items-center justify-between gap-4 flex-wrap mb-4">
-          <TabsList className="h-10 p-1 bg-zinc-100 dark:bg-zinc-800/80 rounded-xl inline-flex w-auto border border-zinc-200/60 dark:border-zinc-700/60">
+          <TabsList className="h-10 p-1 bg-muted rounded-xl inline-flex w-auto border border-border">
             <TabsTrigger
               value="custom"
-              className="rounded-lg text-xs font-semibold px-4 py-1.5 data-[state=active]:bg-white dark:data-[state=active]:bg-zinc-900 data-[state=active]:text-foreground data-[state=active]:shadow-xs transition-all"
+              className="rounded-lg text-xs font-semibold px-4 py-1.5 data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-xs transition-all"
             >
               Custom Rules
-              <Badge className="ml-2 text-[10px] px-1.5 py-0 font-bold bg-zinc-200 text-zinc-700 dark:bg-zinc-700 dark:text-zinc-200 border-0">
+              <Badge className="ml-2 text-[10px] px-1.5 py-0 font-bold bg-muted text-foreground/85 border-0">
                 {skills.length}
               </Badge>
             </TabsTrigger>
             <TabsTrigger
               value="defaults"
-              className="rounded-lg text-xs font-semibold px-4 py-1.5 data-[state=active]:bg-white dark:data-[state=active]:bg-zinc-900 data-[state=active]:text-foreground data-[state=active]:shadow-xs transition-all"
+              className="rounded-lg text-xs font-semibold px-4 py-1.5 data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-xs transition-all"
             >
               System Defaults
               <Badge className="ml-2 text-[10px] px-1.5 py-0 font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border-0">
@@ -474,18 +474,18 @@ export default function SkillsPage() {
           {isLoading ? (
             <div className="space-y-3">
               {[1, 2, 3].map((i) => (
-                <div key={i} className="h-28 rounded-2xl bg-zinc-100/60 dark:bg-zinc-800/40 animate-pulse border border-zinc-200/60" />
+                <div key={i} className="h-28 rounded-2xl bg-muted animate-pulse border border-border" />
               ))}
             </div>
           ) : filteredCustomSkills.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-12 px-4 text-center border border-dashed rounded-2xl border-zinc-300 dark:border-zinc-800 bg-white/50 dark:bg-zinc-900/40">
+            <div className="flex flex-col items-center justify-center py-12 px-4 text-center border border-dashed rounded-2xl border-border bg-card">
               <div className="w-12 h-12 rounded-2xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center mb-3 shadow-2xs">
                 <Brain className="w-6 h-6" />
               </div>
-              <h3 className="text-base font-bold text-zinc-900 dark:text-zinc-100">
+              <h3 className="text-base font-bold text-foreground">
                 {searchQuery || selectedCategory !== "all" ? "No skills match your filter" : "No Custom Rules Configured Yet"}
               </h3>
-              <p className="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 mt-1 max-w-md mx-auto mb-6">
+              <p className="text-xs sm:text-sm text-muted-foreground mt-1 max-w-md mx-auto mb-6">
                 {searchQuery || selectedCategory !== "all"
                   ? "Try resetting your search query or platform filter."
                   : "Teach your AI agent your business standards, naming conventions, target margins, or preferred bidding rules."}
@@ -494,7 +494,7 @@ export default function SkillsPage() {
               {/* Quick Starter Templates Grid */}
               {!searchQuery && selectedCategory === "all" && (
                 <div className="w-full max-w-5xl mb-6">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-3 text-left">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-3 text-left">
                     Quick-Start Rule Templates (1-Click Setup)
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-left">
@@ -506,19 +506,19 @@ export default function SkillsPage() {
                           setStarterTemplate(rule);
                           setCreateOpen(true);
                         }}
-                        className="rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-3.5 hover:border-blue-500/80 hover:shadow-xs transition-all group text-left flex flex-col justify-between"
+                        className="rounded-xl border border-border bg-card p-3.5 hover:border-blue-500/80 hover:shadow-xs transition-all group text-left flex flex-col justify-between"
                       >
                         <div>
                           <div className="flex items-center justify-between mb-1">
                             <span className="text-[10px] font-bold text-blue-600 dark:text-blue-400 uppercase tracking-wider">
                               {CATEGORY_LABELS[rule.category] ?? rule.category}
                             </span>
-                            <span className="text-zinc-300 group-hover:text-blue-600 transition-colors">&rarr;</span>
+                            <span className="text-muted-foreground group-hover:text-primary transition-colors">&rarr;</span>
                           </div>
-                          <h4 className="text-xs font-bold text-zinc-900 dark:text-zinc-100 leading-snug group-hover:text-blue-600 transition-colors">
+                          <h4 className="text-xs font-bold text-foreground leading-snug group-hover:text-blue-600 transition-colors">
                             {rule.name}
                           </h4>
-                          <p className="text-[11px] text-zinc-400 mt-1 line-clamp-2 leading-tight">
+                          <p className="text-[11px] text-muted-foreground mt-1 line-clamp-2 leading-tight">
                             {rule.description}
                           </p>
                         </div>
@@ -547,8 +547,8 @@ export default function SkillsPage() {
               <Card
                 key={skill.id}
                 className={cn(
-                  "transition-all duration-200 border-zinc-200/80 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700",
-                  !skill.isActive && "opacity-60 bg-zinc-50/50 dark:bg-zinc-900/40"
+                  "transition-all duration-200 border-border hover:border-primary/40",
+                  !skill.isActive && "opacity-60 bg-muted/50"
                 )}
               >
                 <CardHeader className="pb-2.5">
@@ -592,7 +592,7 @@ export default function SkillsPage() {
                         onClick={() => handleCopy(skill.id, skill.content)}
                       >
                         {copiedId === skill.id ? (
-                          <Check className="w-3.5 h-3.5 text-emerald-600" />
+                          <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-300" />
                         ) : (
                           <Copy className="w-3.5 h-3.5" />
                         )}
@@ -627,7 +627,7 @@ export default function SkillsPage() {
                   </div>
                 </CardHeader>
                 <CardContent className="pt-0">
-                  <div className="rounded-lg bg-zinc-50 dark:bg-zinc-950 p-3 border border-zinc-200/60 dark:border-zinc-800/80 font-mono text-xs text-zinc-700 dark:text-zinc-300 leading-relaxed whitespace-pre-wrap">
+                  <div className="rounded-lg bg-muted/50 p-3 border border-border font-mono text-xs text-foreground/85 leading-relaxed whitespace-pre-wrap">
                     {skill.content}
                   </div>
                 </CardContent>
@@ -659,7 +659,7 @@ export default function SkillsPage() {
           {filteredDefaultSkills.map((skill) => (
             <Card
               key={skill.id}
-              className="border-dashed border-zinc-300 dark:border-zinc-700 bg-white/70 dark:bg-zinc-900/50"
+              className="border-dashed border-border bg-card"
             >
               <CardHeader className="pb-2.5">
                 <div className="flex items-start justify-between gap-3">
@@ -688,20 +688,20 @@ export default function SkillsPage() {
                       onClick={() => handleCopy(skill.id, skill.content)}
                     >
                       {copiedId === skill.id ? (
-                        <Check className="w-3.5 h-3.5 text-emerald-600" />
+                        <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-300" />
                       ) : (
                         <Copy className="w-3.5 h-3.5" />
                       )}
                     </Button>
                     <Badge className="text-[10px] bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800">
-                      <CheckCircle className="w-3 h-3 mr-1 text-emerald-600" />
+                      <CheckCircle className="w-3 h-3 mr-1 text-emerald-600 dark:text-emerald-300" />
                       Always Active
                     </Badge>
                   </div>
                 </div>
               </CardHeader>
               <CardContent className="pt-0">
-                <div className="rounded-lg bg-zinc-50 dark:bg-zinc-950 p-3 border border-zinc-200/60 dark:border-zinc-800/80 font-mono text-xs text-zinc-700 dark:text-zinc-300 leading-relaxed whitespace-pre-wrap">
+                <div className="rounded-lg bg-muted/50 p-3 border border-border font-mono text-xs text-foreground/85 leading-relaxed whitespace-pre-wrap">
                   {skill.content}
                 </div>
               </CardContent>
@@ -721,7 +721,7 @@ export default function SkillsPage() {
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-lg">
-              <Brain className="w-5 h-5 text-blue-600" />
+              <Brain className="w-5 h-5 text-blue-600 dark:text-blue-300" />
               {starterTemplate ? `Template: ${starterTemplate.name}` : "Create Custom Agent Skill"}
             </DialogTitle>
             <DialogDescription>
@@ -750,7 +750,7 @@ export default function SkillsPage() {
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-lg">
-              <Pencil className="w-5 h-5 text-blue-600" />
+              <Pencil className="w-5 h-5 text-blue-600 dark:text-blue-300" />
               Edit Skill Instructions
             </DialogTitle>
             <DialogDescription>

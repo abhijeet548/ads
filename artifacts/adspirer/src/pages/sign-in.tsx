@@ -95,7 +95,7 @@ export default function SignInPage() {
   };
 
   return (
-    <div className="min-h-screen bg-zinc-50 dark:bg-zinc-950 flex flex-col items-center justify-center p-4">
+    <div className="min-h-screen bg-muted/50 flex flex-col items-center justify-center p-4">
       <div className="w-full max-w-sm">
         {/* Brand Logo */}
         <div className="flex justify-center mb-8">
@@ -118,8 +118,8 @@ export default function SignInPage() {
         )}
 
         {/* Main Card */}
-        <div className="bg-white dark:bg-zinc-900 rounded-3xl border border-zinc-200/80 dark:border-zinc-800 shadow-sm p-6 sm:p-8">
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-zinc-900 dark:text-white mb-1">
+        <div className="bg-card rounded-3xl border border-border shadow-sm p-6 sm:p-8">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground mb-1">
             Sign in
           </h1>
           <p className="text-xs sm:text-sm text-muted-foreground mb-6">
@@ -128,7 +128,7 @@ export default function SignInPage() {
 
           {error && (
             <div className="bg-red-50 dark:bg-red-950/30 border border-red-200/80 dark:border-red-900/50 text-red-700 dark:text-red-300 rounded-xl px-3.5 py-2.5 text-xs mb-4 flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-red-600" />
+              <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-red-600 dark:text-red-300" />
               <span>{error}</span>
             </div>
           )}
@@ -137,16 +137,16 @@ export default function SignInPage() {
             <>
               <a
                 href="/api/auth/social/google"
-                className="flex items-center justify-center gap-2.5 w-full border border-zinc-200 dark:border-zinc-800 rounded-xl px-4 py-2 mb-5 text-xs font-semibold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 hover:border-zinc-300 transition-colors"
+                className="flex items-center justify-center gap-2.5 w-full border border-border rounded-xl px-4 py-2 mb-5 text-xs font-semibold text-foreground/85 hover:bg-muted hover:border-primary/40 transition-colors"
               >
                 <GoogleIcon />
                 Continue with Google
               </a>
               <div className="relative mb-5">
                 <div className="absolute inset-0 flex items-center">
-                  <div className="w-full border-t border-zinc-200 dark:border-zinc-800" />
+                  <div className="w-full border-t border-border" />
                 </div>
-                <div className="relative flex justify-center text-[11px] text-muted-foreground bg-white dark:bg-zinc-900 px-3 uppercase tracking-wider">
+                <div className="relative flex justify-center text-[11px] text-muted-foreground bg-card px-3 uppercase tracking-wider">
                   or use email
                 </div>
               </div>

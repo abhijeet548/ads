@@ -82,7 +82,7 @@ export default function ChatPage() {
     <div className="relative -m-4 flex h-[calc(100dvh-4rem)] sm:-m-6 lg:-m-8">
       {listOpen && <div className="fixed inset-0 z-30 bg-black/30 md:hidden" onClick={() => setListOpen(false)} />}
       {/* Sessions: fixed column on tablets/desktops, slide-over on phones */}
-      <aside className={`${listOpen ? "flex" : "hidden"} absolute inset-y-0 left-0 z-40 w-72 max-w-[85vw] flex-col border-r bg-muted/50 shadow-xl md:static md:z-auto md:flex md:w-64 md:shadow-none`}>
+      <aside className={`${listOpen ? "flex" : "hidden"} absolute inset-y-0 left-0 z-40 w-72 max-w-[85vw] flex-col border-r bg-card shadow-xl md:bg-muted/40 md:static md:z-auto md:flex md:w-64 md:shadow-none`}>
         <div className="p-3">
           <Button className="w-full" onClick={() => create.mutate()} disabled={create.isPending}><Plus className="mr-1 h-4 w-4" /> New chat</Button>
         </div>
@@ -90,15 +90,15 @@ export default function ChatPage() {
           {sessions.length === 0 && <p className="px-2 text-xs text-muted-foreground">No chats yet.</p>}
           {sessions.map((s) => (
             <div key={s.id} onClick={() => { setActive(s.id); setListOpen(false); }}
-              className={`group mb-0.5 flex cursor-pointer items-center gap-1 rounded px-2 py-2 text-sm ${active === s.id ? "bg-white shadow-sm" : "hover:bg-white/70"}`}>
+              className={`group mb-0.5 flex cursor-pointer items-center gap-1 rounded px-2 py-2 text-sm ${active === s.id ? "bg-card shadow-sm" : "hover:bg-muted"}`}>
               {s.busy ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-muted-foreground" /> : null}
               <span className="flex-1 truncate">{s.title}</span>
               <button title="Rename" className="rounded p-1 hover:bg-slate-100 md:hidden md:group-hover:block" onClick={(e) => {
                 e.stopPropagation(); void askText({ title: "Rename chat", value: s.title, confirmLabel: "Rename" }).then((t) => { if (t) rename.mutate({ id: s.id, title: t }); });
               }}><Pencil className="h-3.5 w-3.5" /></button>
-              <button title="Delete" className="rounded p-1 hover:bg-red-50 md:hidden md:group-hover:block" onClick={(e) => {
+              <button title="Delete" className="rounded p-1 hover:bg-red-50 md:hidden md:group-hover:block dark:hover:bg-red-950/60" onClick={(e) => {
                 e.stopPropagation(); setToDelete(s);
-              }}><Trash2 className="h-3.5 w-3.5 text-red-600" /></button>
+              }}><Trash2 className="h-3.5 w-3.5 text-red-600 dark:text-red-300" /></button>
             </div>
           ))}
         </div>
@@ -219,7 +219,7 @@ function Conversation({ sessionId, initialText }: { sessionId: string; initialTe
     <div className="relative flex h-full flex-col"
       onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
       onDrop={(e) => { e.preventDefault(); setDrag(false); addFiles(e.dataTransfer.files); }}>
-      {drag && <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center border-2 border-dashed border-blue-400 bg-blue-50/70 text-sm font-medium">Drop files to attach</div>}
+      {drag && <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center border-2 border-dashed border-blue-400 bg-blue-50/70 text-sm font-medium dark:bg-blue-950/40">Drop files to attach</div>}
 
       {scope && <ScopeBar sessionId={sessionId} scope={scope} />}
       {scope?.mode === "bulk" && <BulkPanel sessionId={sessionId} onAskFix={(t) => { setText(t); box.current?.focus(); }} />}
@@ -230,7 +230,7 @@ function Conversation({ sessionId, initialText }: { sessionId: string; initialTe
               <p className="text-sm text-muted-foreground">Try one of these, or type anything:</p>
               <div className="grid gap-2 sm:grid-cols-2">
                 {SUGGESTIONS.map((s) => (
-                  <button key={s} onClick={() => setText(s)} className="rounded border bg-white p-3 text-left text-sm hover:bg-muted/50">{s}</button>
+                  <button key={s} onClick={() => setText(s)} className="rounded border bg-card p-3 text-left text-sm hover:bg-muted/50">{s}</button>
                 ))}
               </div>
             </div>
@@ -252,16 +252,16 @@ function Conversation({ sessionId, initialText }: { sessionId: string; initialTe
       </div>
 
       {/* Composer */}
-      <div className="border-t bg-white p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      <div className="border-t bg-card p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         <div className="mx-auto max-w-3xl">
           {pending.length > 0 && (
             <div className="mb-2 flex flex-wrap gap-2">
               {pending.map((p) => (
-                <div key={p.key} className={`flex items-center gap-1 rounded border px-2 py-1 text-xs ${p.error ? "border-red-300 bg-red-50" : "bg-muted/50"}`}>
+                <div key={p.key} className={`flex items-center gap-1 rounded border px-2 py-1 text-xs ${p.error ? "border-red-300 bg-red-50 dark:border-red-900/60 dark:bg-red-950/40" : "bg-muted/50"}`}>
                   {p.file?.url ? <img src={p.file.url} alt="" className="h-6 w-6 rounded object-cover" /> : p.mime.startsWith("image/") ? <ImageIcon className="h-3.5 w-3.5" /> : <FileText className="h-3.5 w-3.5" />}
                   <span className="max-w-[160px] truncate">{p.name}</span>
                   {!p.file && !p.error && <Loader2 className="h-3 w-3 animate-spin" />}
-                  {p.error && <span className="text-red-700">failed</span>}
+                  {p.error && <span className="text-red-700 dark:text-red-300">failed</span>}
                   <button onClick={() => setPending((x) => x.filter((y) => y.key !== p.key))}><X className="h-3 w-3" /></button>
                 </div>
               ))}
@@ -283,7 +283,7 @@ function Conversation({ sessionId, initialText }: { sessionId: string; initialTe
               {send.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
             </Button>
           </div>
-          <p className="mt-1 text-[11px] text-muted-foreground">Type or press the mic to speak. Campaigns are always built PAUSED and need approval before they spend.</p>
+          <p className="mt-1 text-[11px] text-muted-foreground">Type or press the mic to speak. New campaigns are always built PAUSED. You switch them on yourself in Google Ads / Meta.</p>
         </div>
       </div>
     </div>
@@ -298,10 +298,10 @@ function MessageView({ m, sessionId, latestDraftId }: { m: Message; sessionId: s
           <div className="flex flex-wrap justify-end gap-2">
             {m.attachments!.map((a) => a.url
               ? <a key={a.fileId} href={a.url} target="_blank" rel="noreferrer"><img src={a.url} alt={a.name} className="h-24 max-w-[180px] rounded border object-cover" /></a>
-              : <a key={a.fileId} href={`/api/assistant/files/${a.fileId}`} target="_blank" rel="noreferrer" className="flex items-center gap-1 rounded border bg-white px-2 py-1 text-xs"><FileText className="h-3.5 w-3.5" />{a.name} · {fmtSize(a.size)}</a>)}
+              : <a key={a.fileId} href={`/api/assistant/files/${a.fileId}`} target="_blank" rel="noreferrer" className="flex items-center gap-1 rounded border bg-card px-2 py-1 text-xs"><FileText className="h-3.5 w-3.5" />{a.name} · {fmtSize(a.size)}</a>)}
           </div>
         )}
-        {m.text && <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl bg-slate-900 px-4 py-2 text-sm text-white">{m.text}</div>}
+        {m.text && <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-primary px-4 py-2 text-sm text-primary-foreground shadow-sm">{m.text}</div>}
       </div>
     );
   }
@@ -309,7 +309,7 @@ function MessageView({ m, sessionId, latestDraftId }: { m: Message; sessionId: s
   const tools: { name: string; detail?: string; ok: boolean }[] = meta.tools ?? [];
   return (
     <div className="flex gap-3">
-      <div className="mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-blue-100"><Bot className="h-4 w-4 text-blue-700" /></div>
+      <div className="mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-blue-100 dark:bg-blue-950/40"><Bot className="h-4 w-4 text-blue-700 dark:text-blue-300" /></div>
       <div className="min-w-0 flex-1 space-y-2">
         {tools.length > 0 && (
           <details className="text-xs text-muted-foreground">
@@ -320,7 +320,7 @@ function MessageView({ m, sessionId, latestDraftId }: { m: Message; sessionId: s
           </details>
         )}
         {meta.provider && <div className="text-[11px] text-muted-foreground">Answered by {meta.provider === "gemini" ? "Gemini (backup)" : meta.provider === "claude-code" ? (meta.via === "team-key" ? "Claude Code (team key)" : "Claude Code (your Claude plan)") : "Claude"}</div>}
-        <div className={`prose prose-sm max-w-none ${meta.error ? "text-red-700" : ""}`}>
+        <div className={`prose prose-sm max-w-none dark:prose-invert text-foreground prose-p:text-foreground prose-li:text-foreground prose-strong:text-foreground prose-headings:text-foreground prose-a:text-primary prose-code:text-foreground ${meta.error ? "text-red-700 dark:text-red-300" : ""}`}>
           <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: (p) => <a {...p} target="_blank" rel="noreferrer" /> }}>{m.text}</ReactMarkdown>
         </div>
         {meta.drafts && <DraftCard draft={meta.drafts} submitted={meta.submitted} sessionId={sessionId} messageId={m.id} replaced={!meta.submitted && m.id < latestDraftId} />}
@@ -356,7 +356,7 @@ function DraftCard({ draft, submitted, sessionId, messageId, replaced }: { draft
   const results: any[] = submitted?.results ?? [];
   const allIncomplete = draft.operations.length > 0 && issues.length >= draft.operations.length;
   return (
-    <div className="rounded-lg border bg-white p-3 text-sm">
+    <div className="rounded-lg border bg-card p-3 text-sm">
       <div className="mb-1 font-medium">Draft: {draft.summary}</div>
       <ol className="mb-2 list-decimal space-y-1 pl-5 text-xs">
         {draft.operations.map((o: any, i: number) => {
@@ -365,8 +365,8 @@ function DraftCard({ draft, submitted, sessionId, messageId, replaced }: { draft
           return (
             <li key={i}>
               {opLine(o)}
-              {iss && <div className="text-red-700"><AlertTriangle className="mr-1 inline h-3 w-3" />Missing: {iss.errors.join("; ")}</div>}
-              {r && <span className={r.ok ? "ml-1 text-green-700" : "ml-1 text-red-700"}>{r.ok ? "✓ queued" : `✗ ${(r.errors ?? []).join("; ")}`}</span>}
+              {iss && <div className="text-red-700 dark:text-red-300"><AlertTriangle className="mr-1 inline h-3 w-3" />Missing: {iss.errors.join("; ")}</div>}
+              {r && <span className={r.ok ? "ml-1 text-green-700 dark:text-green-300" : "ml-1 text-red-700 dark:text-red-300"}>{r.ok ? "✓ queued" : `✗ ${(r.errors ?? []).join("; ")}`}</span>}
             </li>
           );
         })}
@@ -374,7 +374,7 @@ function DraftCard({ draft, submitted, sessionId, messageId, replaced }: { draft
       {replaced ? (
         <div className="text-xs text-muted-foreground">Replaced by a newer draft below.</div>
       ) : submitted ? (
-        <div className="flex items-center gap-2 text-xs text-green-700">
+        <div className="flex items-center gap-2 text-xs text-green-700 dark:text-green-300">
           <CheckCircle2 className="h-4 w-4" /> Submitted by {submitted.by} · <Link href="/factory" className="underline">Open Campaigns</Link>
         </div>
       ) : (
@@ -382,7 +382,7 @@ function DraftCard({ draft, submitted, sessionId, messageId, replaced }: { draft
           <Button size="sm" onClick={async () => { if (await askConfirm({ title: `Submit ${draft.operations.length} item(s)?`, description: "New campaigns are built PAUSED: you switch them on yourself in Google Ads / Meta. Changes to live campaigns wait for your OK on the Campaigns page.", confirmLabel: "Submit" })) submit.mutate(); }} disabled={submit.isPending || allIncomplete} title={allIncomplete ? "Answer the questions above first" : undefined}>
             {submit.isPending ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : null} Submit
           </Button>
-          {issues.length > 0 && <span className="text-xs text-red-700">Some briefs are incomplete. Answer the questions above first, or submit the complete ones.</span>}
+          {issues.length > 0 && <span className="text-xs text-red-700 dark:text-red-300">Some briefs are incomplete. Answer the questions above first, or submit the complete ones.</span>}
         </div>
       )}
     </div>
@@ -413,7 +413,7 @@ const PROJECT_INSTRUCTIONS = `You are our ads assistant. Always use the Digital 
 export function ClaudeMode({ connectorUrl, brainWaiting, apiChat }: { connectorUrl: string; brainWaiting: number; apiChat?: boolean }) {
   return (
     <div className="mx-auto max-w-4xl space-y-5">
-      <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm">
+      <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm dark:border-blue-900/60 dark:bg-blue-950/40">
         {apiChat
           ? <>The chat inside this panel is on. <a className="font-medium underline" href="/chat">Back to the panel chat</a>. This page shows the other way: chatting from the Claude app.</>
           : <><b>Want the chat inside this panel?</b> Connect your own Claude Pro/Max plan here: <MyClaude /> Or the owner adds a free Gemini key in <a className="underline" href="/factory">Campaigns → Settings → AI keys</a>. Until then, use the Claude app as shown below.</>}
@@ -427,14 +427,14 @@ export function ClaudeMode({ connectorUrl, brainWaiting, apiChat }: { connectorU
       </div>
 
       {brainWaiting > 0 && (
-        <div className="flex flex-col gap-2 rounded-lg border border-violet-300 bg-violet-50 p-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-2 rounded-lg border border-violet-300 bg-violet-50 p-3 text-sm sm:flex-row sm:items-center sm:justify-between dark:border-violet-900/60 dark:bg-violet-950/40">
           <span><b>{brainWaiting} AI step(s)</b> are waiting for Claude. Open Claude and say: <i>"Process factory tasks"</i>.</span>
           <a href="https://claude.ai/new" target="_blank" rel="noreferrer"><Button size="sm">Open Claude</Button></a>
         </div>
       )}
 
       <div className="grid gap-4 md:grid-cols-2">
-        <div className="space-y-2 rounded-lg border bg-white p-4">
+        <div className="space-y-2 rounded-lg border bg-card p-4">
           <div className="font-medium">1. Connect Claude (once per person)</div>
           <ol className="list-decimal space-y-1 pl-5 text-sm">
             <li>Open <a className="underline" href="https://claude.ai/settings/connectors" target="_blank" rel="noreferrer">claude.ai → Settings → Connectors</a>.</li>
@@ -448,7 +448,7 @@ export function ClaudeMode({ connectorUrl, brainWaiting, apiChat }: { connectorU
           <p className="text-xs text-muted-foreground">Claude Team plan: the owner can add the connector once for everyone (Admin settings → Connectors); each person still logs in. Works in the Claude phone and desktop apps too.</p>
         </div>
 
-        <div className="space-y-2 rounded-lg border bg-white p-4">
+        <div className="space-y-2 rounded-lg border bg-card p-4">
           <div className="font-medium">2. Optional: a Claude Project for the team</div>
           <p className="text-sm">In Claude, create a Project <b>"Digital Rubix Ads"</b> and paste these instructions, so every chat starts right:</p>
           <CopyBox value={PROJECT_INSTRUCTIONS} label="Instructions" />
@@ -490,7 +490,7 @@ function Uploads() {
   }
   const files = data?.files ?? [];
   return (
-    <div className="space-y-3 rounded-lg border bg-white p-4"
+    <div className="space-y-3 rounded-lg border bg-card p-4"
       onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
       onDrop={(e) => { e.preventDefault(); setDrag(false); upload(e.dataTransfer.files); }}>
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -501,7 +501,7 @@ function Uploads() {
         <Button onClick={() => input.current?.click()} disabled={busy > 0}>{busy > 0 ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Paperclip className="mr-1 h-4 w-4" />}Upload images</Button>
         <input ref={input} type="file" multiple accept="image/png,image/jpeg,image/webp,image/gif" className="hidden" onChange={(e) => { upload(e.target.files); e.target.value = ""; }} />
       </div>
-      <div className={`rounded border-2 border-dashed p-3 text-center text-xs ${drag ? "border-blue-400 bg-blue-50" : "border-slate-200 text-muted-foreground"}`}>Drop images here</div>
+      <div className={`rounded border-2 border-dashed p-3 text-center text-xs ${drag ? "border-blue-400 bg-blue-50 dark:bg-blue-950/40" : "border-slate-200 text-muted-foreground"}`}>Drop images here</div>
       {files.length > 0 && (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
           {files.map((f) => (
@@ -510,7 +510,7 @@ function Uploads() {
               <div className="truncate" title={f.name}>{f.name}</div>
               <div className="flex gap-1">
                 {f.url && <Button size="sm" variant="outline" className="h-7 flex-1 px-2" onClick={() => { navigator.clipboard?.writeText(f.url!); toast({ title: "Image link copied" }); }}><Copy className="mr-1 h-3 w-3" />Link</Button>}
-                {f.mine && <Button size="sm" variant="ghost" className="h-7 px-2 text-red-600" onClick={async () => { if (await askConfirm({ title: `Delete ${f.name}?`, description: "Ads already using this file may stop showing it.", confirmLabel: "Delete", tone: "danger" })) del.mutate(f.fileId); }}><Trash2 className="h-3 w-3" /></Button>}
+                {f.mine && <Button size="sm" variant="ghost" className="h-7 px-2 text-red-600 dark:text-red-300" onClick={async () => { if (await askConfirm({ title: `Delete ${f.name}?`, description: "Ads already using this file may stop showing it.", confirmLabel: "Delete", tone: "danger" })) del.mutate(f.fileId); }}><Trash2 className="h-3 w-3" /></Button>}
               </div>
             </div>
           ))}
@@ -547,8 +547,8 @@ export function MyClaude() {
           <span>1. Your Claude (My Claude)</span>
           {data.linked && data.lastError ? <span className="font-semibold text-amber-700 dark:text-amber-400">expired · update →</span> : data.linked || data.serverLogin ? <span className="text-emerald-700 dark:text-emerald-400">✓ on</span> : <span className="text-amber-700 dark:text-amber-400">connect →</span>}
         </button>
-        <div className="flex justify-between"><span>2. Team Claude keys</span><span className={status?.engines?.claude ? "text-emerald-700" : "text-muted-foreground"}>{status?.engines?.claude ? `✓ ${status.engines.claude}` : "none"}</span></div>
-        <div className="flex justify-between"><span>3. Gemini (backup)</span><span className={status?.engines?.gemini ? "text-emerald-700" : "text-muted-foreground"}>{status?.engines?.gemini ? `✓ ${status.engines.gemini}` : "none"}</span></div>
+        <div className="flex justify-between"><span>2. Team Claude keys</span><span className={status?.engines?.claude ? "text-emerald-700 dark:text-emerald-300" : "text-muted-foreground"}>{status?.engines?.claude ? `✓ ${status.engines.claude}` : "none"}</span></div>
+        <div className="flex justify-between"><span>3. Gemini (backup)</span><span className={status?.engines?.gemini ? "text-emerald-700 dark:text-emerald-300" : "text-muted-foreground"}>{status?.engines?.gemini ? `✓ ${status.engines.gemini}` : "none"}</span></div>
         <div className="text-[10px] text-muted-foreground">The first one that works answers. Team keys and Gemini are added by the workspace owner in Campaigns → Settings → AI keys.</div>
       </div>
       <Dialog open={open} onOpenChange={setOpen}>
@@ -558,9 +558,9 @@ export function MyClaude() {
             <DialogDescription>Your chats here will run on <b>your</b> Claude Pro / Max subscription (no API bill). It is used only for you, never for teammates or other customers.</DialogDescription>
           </DialogHeader>
           {data.linked && (
-            <div className="flex items-center justify-between rounded border border-emerald-200 bg-emerald-50 p-2 text-sm">
+            <div className="flex items-center justify-between rounded border border-emerald-200 bg-emerald-50 p-2 text-sm dark:border-emerald-900/60 dark:bg-emerald-950/40">
               <span>Connected ({data.hint})</span>
-              <Button size="sm" variant="ghost" className="text-red-600" onClick={() => del.mutate()}>Disconnect</Button>
+              <Button size="sm" variant="ghost" className="text-red-600 dark:text-red-300" onClick={() => del.mutate()}>Disconnect</Button>
             </div>
           )}
           {data.linked && <p className="text-xs text-muted-foreground">Token expired or logged out? Make a new one with the steps below and click <b>Update token</b>. It replaces the old one, and your chats carry on.</p>}

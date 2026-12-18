@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 
 const PLAN_LABELS: Record<string, { label: string; calls: number; color: string }> = {
-  free: { label: "Free", calls: 15, color: "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300" },
+  free: { label: "Free", calls: 15, color: "bg-muted text-foreground/85" },
   plus: { label: "Plus", calls: 150, color: "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300" },
   pro:  { label: "Pro",  calls: 600, color: "bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300" },
   max:  { label: "Max",  calls: 3000, color: "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300" },
@@ -94,23 +94,6 @@ export default function SettingsPage() {
     changePasswordMutation.mutate({ currentPassword: pwCurrent, newPassword: pwNew });
   };
 
-  const deleteAccountMutation = useMutation({
-    mutationFn: () =>
-      fetch("/api/user/account", {
-        method: "DELETE",
-        credentials: "include",
-      }).then(async (r) => {
-        const resData = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(resData.error ?? "Failed to delete account");
-        return resData;
-      }),
-    onSuccess: async () => {
-      toast({ title: "Account deleted" });
-      await refresh();
-      window.location.href = "/";
-    },
-    onError: (e: any) => toast({ title: "Delete failed", description: e.message, variant: "destructive" }),
-  });
 
   const plan = data?.user?.plan ?? user?.plan ?? "free";
   const planInfo = PLAN_LABELS[plan] ?? PLAN_LABELS.free;
@@ -128,15 +111,15 @@ export default function SettingsPage() {
           Account Settings
         </h1>
         <p className="text-sm text-muted-foreground mt-1">
-          Manage your personal profile, security credentials, and active subscription.
+          Your name, password and sign-in details.
         </p>
       </div>
 
       {/* Profile Section */}
-      <Card className="shadow-xs border-zinc-200/80 dark:border-zinc-800">
+      <Card className="shadow-xs border-border">
         <CardHeader className="pb-4 border-b">
           <div className="flex items-center gap-2">
-            <User className="w-4 h-4 text-blue-600" />
+            <User className="w-4 h-4 text-blue-600 dark:text-blue-300" />
             <CardTitle className="text-base font-semibold">User Profile</CardTitle>
           </div>
           <CardDescription className="text-xs">
@@ -225,10 +208,10 @@ export default function SettingsPage() {
       </Card>
 
       {/* Security Section */}
-      <Card className="shadow-xs border-zinc-200/80 dark:border-zinc-800">
+      <Card className="shadow-xs border-border">
         <CardHeader className="pb-4 border-b">
           <div className="flex items-center gap-2">
-            <Shield className="w-4 h-4 text-blue-600" />
+            <Shield className="w-4 h-4 text-blue-600 dark:text-blue-300" />
             <CardTitle className="text-base font-semibold">Security &amp; Password</CardTitle>
           </div>
           <CardDescription className="text-xs">
@@ -327,7 +310,7 @@ export default function SettingsPage() {
 
           <div className="flex items-center justify-between pt-3 border-t text-xs">
             <div className="flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 dark:text-emerald-300" />
               <div>
                 <span className="font-semibold text-foreground">Active Session</span>
                 <span className="text-muted-foreground ml-2">Signed in as {email}</span>
@@ -337,58 +320,14 @@ export default function SettingsPage() {
         </CardContent>
       </Card>
 
-      {/* Danger Zone */}
-      <Card className="border-destructive/30 bg-destructive/5 dark:bg-destructive/10">
-        <CardHeader className="pb-3 border-b border-destructive/20">
-          <div className="flex items-center gap-2 text-destructive">
-            <AlertTriangle className="w-4 h-4" />
-            <CardTitle className="text-base font-semibold">Danger Zone</CardTitle>
-          </div>
-          <CardDescription className="text-xs text-destructive/80">
-            Irreversible account and data deletion
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="pt-4 space-y-3">
+      {/* Leaving: internal tool, access is removed by the admin (Team page), never self-deleted. */}
+      <Card className="shadow-xs">
+        <CardContent className="pt-5 flex items-start gap-3">
+          <AlertTriangle className="w-4 h-4 mt-0.5 text-muted-foreground shrink-0" />
           <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-            Permanently delete your Digital Rubix account, revoke all connected platform tokens, remove API keys, and erase campaign audit history. This action cannot be undone.
+            Leaving the team or need your access removed? Ask your admin to remove you on the <b>Team</b> page.
+            Your campaigns and chats stay with the workspace.
           </p>
-
-          {!confirmDelete ? (
-            <Button
-              variant="outline"
-              size="sm"
-              className="border-destructive/50 text-destructive hover:bg-destructive hover:text-white text-xs h-8"
-              onClick={() => setConfirmDelete(true)}
-            >
-              Delete Account
-            </Button>
-          ) : (
-            <div className="p-4 rounded-xl border border-destructive/30 bg-white dark:bg-zinc-900 space-y-3 max-w-md">
-              <p className="text-xs font-semibold text-destructive">
-                Are you absolutely certain? All your connected ad accounts and tokens will be permanently deleted.
-              </p>
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="destructive"
-                  size="sm"
-                  className="h-8 text-xs font-semibold"
-                  disabled={deleteAccountMutation.isPending}
-                  onClick={() => deleteAccountMutation.mutate()}
-                >
-                  {deleteAccountMutation.isPending ? "Deleting…" : "Confirm Immediate Deletion"}
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-8 text-xs"
-                  onClick={() => setConfirmDelete(false)}
-                  disabled={deleteAccountMutation.isPending}
-                >
-                  Cancel
-                </Button>
-              </div>
-            </div>
-          )}
         </CardContent>
       </Card>
     </div>

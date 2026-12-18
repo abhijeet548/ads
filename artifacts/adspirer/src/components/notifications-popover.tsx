@@ -34,10 +34,10 @@ const TYPE_ICONS: Record<string, any> = {
 };
 
 const TYPE_STYLES: Record<string, string> = {
-  info: "text-blue-600 bg-blue-50 dark:bg-blue-950/40 border-blue-200/80 dark:border-blue-900/50",
-  warning: "text-amber-600 bg-amber-50 dark:bg-amber-950/40 border-amber-200/80 dark:border-amber-900/50",
-  success: "text-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200/80 dark:border-emerald-900/50",
-  error: "text-rose-600 bg-rose-50 dark:bg-rose-950/40 border-rose-200/80 dark:border-rose-900/50",
+  info: "text-blue-600 bg-blue-50 dark:bg-blue-950/40 border-blue-200/80 dark:border-blue-900/50 dark:text-blue-300",
+  warning: "text-amber-600 bg-amber-50 dark:bg-amber-950/40 border-amber-200/80 dark:border-amber-900/50 dark:text-amber-300",
+  success: "text-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200/80 dark:border-emerald-900/50 dark:text-emerald-300",
+  error: "text-rose-600 bg-rose-50 dark:bg-rose-950/40 border-rose-200/80 dark:border-rose-900/50 dark:text-rose-300",
 };
 
 export function NotificationsPopover({
@@ -59,7 +59,7 @@ export function NotificationsPopover({
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="relative w-9 h-9 rounded-xl border border-zinc-200/80 dark:border-zinc-800 flex items-center justify-center text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800/80 transition-colors shadow-2xs"
+          className="relative w-9 h-9 rounded-xl border border-border flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors shadow-2xs"
           title="Notifications"
         >
           <Bell className="w-4 h-4" />
@@ -71,9 +71,9 @@ export function NotificationsPopover({
       <PopoverContent
         align="end"
         sideOffset={8}
-        className="w-80 sm:w-96 p-0 rounded-2xl shadow-xl border-zinc-200 dark:border-zinc-800 overflow-hidden"
+        className="w-80 sm:w-96 p-0 rounded-2xl shadow-xl border-border overflow-hidden"
       >
-        <div className="p-3.5 border-b border-zinc-200/80 dark:border-zinc-800 flex items-center justify-between bg-zinc-50/50 dark:bg-zinc-900/50">
+        <div className="p-3.5 border-b border-border flex items-center justify-between bg-muted/50">
           <div className="flex items-center gap-2">
             <span className="font-semibold text-xs text-foreground">Notifications</span>
             {unreadCount > 0 && (
@@ -84,7 +84,7 @@ export function NotificationsPopover({
           </div>
         </div>
 
-        <div className="max-h-80 overflow-y-auto divide-y divide-zinc-100 dark:divide-zinc-800 text-xs">
+        <div className="max-h-80 overflow-y-auto divide-y divide-border text-xs">
           {announcements.length === 0 ? (
             <div className="p-8 text-center text-muted-foreground space-y-1.5">
               <CheckCircle2 className="w-6 h-6 mx-auto text-emerald-500/80 mb-2" />
@@ -97,7 +97,7 @@ export function NotificationsPopover({
               const style = TYPE_STYLES[ann.type] ?? TYPE_STYLES.info;
 
               return (
-                <div key={ann.id} className="p-3.5 flex items-start gap-3 hover:bg-zinc-50/50 dark:hover:bg-zinc-800/40 transition-colors">
+                <div key={ann.id} className="p-3.5 flex items-start gap-3 hover:bg-muted transition-colors">
                   <div className={cn("w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border", style)}>
                     <IconComponent className="w-3.5 h-3.5" />
                   </div>
@@ -107,7 +107,7 @@ export function NotificationsPopover({
                   </div>
                   <button
                     onClick={() => onDismiss(ann.id)}
-                    className="text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 p-1 rounded-md"
+                    className="text-muted-foreground hover:text-foreground p-1 rounded-md"
                     title="Dismiss"
                   >
                     <X className="w-3.5 h-3.5" />
@@ -118,7 +118,7 @@ export function NotificationsPopover({
           )}
         </div>
 
-        <div className="p-2.5 border-t border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/30 dark:bg-zinc-900/30 text-center">
+        <div className="p-2.5 border-t border-border bg-muted/50 text-center">
           <a
             href="/admin?tab=alerts"
             className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline"

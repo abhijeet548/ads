@@ -56,30 +56,30 @@ export function UserMenu({
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          className="flex items-center gap-2 p-1 xl:px-2.5 xl:py-1.5 rounded-xl shrink-0 border border-zinc-200/80 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800/80 transition-all text-left group shadow-2xs"
+          className="flex items-center gap-2 p-1 xl:px-2.5 xl:py-1.5 rounded-xl shrink-0 border border-border hover:bg-muted transition-all text-left group shadow-2xs"
         >
           <div className="w-8 h-8 rounded-full bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300 font-bold text-xs flex items-center justify-center shrink-0 border border-blue-200/60 dark:border-blue-800">
             {initials}
           </div>
           <div className="hidden xl:block min-w-0 max-w-[140px] pr-1">
-            <p className="text-xs font-bold text-zinc-900 dark:text-zinc-100 leading-tight truncate">
+            <p className="text-xs font-bold text-foreground leading-tight truncate">
               {displayName}
             </p>
-            <p className="text-[10px] text-zinc-400 dark:text-zinc-500 font-medium leading-none mt-0.5 whitespace-nowrap truncate">
+            <p className="text-[10px] text-muted-foreground font-medium leading-none mt-0.5 whitespace-nowrap truncate">
               {roleTitle}
             </p>
           </div>
-          <ChevronDown className="w-3.5 h-3.5 text-zinc-400 group-hover:text-zinc-600 dark:group-hover:text-zinc-300 transition-transform" />
+          <ChevronDown className="w-3.5 h-3.5 text-muted-foreground group-hover:text-foreground transition-transform" />
         </button>
       </DropdownMenuTrigger>
 
       <DropdownMenuContent
         align="end"
         sideOffset={8}
-        className="w-64 p-0 rounded-2xl shadow-xl border-zinc-200 dark:border-zinc-800 overflow-hidden"
+        className="w-64 p-0 rounded-2xl shadow-xl border-border overflow-hidden"
       >
         {/* User Profile Header Card (Matches Reference Image 4) */}
-        <div className="p-4 flex flex-col items-center text-center bg-zinc-50/60 dark:bg-zinc-900/60 border-b border-zinc-200/80 dark:border-zinc-800">
+        <div className="p-4 flex flex-col items-center text-center bg-muted/50 border-b border-border">
           <div className="w-13 h-13 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 font-bold text-base flex items-center justify-center mb-2.5 shadow-xs border border-blue-200 dark:border-blue-800">
             {initials}
           </div>
@@ -101,17 +101,17 @@ export function UserMenu({
         <div className="p-1.5 space-y-0.5 text-xs">
           <DropdownMenuItem
             onClick={() => setLocation("/settings")}
-            className="flex items-center gap-2.5 px-3 py-2 rounded-xl cursor-pointer font-medium hover:bg-zinc-100 dark:hover:bg-zinc-800"
+            className="flex items-center gap-2.5 px-3 py-2 rounded-xl cursor-pointer font-medium hover:bg-muted"
           >
-            <Settings className="w-4 h-4 text-zinc-500" />
+            <Settings className="w-4 h-4 text-muted-foreground" />
             <span>My account</span>
           </DropdownMenuItem>
 
           <DropdownMenuItem
             onClick={onOpenPassword}
-            className="flex items-center gap-2.5 px-3 py-2 rounded-xl cursor-pointer font-medium hover:bg-zinc-100 dark:hover:bg-zinc-800"
+            className="flex items-center gap-2.5 px-3 py-2 rounded-xl cursor-pointer font-medium hover:bg-muted"
           >
-            <RotateCcw className="w-4 h-4 text-zinc-500" />
+            <RotateCcw className="w-4 h-4 text-muted-foreground" />
             <span>Update Password</span>
           </DropdownMenuItem>
 
@@ -132,7 +132,7 @@ export function UserMenu({
         </div>
 
         {/* Build Tag Footer */}
-        <div className="py-2 px-3 border-t border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/50 text-center">
+        <div className="py-2 px-3 border-t border-border bg-muted/50 text-center">
           <p className="text-[10px] text-muted-foreground font-mono leading-tight">
             Digital Rubix Ads • v1.0.1 (prod)
           </p>

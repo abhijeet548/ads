@@ -255,14 +255,14 @@ export default function OnboardingPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
+            <h1 className="text-2xl font-bold tracking-tight text-foreground">
               Multi-Platform Ad Account Wizard
             </h1>
             <Badge className="bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800 text-[11px] font-bold">
               {connectedCount} of {AVAILABLE_PLATFORMS.length} Active
             </Badge>
           </div>
-          <p className="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 mt-1">
+          <p className="text-xs sm:text-sm text-muted-foreground mt-1">
             Connect individual ad accounts &mdash; Manager (MCC) accounts can't be activated, and blocked accounts won't appear here.
           </p>
         </div>
@@ -272,7 +272,7 @@ export default function OnboardingPage() {
             <Button
               variant="outline"
               size="sm"
-              className="text-xs font-semibold h-9 rounded-xl border-zinc-200/80 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+              className="text-xs font-semibold h-9 rounded-xl border-border hover:bg-muted"
             >
               Skip to Dashboard
               <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
@@ -292,14 +292,14 @@ export default function OnboardingPage() {
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
+                <h3 className="text-sm font-bold text-foreground">
                   Workspace Setup Progress
                 </h3>
                 <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/60 dark:border-emerald-800 rounded-full px-2 py-0.2">
                   {progressPercent}% Configured
                 </span>
               </div>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+              <p className="text-xs text-muted-foreground mt-0.5">
                 {connectedCount >= 2
                   ? "Multi-channel reasoning enabled across all connected networks."
                   : "Connect at least 2 ad platforms to unlock full cross-channel AI optimization."}
@@ -307,7 +307,7 @@ export default function OnboardingPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 text-xs font-semibold text-zinc-600 dark:text-zinc-300 shrink-0">
+          <div className="flex items-center gap-2 text-xs font-semibold text-muted-foreground shrink-0">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
             {connectedCount * 36 + (connectedCount > 0 ? 19 : 0)} Tools Operational
           </div>
@@ -315,7 +315,7 @@ export default function OnboardingPage() {
 
         <Progress
           value={progressPercent}
-          className="h-2 rounded-full bg-zinc-200/80 dark:bg-zinc-800 [&>div]:bg-gradient-to-r [&>div]:from-blue-600 [&>div]:to-cyan-500"
+          className="h-2 rounded-full bg-muted [&>div]:bg-gradient-to-r [&>div]:from-blue-600 [&>div]:to-cyan-500"
         />
       </div>
 
@@ -325,16 +325,16 @@ export default function OnboardingPage() {
       <div className="space-y-3">
         <div className="flex items-center justify-between">
           <div>
-            <h2 className="text-sm font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+            <h2 className="text-sm font-bold uppercase tracking-wider text-muted-foreground">
               Available Now
             </h2>
-            <p className="text-xs text-zinc-400 dark:text-zinc-500">
+            <p className="text-xs text-muted-foreground">
               Direct OAuth and simulated connections with automated tool discovery.
             </p>
           </div>
           {connectedCount > 0 && (
             <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/60 dark:border-emerald-800 rounded-full px-2.5 py-0.5 flex items-center gap-1.5">
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-300" />
               {connectedCount} connected
             </span>
           )}
@@ -351,27 +351,27 @@ export default function OnboardingPage() {
               <div
                 key={p.id}
                 className={cn(
-                  "rounded-2xl border p-4 sm:p-5 flex flex-col justify-between transition-all duration-200 bg-white dark:bg-zinc-900 shadow-2xs hover:shadow-xs",
+                  "rounded-2xl border p-4 sm:p-5 flex flex-col justify-between transition-all duration-200 bg-card shadow-2xs hover:shadow-xs",
                   isConnected
                     ? "border-emerald-300/80 dark:border-emerald-800/80 ring-1 ring-emerald-400/20"
-                    : "border-zinc-200/80 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700"
+                    : "border-border hover:border-primary/40"
                 )}
               >
                 <div>
                   <div className="flex items-start gap-3 mb-3">
-                    <div className="w-12 h-12 rounded-xl flex items-center justify-center bg-zinc-50 dark:bg-zinc-800 border border-zinc-200/80 dark:border-zinc-700/80 shrink-0 shadow-2xs">
+                    <div className="w-12 h-12 rounded-xl flex items-center justify-center bg-muted/50 border border-border shrink-0 shadow-2xs">
                       <p.Icon className="w-9 h-9 object-contain" />
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
-                        <h3 className="font-bold text-zinc-900 dark:text-zinc-100 text-sm leading-snug truncate">
+                        <h3 className="font-bold text-foreground text-sm leading-snug truncate">
                           {p.name}
                         </h3>
                         {isConnected && (
-                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 dark:text-emerald-300" />
                         )}
                       </div>
-                      <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 line-clamp-2 leading-tight">
+                      <p className="text-[11px] text-muted-foreground mt-0.5 line-clamp-2 leading-tight">
                         {p.description}
                       </p>
                     </div>
@@ -379,25 +379,25 @@ export default function OnboardingPage() {
 
                   {/* Account Metadata Tag */}
                   {isConnected && (
-                    <div className="flex items-center gap-1.5 mb-3 text-[11px] font-mono text-zinc-400 bg-zinc-50 dark:bg-zinc-800/60 rounded-md px-2 py-1">
+                    <div className="flex items-center gap-1.5 mb-3 text-[11px] font-mono text-muted-foreground bg-muted/50 rounded-md px-2 py-1">
                       <span className="truncate">ID: {accountIdDisplay}</span>
-                      <span className="ml-auto text-[10px] text-emerald-600 dark:text-emerald-400 font-sans font-semibold">
+                      <span className="ml-auto text-[10px] text-emerald-700 dark:text-emerald-400 font-sans font-semibold">
                         {p.toolCount} tools
                       </span>
                     </div>
                   )}
                 </div>
 
-                <div className="mt-3 pt-3 border-t border-zinc-100 dark:border-zinc-800">
+                <div className="mt-3 pt-3 border-t border-border">
                   {isConnected ? (
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/60 dark:border-emerald-800 rounded-lg px-2.5 py-1">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> Connected
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-300" /> Connected
                       </span>
                       <Button
                         variant="ghost"
                         size="sm"
-                        className="h-8 text-xs text-zinc-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg"
+                        className="h-8 text-xs text-muted-foreground hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg"
                         disabled={isPending}
                         onClick={() => disconnectMutation.mutate(p)}
                       >
@@ -405,7 +405,7 @@ export default function OnboardingPage() {
                       </Button>
                     </div>
                   ) : isComingSoon(p.id) ? (
-                    <div className="w-full h-9 rounded-xl border border-dashed border-zinc-300 dark:border-zinc-700 flex items-center justify-center text-xs font-semibold text-zinc-500 dark:text-zinc-400">Coming soon</div>
+                    <div className="w-full h-9 rounded-xl border border-dashed border-border flex items-center justify-center text-xs font-semibold text-muted-foreground">Coming soon</div>
                   ) : (
                     <Button
                       className="w-full h-9 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs shadow-2xs"
@@ -436,10 +436,10 @@ export default function OnboardingPage() {
       <div className="space-y-3 pt-2">
         <div className="flex items-center justify-between">
           <div>
-            <h2 className="text-sm font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
+            <h2 className="text-sm font-bold uppercase tracking-wider text-muted-foreground">
               Coming Soon
             </h2>
-            <p className="text-xs text-zinc-400 dark:text-zinc-500">
+            <p className="text-xs text-muted-foreground">
               Vote to prioritize official API connectors and MCP toolsets.
             </p>
           </div>
@@ -452,15 +452,15 @@ export default function OnboardingPage() {
             return (
               <div
                 key={p.id}
-                className="bg-white/50 dark:bg-zinc-900/50 rounded-2xl border border-dashed border-zinc-300 dark:border-zinc-800 p-5 flex flex-col items-center text-center justify-between transition-colors hover:border-zinc-400 dark:hover:border-zinc-700"
+                className="bg-card rounded-2xl border border-dashed border-border p-5 flex flex-col items-center text-center justify-between transition-colors hover:border-primary/40"
               >
                 <div className="w-12 h-12 rounded-xl flex items-center justify-center mb-3 grayscale opacity-70">
                   <p.Icon className="w-10 h-10 object-contain" />
                 </div>
 
                 <div>
-                  <h3 className="font-bold text-zinc-800 dark:text-zinc-200 text-sm">{p.name}</h3>
-                  <p className="text-[11px] text-zinc-400 mt-0.5">{p.category}</p>
+                  <h3 className="font-bold text-foreground text-sm">{p.name}</h3>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">{p.category}</p>
                 </div>
 
                 <Button
@@ -470,7 +470,7 @@ export default function OnboardingPage() {
                     "w-full h-8 text-[11px] font-semibold tracking-wide uppercase rounded-lg transition-all mt-4",
                     hasRequested
                       ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800"
-                      : "border-zinc-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-50 dark:hover:bg-zinc-800"
+                      : "border-border text-muted-foreground hover:text-foreground hover:bg-muted"
                   )}
                   disabled={hasRequested}
                   onClick={() => handleRequestAccess(p.id, p.name)}
@@ -487,12 +487,12 @@ export default function OnboardingPage() {
       {/* 5. STICKY BOTTOM ACTIONS DOCK                             */}
       {/* ========================================================= */}
       <div className="sticky bottom-6 z-20 pt-4">
-        <div className="bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border border-zinc-200/90 dark:border-zinc-800 shadow-lg rounded-2xl p-3 sm:px-5 sm:py-3.5 flex items-center justify-between gap-4 max-w-3xl mx-auto transition-colors">
+        <div className="bg-card backdrop-blur-md border border-border shadow-lg rounded-2xl p-3 sm:px-5 sm:py-3.5 flex items-center justify-between gap-4 max-w-3xl mx-auto transition-colors">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-8 h-8 rounded-full bg-emerald-500 flex items-center justify-center shrink-0 shadow-xs">
               <Zap className="w-4 h-4 text-white fill-white" />
             </div>
-            <p className="text-xs sm:text-sm font-semibold text-zinc-800 dark:text-zinc-200 truncate">
+            <p className="text-xs sm:text-sm font-semibold text-foreground truncate">
               Connect 2+ ad accounts to fully unlock multi-platform AI agent reasoning
             </p>
           </div>
@@ -503,7 +503,7 @@ export default function OnboardingPage() {
               "rounded-xl px-5 h-9 font-semibold text-xs shrink-0 transition-all",
               connectedCount >= 2
                 ? "bg-blue-600 hover:bg-blue-700 text-white shadow-xs"
-                : "bg-zinc-100 dark:bg-zinc-800 text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-700 hover:text-zinc-600"
+                : "bg-muted text-muted-foreground hover:text-foreground"
             )}
             onClick={() => setLocation("/chat")}
           >

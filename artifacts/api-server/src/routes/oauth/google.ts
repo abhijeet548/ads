@@ -240,6 +240,9 @@ router.get("/callback", async (req, res) => {
     }).onConflictDoUpdate({
       target: [connectedAccounts.userId, connectedAccounts.platform],
       set: {
+        // Reconnecting with a different Google login: show that person, not the previous one.
+        accountId: profile.id ?? "google_user",
+        accountName: profile.name ?? profile.email ?? "Google Ads Account",
         accessToken: encAccess,
         refreshToken: encRefresh,
         tokenExpiresAt: expiresAt,

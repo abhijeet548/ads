@@ -8,7 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
-import { Copy, Menu, Bot, FileText, Image as ImageIcon, Loader2, Paperclip, Pencil, Plus, Send, Trash2, X, CheckCircle2, AlertTriangle, Wrench } from "lucide-react";
+import { Copy, Menu, Bot, FileText, Image as ImageIcon, Loader2, Paperclip, Pencil, Plus, Send, Trash2, X, CheckCircle2, AlertTriangle, Wrench, Mic, MicOff } from "lucide-react";
 
 // ───────────── API ─────────────
 async function api<T = any>(url: string, options?: RequestInit): Promise<T> {
@@ -97,7 +97,6 @@ export default function ChatPage() {
             {!me.canApprove && <div className="mt-1">You can create and change campaigns; the owner or a reviewer approves go-live.</div>}
             <MyClaude />
             <a href="/chat?guide=1" className="mt-1 block underline">Use the Claude app instead · upload images</a>
-            <a href="https://claude.ai/code" target="_blank" rel="noreferrer" className="mt-1 block underline">Open my Claude Code workspace (Pro)</a>
           </div>
         )}
       </aside>
@@ -227,6 +226,7 @@ function Conversation({ sessionId }: { sessionId: string }) {
           <div className="flex items-end gap-2">
             <Button variant="outline" size="icon" title="Attach files (images, PDF, Excel, CSV, text)" onClick={() => fileInput.current?.click()}><Paperclip className="h-4 w-4" /></Button>
             <input ref={fileInput} type="file" multiple accept={ACCEPT} className="hidden" onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
+            <VoiceButton text={text} setText={(v) => { setText(v); if (box.current) { box.current.style.height = "auto"; box.current.style.height = `${Math.min(box.current.scrollHeight, 192)}px`; } }} />
             <Textarea
               ref={box} value={text} rows={1} placeholder={isTouch ? "Message the Ads Assistant…" : "Message the Ads Assistant… (Shift+Enter for a new line)"}
               className="max-h-48 min-h-[42px] resize-none"
@@ -239,7 +239,7 @@ function Conversation({ sessionId }: { sessionId: string }) {
               {send.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
             </Button>
           </div>
-          <p className="mt-1 text-[11px] text-muted-foreground">The assistant prepares work; you click Submit. Campaigns are built PAUSED and need approval before they spend.</p>
+          <p className="mt-1 text-[11px] text-muted-foreground">Type or press the mic to speak. Campaigns are always built PAUSED and need approval before they spend.</p>
         </div>
       </div>
     </div>
@@ -275,7 +275,7 @@ function MessageView({ m, sessionId, latestDraftId }: { m: Message; sessionId: s
             </ul>
           </details>
         )}
-        {meta.provider && <div className="text-[11px] text-muted-foreground">Answered by {meta.provider === "gemini" ? "Gemini" : meta.provider === "claude-code" ? "Claude (your Pro plan)" : "Claude"}</div>}
+        {meta.provider && <div className="text-[11px] text-muted-foreground">Answered by {meta.provider === "gemini" ? "Gemini (backup)" : meta.provider === "claude-code" ? (meta.via === "team-key" ? "Claude Code (team key)" : "Claude Code (your Claude plan)") : "Claude"}</div>}
         <div className={`prose prose-sm max-w-none ${meta.error ? "text-red-700" : ""}`}>
           <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: (p) => <a {...p} target="_blank" rel="noreferrer" /> }}>{m.text}</ReactMarkdown>
         </div>
@@ -414,7 +414,6 @@ export function ClaudeMode({ connectorUrl, brainWaiting, apiChat }: { connectorU
           </ul>
           <div className="flex flex-wrap gap-2 pt-1">
             <a href="https://claude.ai/new" target="_blank" rel="noreferrer"><Button><Bot className="mr-1 h-4 w-4" />Open Claude</Button></a>
-            <a href="https://claude.ai/code" target="_blank" rel="noreferrer"><Button variant="outline">Open Claude Code workspace</Button></a>
           </div>
         </div>
       </div>
@@ -485,6 +484,7 @@ export function MyClaude() {
   const [open, setOpen] = useState(false);
   const [token, setToken] = useState("");
   const { data } = useQuery({ queryKey: ["claude-link"], queryFn: () => api<{ available: boolean; linked: boolean; hint?: string; serverLogin: boolean; lastError?: string }>("/claude-link") });
+  const { data: status } = useQuery({ queryKey: ["assistant-status"], queryFn: () => api<{ engines?: { gemini: number; claude: number; claudeCode: number } }>("/status") });
   const save = useMutation({
     mutationFn: () => api("/claude-link", { method: "PUT", body: JSON.stringify({ token }) }),
     onSuccess: () => { setToken(""); setOpen(false); toast({ title: "Your Claude is connected", description: "Your chats now run on your own Claude plan." }); qc.invalidateQueries({ queryKey: ["claude-link"] }); qc.invalidateQueries({ queryKey: ["assistant-status"] }); },
@@ -497,10 +497,16 @@ export function MyClaude() {
   if (!data?.available) return null;
   return (
     <>
-      <button className="mt-2 flex w-full items-center justify-between rounded border bg-white px-2 py-1.5 text-left text-xs hover:bg-slate-50" onClick={() => setOpen(true)}>
-        <span><Bot className="mr-1 inline h-3.5 w-3.5" />My Claude</span>
-        {data.linked ? <span className="text-emerald-700">connected {data.hint}</span> : data.serverLogin ? <span className="text-emerald-700">server login</span> : <span className="text-amber-700">not connected</span>}
-      </button>
+      <div className="mt-2 space-y-1 rounded border bg-white p-2 text-xs">
+        <div className="font-medium text-slate-700">Your chat runs on</div>
+        <button className="flex w-full items-center justify-between gap-2 text-left hover:underline" onClick={() => setOpen(true)} title="Connect or change your own Claude plan">
+          <span>1. Your Claude (My Claude)</span>
+          {data.linked || data.serverLogin ? <span className="text-emerald-700">✓ on</span> : <span className="text-amber-700">connect →</span>}
+        </button>
+        <div className="flex justify-between"><span>2. Team Claude keys</span><span className={status?.engines?.claude ? "text-emerald-700" : "text-muted-foreground"}>{status?.engines?.claude ? `✓ ${status.engines.claude}` : "none"}</span></div>
+        <div className="flex justify-between"><span>3. Gemini (backup)</span><span className={status?.engines?.gemini ? "text-emerald-700" : "text-muted-foreground"}>{status?.engines?.gemini ? `✓ ${status.engines.gemini}` : "none"}</span></div>
+        <div className="text-[10px] text-muted-foreground">The first one that works answers. Team keys and Gemini are added by the workspace owner in Campaign Factory → AI keys.</div>
+      </div>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
@@ -527,5 +533,60 @@ export function MyClaude() {
         </DialogContent>
       </Dialog>
     </>
+  );
+}
+
+// ───────────── Voice typing (browser speech recognition: free, no key) ─────────────
+
+const VOICE_LANGS = [
+  { code: "en-IN", label: "EN", name: "English / Hinglish (Roman letters)" },
+  { code: "hi-IN", label: "हि", name: "हिंदी (Devanagari)" },
+];
+
+export function VoiceButton({ text, setText, disabled }: { text: string; setText: (t: string) => void; disabled?: boolean }) {
+  const { toast } = useToast();
+  const SR = typeof window !== "undefined" ? ((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition) : null;
+  const [listening, setListening] = useState(false);
+  const [lang, setLang] = useState(() => (typeof localStorage !== "undefined" && localStorage.getItem("voiceLang")) || "en-IN");
+  const rec = useRef<any>(null);
+  const base = useRef("");
+  useEffect(() => () => rec.current?.abort?.(), []);
+  if (!SR) return null; // Firefox etc.: no browser voice typing
+
+  function start() {
+    const r = new SR();
+    r.lang = lang; r.continuous = true; r.interimResults = true;
+    base.current = text.trim() ? `${text.trim()} ` : "";
+    r.onresult = (e: any) => {
+      let said = "";
+      for (let i = 0; i < e.results.length; i++) said += e.results[i][0].transcript;
+      setText(base.current + said.trim());
+    };
+    r.onerror = (e: any) => {
+      if (e.error === "not-allowed" || e.error === "service-not-allowed") toast({ title: "Microphone blocked", description: "Allow the microphone for this site (lock icon in the address bar), then press the mic again.", variant: "destructive" });
+      else if (e.error === "no-speech") toast({ title: "Didn't hear anything", description: "Press the mic and speak again." });
+      else if (e.error !== "aborted") toast({ title: "Voice typing stopped", description: e.error });
+    };
+    r.onend = () => setListening(false);
+    rec.current = r;
+    try { r.start(); setListening(true); } catch { setListening(false); }
+  }
+  function stop() { rec.current?.stop(); setListening(false); }
+  function switchLang() {
+    const next = VOICE_LANGS[(VOICE_LANGS.findIndex((l) => l.code === lang) + 1) % VOICE_LANGS.length];
+    setLang(next.code); localStorage.setItem("voiceLang", next.code);
+    if (listening) { rec.current?.abort(); setTimeout(start, 150); }
+    toast({ title: `Voice language: ${next.name}` });
+  }
+  const cur = VOICE_LANGS.find((l) => l.code === lang) ?? VOICE_LANGS[0];
+  return (
+    <div className="flex flex-col items-center gap-0.5">
+      <Button type="button" variant={listening ? "destructive" : "outline"} size="icon" disabled={disabled}
+        title={listening ? "Stop voice typing" : `Speak instead of typing (${cur.name})`}
+        className={listening ? "animate-pulse" : ""} onClick={() => (listening ? stop() : start())}>
+        {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+      </Button>
+      <button type="button" onClick={switchLang} className="text-[10px] leading-none text-muted-foreground underline" title="Change voice language">{cur.label}</button>
+    </div>
   );
 }

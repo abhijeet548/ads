@@ -245,3 +245,15 @@ at `/chat` (anyone with a panel login, e.g. agency employees without Claude).
   get member tools, workspace = their owner's), deleted after the turn.
 - `CHAT_CLAUDE_CODE_USERS` (server login) now empty: the server's Claude login is the maintainer's own and no longer
   answers panel users. Order per person: own Claude → Gemini keys → Claude API key.
+
+### Claude Code primary for everyone + team key pool + voice typing (18 Dec 2026)
+- With `CHAT_CLAUDE_CODE=on`, every turn goes `runTurnClaudeCodeFirst`: (1) the person's own Claude plan (My Claude),
+  (2) the workspace's Claude API keys, also through Claude Code (`ANTHROPIC_API_KEY` per turn; keys rotate: no credit /
+  invalid → rest 6 h, busy → 65 s; `CcKeyProblemError`), (3) Gemini keys. Clear message listing why each failed.
+  API keys may be shared by a team (they are for products); personal subscription tokens are never shared.
+- Chat errors moved to `agentic/chat/errors.ts` (engines import each other; avoids load-order crashes).
+- Replies show "Claude Code (your Claude plan)", "Claude Code (team key)" or "Gemini (backup)".
+- Sidebar box "Your chat runs on" (1/2/3 with status); AI keys page explains the order; Claude is the default provider.
+- Voice typing: mic button next to attach (browser speech recognition, free, no key). EN (English/Hinglish in Roman
+  letters) or हि (Hindi) toggle, remembered per browser. Hidden in browsers without support (Firefox).
+- Removed the stale "Claude Code workspace (Pro)" links (Remote Control not used).

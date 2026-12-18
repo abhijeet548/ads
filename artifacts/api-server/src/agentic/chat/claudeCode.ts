@@ -6,7 +6,8 @@ import { db, chatMessages, chatFiles, apiKeys, claudeLinks } from "@workspace/db
 import { asc, eq, inArray } from "drizzle-orm";
 import { decryptToken } from "../../lib/tokenCrypto.js";
 import { logger } from "../../lib/logger.js";
-import { AllKeysBusyError, filePath, type TurnResult } from "./assistant.js";
+import { filePath, type TurnResult } from "./assistant.js";
+import { AllKeysBusyError, CcKeyProblemError } from "./errors.js";
 import ExcelJS from "exceljs";
 
 /**
@@ -85,7 +86,7 @@ async function stageFiles(fileIds: string[], cwd: string): Promise<string[]> {
  * Whose Claude subscription answers for this person: their own linked token (claude setup-token), or the server's
  * Claude Code login for the listed panel emails (the server login's own holder). Never someone else's subscription.
  */
-export interface CcIdentity { actorId: string; token?: string; serverLogin: boolean }
+export interface CcIdentity { actorId: string; token?: string; apiKey?: string; serverLogin: boolean }
 
 export async function ccIdentity(actor: { actorId: string; email: string }): Promise<CcIdentity | null> {
   if (!claudeCodeEnabled()) return null;
@@ -98,7 +99,7 @@ export async function ccIdentity(actor: { actorId: string; email: string }): Pro
 
 /** Child environment: only what Claude Code needs (no app secrets). Linked tokens get their own home folder. */
 async function childEnv(id: CcIdentity, mcpKey: string): Promise<NodeJS.ProcessEnv> {
-  const home = id.serverLogin ? (process.env.CLAUDE_CODE_HOME ?? "/root") : path.join(CC_DIR, ".homes", id.actorId.replace(/[^\w-]/g, ""));
+  const home = id.serverLogin && !id.apiKey ? (process.env.CLAUDE_CODE_HOME ?? "/root") : path.join(CC_DIR, ".homes", id.actorId.replace(/[^\w-]/g, ""));
   if (!id.serverLogin) await fs.mkdir(home, { recursive: true, mode: 0o700 });
   return {
     PATH: process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin", HOME: home, LANG: "C.UTF-8",
@@ -106,6 +107,7 @@ async function childEnv(id: CcIdentity, mcpKey: string): Promise<NodeJS.ProcessE
     MAX_MCP_OUTPUT_TOKENS: process.env.CLAUDE_CODE_MCP_OUTPUT_TOKENS ?? "60000",
     DRX_MCP_KEY: mcpKey,
     ...(id.token ? { CLAUDE_CODE_OAUTH_TOKEN: id.token } : {}),
+    ...(id.apiKey ? { ANTHROPIC_API_KEY: id.apiKey } : {}),
   };
 }
 
@@ -137,7 +139,7 @@ function run(args: string[], prompt: string, onEvent: (e: any) => void, env: Nod
       env,
       stdio: ["pipe", "pipe", "pipe"],
     });
-    let buf = ""; let err = "";
+    let buf = ""; let err = ""; let sawResult = false;
     const timer = setTimeout(() => { child.kill("SIGTERM"); reject(new Error("Claude took too long and was stopped.")); }, timeoutMs);
     child.stdout.on("data", (d) => {
       buf += d.toString();
@@ -145,12 +147,13 @@ function run(args: string[], prompt: string, onEvent: (e: any) => void, env: Nod
       while ((i = buf.indexOf("\n")) >= 0) {
         const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
         if (!line) continue;
-        try { onEvent(JSON.parse(line)); } catch { /* non-JSON notice */ }
+        try { const ev = JSON.parse(line); if (ev.type === "result") sawResult = true; onEvent(ev); } catch { /* non-JSON notice */ }
       }
     });
     child.stderr.on("data", (d) => { err += d.toString(); if (err.length > 20_000) err = err.slice(-20_000); });
     child.on("error", (e) => { clearTimeout(timer); reject(e); });
-    child.on("close", (code) => { clearTimeout(timer); code === 0 ? resolve() : reject(new Error(`claude exited ${code}: ${err.slice(-500)}`)); });
+    // A non-zero exit after a "result" event still carries the reason (e.g. no credit): let the caller read it.
+    child.on("close", (code) => { clearTimeout(timer); code === 0 || sawResult ? resolve() : reject(new Error(`claude exited ${code}: ${err.slice(-500)}`)); });
     child.stdin.end(prompt);
   });
 }
@@ -203,10 +206,15 @@ export async function runClaudeCodeTurn(opts: { userId: string; sessionId: strin
       out = await attempt(base, recap ? `Earlier in this chat:\n${recap}\n\nNew message:\n${message}` : message);
     }
   } finally { await mcp.drop(); }
-  if (!opts.cc.serverLogin) db.update(claudeLinks).set({ lastUsedAt: new Date() }).where(eq(claudeLinks.userId, opts.cc.actorId)).catch(() => {});
+  if (opts.cc.token) db.update(claudeLinks).set({ lastUsedAt: new Date() }).where(eq(claudeLinks.userId, opts.cc.actorId)).catch(() => {});
   const r = out.result ?? {};
   const text = String(r.result ?? "").trim();
   if (r.is_error || !text) {
+    if (opts.cc.apiKey) {
+      if (/credit balance|billing|purchase credits/i.test(text)) throw new CcKeyProblemError("This Claude API key has no credit left.", 6 * 3600);
+      if (/invalid.*api key|x-api-key|authentication|401|permission/i.test(text)) throw new CcKeyProblemError("This Claude API key is not valid.", 6 * 3600);
+      if (/rate limit|overloaded|429|529/i.test(text)) throw new CcKeyProblemError("This Claude API key is busy.", 65);
+    }
     if (/usage limit|rate limit|limit reached|out of usage|5-hour|weekly limit/i.test(text)) {
       throw new AllKeysBusyError(`Your Claude Pro usage limit is reached for now (${text.slice(0, 200)}). It resets in a few hours; a free Gemini key in Campaign Factory → AI keys can answer meanwhile.`);
     }

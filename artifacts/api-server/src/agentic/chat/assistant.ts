@@ -33,8 +33,8 @@ const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif
 const TEXT_TYPES = /^(text\/|application\/(json|xml|csv|x-csv))|\.(csv|tsv|txt|md|json|xml|html?)$/i;
 const XLSX = /spreadsheetml|ms-excel|\.xlsx$/i;
 
-export class NoChatKeyError extends Error {}
-export class ChatTooLongError extends Error {}
+import { NoChatKeyError, ChatTooLongError, AllKeysBusyError, CcKeyProblemError } from "./errors.js";
+export { NoChatKeyError, ChatTooLongError, AllKeysBusyError, CcKeyProblemError };
 
 export interface Progress { at: number; step: string }
 export interface TurnResult {
@@ -229,7 +229,6 @@ export async function runTool(userId: string, block: { name: string; input: unkn
   }
 }
 
-export class AllKeysBusyError extends Error {}
 
 async function callClaude(userId: string, params: Anthropic.Beta.MessageCreateParamsNonStreaming) {
   const keys = await chatKeys(userId, "anthropic");
@@ -265,7 +264,8 @@ async function callClaude(userId: string, params: Anthropic.Beta.MessageCreatePa
  * claude = Claude first, then Gemini; gemini = Gemini only. If every key of one engine is busy or out of quota, the next
  * engine answers.
  */
-export async function runTurn(opts: { userId: string; sessionId: string; onProgress: (step: string) => void; cc?: CcIdentity | null }): Promise<TurnResult> {
+export async function runTurn(opts: { userId: string; actorId: string; sessionId: string; onProgress: (step: string) => void; cc?: CcIdentity | null }): Promise<TurnResult> {
+  if (claudeCodeEnabled()) return runTurnClaudeCodeFirst(opts);
   const pref = (process.env.CHAT_PROVIDER ?? "auto").toLowerCase();
   const order: ("gemini" | "claude" | "claudeCode")[] = pref === "claude" ? ["claude", "gemini"] : pref === "gemini" ? ["gemini"] : ["gemini", "claude"];
   // The person's OWN Claude subscription (linked token, or the server login's own holder) answers first.
@@ -286,10 +286,47 @@ export async function runTurn(opts: { userId: string; sessionId: string; onProgr
   throw lastErr;
 }
 
+/**
+ * Claude Code is the main engine. Order for each person:
+ *  1. their own Claude plan (My Claude token; used only for that person),
+ *  2. the workspace's Claude API key pool, also through Claude Code (shared by the team; allowed for API keys),
+ *  3. the workspace's Gemini keys.
+ */
+async function runTurnClaudeCodeFirst(opts: { userId: string; actorId: string; sessionId: string; onProgress: (step: string) => void; cc?: CcIdentity | null }): Promise<TurnResult> {
+  const reasons: string[] = [];
+  if (opts.cc) {
+    try { return withVia(await runClaudeCodeTurn({ ...opts, cc: opts.cc }), "own"); }
+    catch (e) { if (!(e instanceof AllKeysBusyError)) throw e; reasons.push((e as Error).message); }
+  }
+  for (const k of await chatKeys(opts.userId, "anthropic")) {
+    try {
+      const r = await runClaudeCodeTurn({ ...opts, cc: { actorId: opts.actorId, apiKey: k.secret, serverLogin: false } });
+      k.used();
+      return withVia(r, "team-key");
+    } catch (e) {
+      if (e instanceof CcKeyProblemError) { await k.cool(e.coolSec, e.message); reasons.push(`${k.label}: ${e.message}`); continue; }
+      if (e instanceof AllKeysBusyError) { reasons.push((e as Error).message); continue; }
+      throw e;
+    }
+  }
+  if ((await chatKeys(opts.userId, "gemini")).length) {
+    try { return await runGeminiTurn(opts); }
+    catch (e) { if (!(e instanceof AllKeysBusyError || e instanceof NoChatKeyError)) throw e; reasons.push((e as Error).message); }
+  }
+  if (!reasons.length) throw new NoChatKeyError("Chat is not set up for you yet. Connect your own Claude: My Claude (bottom left). Or the workspace owner adds a Claude or Gemini key in Campaign Factory → AI keys.");
+  throw new AllKeysBusyError(`No AI could answer right now:\n- ${reasons.join("\n- ")}`);
+}
+
+function withVia(r: TurnResult, via: "own" | "team-key"): TurnResult {
+  (r.meta as any).via = via;
+  return r;
+}
+
 /** How many usable panel-chat keys each engine has right now. */
 export async function chatEngines(userId: string, ownClaude = false): Promise<{ gemini: number; claude: number; claudeCode: number }> {
   const [g, c] = await Promise.all([chatKeys(userId, "gemini"), chatKeys(userId, "anthropic")]);
-  return { gemini: g.length, claude: c.length, claudeCode: ownClaude && claudeCodeEnabled() ? 1 : 0 };
+  // With Claude Code on, Claude API keys also run through Claude Code (team key pool).
+  return { gemini: g.length, claude: c.length, claudeCode: claudeCodeEnabled() ? (ownClaude ? 1 : 0) + c.length : 0 };
 }
 
 /** Claude engine: history + new user content → tool loop → final reply. */

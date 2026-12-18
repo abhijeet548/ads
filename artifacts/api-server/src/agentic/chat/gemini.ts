@@ -3,7 +3,8 @@ import { db, chatMessages } from "@workspace/db";
 import { asc, eq } from "drizzle-orm";
 import { chatKeys } from "../llm/gateway.js";
 import { logger } from "../../lib/logger.js";
-import { AllKeysBusyError, ChatTooLongError, NoChatKeyError, runTool, systemPrompt, type Draft, type TurnResult } from "./assistant.js";
+import { runTool, systemPrompt, type Draft, type TurnResult } from "./assistant.js";
+import { AllKeysBusyError, ChatTooLongError, NoChatKeyError } from "./errors.js";
 
 /**
  * Gemini engine for the panel chat (Google AI Studio keys; free tier works). Same tools, rules and Submit flow as the

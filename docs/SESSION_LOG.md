@@ -214,6 +214,10 @@ SaaS model confirmed: each signup = separate workspace (own team, Google/Meta co
 runs). Team members do NOT share the owner's Claude token (terms); they use their own My Claude or the workspace's
 Gemini/Claude API keys.
 
+**Claude Code primary + voice** (owner: "Claude Code chat works best, rest as second option, pool of keys; add voice
+typing"): order = own Claude → workspace Claude API key pool (through Claude Code) → Gemini. Pool of personal Pro
+logins still not built (terms). Mic button with EN/Hindi. Checked on phone + desktop, no overflow.
+
 ## Owner preferences for working style
 - Writes in Hinglish; wants autonomous "do needful" work with decisions taken and explained briefly.
 - Hard rule: nothing that spends money goes live without his review (everything built PAUSED).

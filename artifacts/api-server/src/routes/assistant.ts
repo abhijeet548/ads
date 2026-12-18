@@ -168,7 +168,7 @@ router.post("/sessions/:id/messages", async (req, res) => {
   void (async () => {
     try {
       const result = await runTurn({
-        userId: a.workspaceId, sessionId: s.id, cc: await ccIdentity(a),
+        userId: a.workspaceId, sessionId: s.id, actorId: a.actorId, cc: await ccIdentity(a),
         onProgress: (step) => { progress.push({ at: Date.now(), step }); if (progress.length > 50) progress.shift(); },
       });
       await db.insert(chatMessages).values({ sessionId: s.id, role: "assistant", text: result.text, apiMessages: result.apiMessages as unknown[], meta: result.meta as unknown as Record<string, unknown> });

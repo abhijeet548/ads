@@ -111,6 +111,14 @@ async function callGoogleApi(
   }, { maxAttempts: 3, initialDelayMs: 1000, ...(isGoogleAdsRead(method, path) ? {} : { retryOn: isRejectedBeforeWrite }) });
 }
 
+/** 11-character YouTube video ID from a watch / youtu.be / shorts / embed URL, or the ID itself. */
+export function youtubeVideoId(input: string): string | null {
+  const s = input.trim();
+  if (/^[\w-]{11}$/.test(s)) return s;
+  const m = s.match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([\w-]{11})/);
+  return m ? m[1] : null;
+}
+
 function noAccount() {
   return { content: [{ type: "text" as const, text: "No Google Ads account connected. Visit your Digital Rubix dashboard to connect Google Ads." }], isError: true };
 }
@@ -1708,6 +1716,58 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
   );
 
   server.tool(
+    "google_create_demandgen_video_ad",
+    "Create a Demand Gen video ad (YouTube in-stream, Shorts, in-feed, Discover, Gmail) in a Demand Gen ad group. Takes YouTube video URLs or IDs (the video must be public or unlisted), a square logo asset from google_upload_asset, and text.",
+    {
+      customerId: z.string().optional(),
+      adGroupId: z.string(),
+      adName: z.string(),
+      finalUrl: z.string(),
+      businessName: z.string().max(25),
+      youtubeVideos: z.array(z.string()).min(1).max(5).describe("YouTube URLs or 11-character video IDs"),
+      headlines: z.array(z.string().max(40)).min(1).max(5),
+      longHeadlines: z.array(z.string().max(90)).min(1).max(5),
+      descriptions: z.array(z.string().max(90)).min(1).max(5),
+      logoImageAssets: z.array(z.string()).min(1).max(1).describe("Square logo asset resource name"),
+    },
+    async ({ customerId, adGroupId, adName, finalUrl, businessName, youtubeVideos, headlines, longHeadlines, descriptions, logoImageAssets }) => {
+      const account = await getGoogleAccount(auth.userId);
+      if (!account) return noAccount();
+      const ids = youtubeVideos.map(youtubeVideoId);
+      const bad = youtubeVideos.filter((_, i) => !ids[i]);
+      if (bad.length) return { content: [{ type: "text" as const, text: `Not a YouTube video URL or ID: ${bad.join(", ")}` }], isError: true };
+      try {
+        const cleanId = (customerId ?? account.googleCustomerId ?? "").replace(/-/g, "");
+        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
+        const vids = await callGoogleApi(account.accessToken, `customers/${cleanId}/assets:mutate`, "POST", {
+          operations: ids.map((v) => ({ create: { name: `${adName} video ${v} ${Date.now()}`, youtubeVideoAsset: { youtubeVideoId: v } } })),
+        }, loginCustomerId) as any;
+        const videoAssets = (vids.results ?? []).map((r: any) => r.resourceName as string);
+        const ad: Record<string, any> = {
+          name: adName,
+          finalUrls: [finalUrl],
+          demandGenVideoResponsiveAd: {
+            businessName: { text: businessName },
+            headlines: headlines.map((x) => ({ text: x })),
+            longHeadlines: longHeadlines.map((x) => ({ text: x })),
+            descriptions: descriptions.map((x) => ({ text: x })),
+            videos: videoAssets.map((a: string) => ({ asset: a })),
+            logoImages: logoImageAssets.map((a) => ({ asset: a })),
+          },
+        };
+        const res = await callGoogleApi(account.accessToken, `customers/${cleanId}/adGroupAds:mutate`, "POST", {
+          operations: [{ create: { adGroup: `customers/${cleanId}/adGroups/${adGroupId}`, status: "ENABLED", ad } }],
+        }, loginCustomerId) as any;
+        const rn = res.results?.[0]?.resourceName as string | undefined;
+        return { content: [{ type: "text" as const, text: JSON.stringify({ ad_resource_name: rn, ad_id: rn?.split("~").pop(), videos: ids }) }] };
+      } catch (e: any) {
+        return { content: [{ type: "text" as const, text: formatApiError("Google Ads", e) }], isError: true };
+      }
+    }
+  );
+
+  server.tool(
     "google_list_ads",
     "List all ads (responsive search ads, display ads, etc.) in a Google Ads campaign or ad group. Shows ad copy, status, approval status, and performance metrics.",
     {
@@ -1761,7 +1821,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
 
   server.tool(
     "google_create_youtube_campaign",
-    "Create a YouTube video campaign on Google Ads. Use for in-stream, skippable video ads. Requires a YouTube video URL.",
+    "RETIRED: Google merged Video Action campaigns into Demand Gen and no longer lets the API create them. For YouTube video ads use google_create_demandgen_campaign → google_create_demandgen_ad_group → google_create_demandgen_video_ad (or the Campaign Factory video playbook).",
     {
       customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
       campaignName: z.string().describe("Campaign name"),
@@ -1773,50 +1833,8 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       status: z.enum(["PAUSED", "ENABLED"]).optional().describe("Initial status (default PAUSED)"),
     },
     async ({ customerId, campaignName, dailyBudgetMicros, youtubeVideoUrl, finalUrl, targetCpaMicros, targetLocations, status = "PAUSED" }) => {
-      const account = await getGoogleAccount(auth.userId);
-      if (!account) return noAccount();
-      try {
-        const activeId = customerId ?? account.googleCustomerId ?? "";
-        const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set." }], isError: true };
-        const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
-        const videoIdMatch = youtubeVideoUrl.match(/[?&]v=([^&]+)/) ?? youtubeVideoUrl.match(/youtu\.be\/([^?]+)/);
-        const videoId = videoIdMatch?.[1];
-        if (!videoId) return { content: [{ type: "text" as const, text: "Invalid YouTube URL. Provide a URL in format: https://www.youtube.com/watch?v=VIDEO_ID" }], isError: true };
-        const budgetData = await callGoogleApi(account.accessToken, `customers/${cleanId}/campaignBudgets:mutate`, "POST", {
-          operations: [{ create: { name: `${campaignName} Budget ${Date.now()}`, amountMicros: dailyBudgetMicros, deliveryMethod: "STANDARD", explicitlyShared: false } }]
-        }, loginCustomerId) as any;
-        const budgetRN = budgetData.results?.[0]?.resourceName;
-        const bidStrategy = targetCpaMicros ? { targetCpa: { targetCpaMicros } } : { maximizeConversions: {} };
-        const campaignData = await callGoogleApi(account.accessToken, `customers/${cleanId}/campaigns:mutate`, "POST", {
-          operations: [{ create: { name: campaignName, advertisingChannelType: "VIDEO", advertisingChannelSubType: "VIDEO_ACTION", status, campaignBudget: budgetRN, containsEuPoliticalAdvertising: 3, ...bidStrategy } }]
-        }, loginCustomerId) as any;
-        const campaignId = campaignData.results?.[0]?.resourceName?.split("/").pop();
-        const agData = await callGoogleApi(account.accessToken, `customers/${cleanId}/adGroups:mutate`, "POST", {
-          operations: [{ create: { name: `${campaignName} Ad Group`, campaign: campaignData.results?.[0]?.resourceName, status: "ENABLED", type: "VIDEO_TRUE_VIEW_IN_STREAM" } }]
-        }, loginCustomerId) as any;
-        const adGroupRN = agData.results?.[0]?.resourceName;
-        await callGoogleApi(account.accessToken, `customers/${cleanId}/adGroupAds:mutate`, "POST", {
-          operations: [{
-            create: {
-              adGroup: adGroupRN,
-              status: "ENABLED",
-              ad: {
-                finalUrls: [finalUrl],
-                videoAd: {
-                  video: { youtubeVideoId: videoId },
-                  inStream: { actionHeadline: campaignName.slice(0, 15) }
-                }
-              }
-            }
-          }]
-        }, loginCustomerId);
-        const result: Record<string, any> = { campaign_id: campaignId, video_id: videoId, status, message: `YouTube campaign "${campaignName}" created with video ${videoId}. Status: ${status}.` };
-        if (targetLocations?.length) result.note = "Location targeting must be set via google_set_location_targeting using the campaign_id.";
-        return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };
-      } catch (e: any) {
-        return { content: [{ type: "text" as const, text: formatApiError("Google Ads", e) }], isError: true };
-      }
+      void customerId; void campaignName; void dailyBudgetMicros; void youtubeVideoUrl; void finalUrl; void targetCpaMicros; void targetLocations; void status;
+      return { content: [{ type: "text" as const, text: "YouTube Video Action campaigns are retired (merged into Demand Gen). Create the video campaign with google_create_demandgen_campaign, then google_create_demandgen_ad_group (with locations), then google_create_demandgen_video_ad with the YouTube URL." }], isError: true };
     }
   );
 

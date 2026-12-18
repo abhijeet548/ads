@@ -312,22 +312,53 @@ const googleDemandGen: PlaybookDefinition = {
 };
 
 const googleVideo: PlaybookDefinition = {
-  description: "YouTube video campaign. The underlying tool creates a legacy Video Action campaign, which Google has merged into Demand Gen; prefer google_demandgen until Demand Gen video ads are added.",
-  status: "beta",
+  description: "YouTube video via Demand Gen (Google merged Video Action into Demand Gen): campaign → logo upload → ad group with locations → Demand Gen video ad.",
+  status: "stable",
   specKind: "google_video",
-  requiredBriefFields: ["adAccountId", "businessName", "product", "landingPageUrl", "dailyBudget", "locations", "youtubeVideoUrl"],
+  requiredBriefFields: ["adAccountId", "businessName", "product", "landingPageUrl", "dailyBudget", "locations", "youtubeVideoUrl", "logoUrl"],
   defaults: {},
-  rules: GOOGLE_RULES,
-  research: {},
-  validation: noText,
-  buildSteps: [{
-    id: "campaign", title: "Create YouTube campaign", tool: "google_create_youtube_campaign",
-    args: {
-      customerId: G, campaignName: "{{spec.campaignName}}", dailyBudgetMicros: "{{derived.dailyBudgetMicros}}",
-      youtubeVideoUrl: "{{brief.youtubeVideoUrl}}", finalUrl: "{{brief.landingPageUrl}}", targetLocations: "{{spec.targetLocations}}",
+  rules: [
+    ...GOOGLE_RULES,
+    "Video (Demand Gen): up to 5 headlines (≤40), up to 5 long headlines (≤90) and up to 5 descriptions (≤90). The video must be public or unlisted on YouTube; a square logo is required.",
+    "Default bidding Maximize Clicks; Target CPA / Maximize Conversions only with conversion tracking (brief.conversionTracking).",
+  ],
+  research: { googleGeo: true },
+  validation: {
+    textLimits: [{ path: "headlines[]", max: 40 }, { path: "longHeadlines[]", max: 90 }, { path: "descriptions[]", max: 90 }],
+    counts: [{ path: "headlines", min: 1 }, { path: "longHeadlines", min: 1 }, { path: "descriptions", min: 1 }],
+    bannedPhrases: ["click here", "guaranteed results"],
+    urlPaths: [],
+  },
+  buildSteps: [
+    {
+      id: "campaign", title: "Create Demand Gen campaign", tool: "google_create_demandgen_campaign",
+      args: {
+        customerId: G, campaignName: "{{spec.campaignName}}", dailyBudgetMicros: "{{derived.dailyBudgetMicros}}",
+        biddingStrategy: "{{spec.biddingStrategy}}", targetCpaMicros: "{{spec.targetCpaMicros}}",
+      },
+      save: { key: "campaignId", from: "campaign_id" },
     },
-    save: { key: "campaignId", from: "campaign_id" },
-  }],
+    {
+      id: "upload_logo", title: "Upload logo", tool: "google_upload_asset",
+      args: { customerId: G, imageUrl: "{{brief.logoUrl}}", assetName: "{{spec.campaignName}} logo", type: "IMAGE" },
+      save: { key: "logoAsset", from: "asset_resource_name" },
+    },
+    {
+      id: "ad_group", title: "Create Demand Gen ad group with locations", tool: "google_create_demandgen_ad_group",
+      args: { customerId: G, campaignId: "{{entities.campaignId}}", adGroupName: "{{spec.adGroupName}}", locationIds: "{{spec.locationIds}}" },
+      save: { key: "adGroupId", from: "ad_group_id" },
+    },
+    {
+      id: "video_ad", title: "Create Demand Gen video ad", tool: "google_create_demandgen_video_ad",
+      args: {
+        customerId: G, adGroupId: "{{entities.adGroupId}}", adName: "{{spec.adName}}", finalUrl: "{{brief.landingPageUrl}}",
+        businessName: "{{derived.businessName25}}", youtubeVideos: ["{{brief.youtubeVideoUrl}}"],
+        headlines: "{{spec.headlines}}", longHeadlines: "{{spec.longHeadlines}}", descriptions: "{{spec.descriptions}}",
+        logoImageAssets: ["{{entities.logoAsset}}"],
+      },
+      save: { key: "adResource", from: "ad_resource_name" },
+    },
+  ],
   goLiveSteps: googleEnable,
 };
 

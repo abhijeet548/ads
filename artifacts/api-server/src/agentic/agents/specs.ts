@@ -73,7 +73,14 @@ export const SPEC_SCHEMAS = {
 
   google_video: z.object({
     campaignName: z.string().min(3).max(120),
-    targetLocations: z.array(z.string()).min(1),
+    biddingStrategy: z.enum(["MAXIMIZE_CLICKS", "MAXIMIZE_CONVERSIONS", "TARGET_CPA"]),
+    targetCpaMicros: z.number().int().positive().optional(),
+    locationIds: z.array(z.number().int()).min(1),
+    adGroupName: z.string().min(2).max(100),
+    adName: z.string().min(2).max(100),
+    headlines: z.array(z.string()).min(1).max(5),
+    longHeadlines: z.array(z.string()).min(1).max(5),
+    descriptions: z.array(z.string()).min(1).max(5),
   }),
 
   google_shopping: z.object({
@@ -149,7 +156,7 @@ export const SPEC_GUIDE: Record<SpecKind, string> = {
   google_pmax: `{ "campaignName", "locationIds": integer[] (from research.geoTargets only), "headlines": string[] (5-15, ≤30), "longHeadlines": string[] (1-5, ≤90), "descriptions": string[] (4-5, ≤90, first ≤60), "searchThemes": string[] (≤80 each) }`,
   google_display: `{ "campaignName", "biddingStrategy": "MAXIMIZE_CLICKS"|"MAXIMIZE_CONVERSIONS"|"MANUAL_CPM", "locationIds": integer[] (from research.geoTargets only), "adGroupName", "cpcBidMicros": integer, "headlines": string[] (1-5, ≤30), "longHeadline": string (≤90), "descriptions": string[] (1-5, ≤90) }`,
   google_demandgen: `{ "campaignName", "biddingStrategy": "MAXIMIZE_CLICKS"|"MAXIMIZE_CONVERSIONS"|"TARGET_CPA", "targetCpaMicros"?, "locationIds": integer[] (from research.geoTargets only), "adGroupName", "adName", "headlines": string[] (1-5, ≤40, at least one ≤30), "descriptions": string[] (1-5, ≤90), "callToActionText"?: short CTA like "Book now" (≤10) }`,
-  google_video: `{ "campaignName", "targetLocations": string[] (location names from the brief) }`,
+  google_video: `{ "campaignName", "biddingStrategy": "MAXIMIZE_CLICKS"|"MAXIMIZE_CONVERSIONS"|"TARGET_CPA", "targetCpaMicros"?, "locationIds": integer[] (from research.geoTargets only), "adGroupName", "adName", "headlines": string[] (1-5, ≤40), "longHeadlines": string[] (1-5, ≤90), "descriptions": string[] (1-5, ≤90) }`,
   google_shopping: `{ "campaignName", "countryOfSale": "IN"|"US"|..., "bidStrategy": "TARGET_ROAS"|"MAXIMIZE_CONVERSION_VALUE"|"MANUAL_CPC" }`,
   google_app: `{ "campaignName", "adTexts": string[] (1-4) }`,
   meta_standard: `{

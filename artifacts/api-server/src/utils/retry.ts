@@ -103,8 +103,11 @@ export function formatApiError(platform: string, err: unknown): string {
     return `${platform} API: Resource not found. Check that the IDs you provided are correct.\n\nRaw error: ${msg}`;
   }
   if (status(400) || /Bad Request|\(#100\)/.test(msg)) {
-    const googleHint = platform.startsWith("Google")
-      ? "\n\nIf this is a bidding strategy issue, try switching to MANUAL_CPC or MAXIMIZE_CLICKS — these work on accounts without conversion tracking history. If the error mentions CANNOT_OPERATE_ON_SERVING_ACCOUNT or ACCOUNT_PAUSED, the account is suspended and campaigns cannot be enabled (but can still be created in PAUSED state)."
+    const google = platform.startsWith("Google");
+    const googleHint = google && /bidding|BIDDING|bid_strategy|biddingStrategy|CONVERSION|TARGET_C/.test(msg)
+      ? "\n\nThis looks like a bidding strategy issue: try MANUAL_CPC or MAXIMIZE_CLICKS, which work on accounts without conversion tracking history."
+      : google && /CANNOT_OPERATE_ON_SERVING_ACCOUNT|ACCOUNT_PAUSED/.test(msg)
+      ? "\n\nThe account is suspended or paused: campaigns cannot be enabled, but can still be created PAUSED."
       : "";
     return `${platform} API error (400): ${msg}${googleHint}`;
   }

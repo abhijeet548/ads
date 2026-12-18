@@ -932,12 +932,28 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
           keywordPlanNetwork: "GOOGLE_SEARCH",
         };
         const data = await callGoogleApi(account.accessToken, `customers/${cleanId}:generateKeywordIdeas`, "POST", body, loginCustomerId) as any;
-        const ideas = (data.results ?? []).slice(0, 30).map((r: any) => ({
-          keyword: r.text,
-          avgMonthlySearches: r.keywordIdeaMetrics?.avgMonthlySearches ?? 0,
-          competition: r.keywordIdeaMetrics?.competition ?? "UNKNOWN",
-          suggestedBidMicros: r.keywordIdeaMetrics?.averageCpcMicros ?? 0,
-        }));
+        let results: any[] = data.results ?? [];
+        // keywords + URL keeps only ideas the site's pages support; a thin site gives almost nothing,
+        // so top up with keyword-only ideas.
+        if (body.keywordAndUrlSeed && results.length < 15) {
+          const { keywordAndUrlSeed: _drop, ...rest } = body;
+          const more = await callGoogleApi(account.accessToken, `customers/${cleanId}:generateKeywordIdeas`, "POST",
+            { ...rest, keywordSeed: { keywords: seedKeywords!.slice(0, 20) } }, loginCustomerId) as any;
+          const seen = new Set(results.map((r: any) => String(r.text).toLowerCase()));
+          results = results.concat((more.results ?? []).filter((r: any) => !seen.has(String(r.text).toLowerCase())));
+        }
+        const num = (v: unknown) => Number(v ?? 0) || 0;
+        const ideas = results
+          .map((r: any) => ({
+            keyword: r.text,
+            avgMonthlySearches: num(r.keywordIdeaMetrics?.avgMonthlySearches),
+            competition: r.keywordIdeaMetrics?.competition ?? "UNKNOWN",
+            suggestedBidMicros: num(r.keywordIdeaMetrics?.averageCpcMicros) || num(r.keywordIdeaMetrics?.highTopOfPageBidMicros),
+            topOfPageBidLowMicros: num(r.keywordIdeaMetrics?.lowTopOfPageBidMicros),
+            topOfPageBidHighMicros: num(r.keywordIdeaMetrics?.highTopOfPageBidMicros),
+          }))
+          .sort((x: any, y: any) => y.avgMonthlySearches - x.avgMonthlySearches)
+          .slice(0, 40);
         return { content: [{ type: "text" as const, text: JSON.stringify(ideas, null, 2) }] };
       } catch (e: any) {
         return { content: [{ type: "text" as const, text: formatApiError("Google Ads", e) }], isError: true };

@@ -1,4 +1,5 @@
 import { withRetry, formatApiError, isRejectedBeforeWrite } from "../../utils/retry.js";
+import { getFreshAccessToken } from "../../lib/oauthRefresh.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { db } from "@workspace/db";
@@ -11,7 +12,11 @@ async function getLinkedInAccount(userId: string) {
   const [account] = await db.select().from(connectedAccounts)
     .where(and(eq(connectedAccounts.userId, userId), eq(connectedAccounts.platform, "linkedin_ads")))
     .limit(1);
-  return account ? decryptAccountTokens(account) : null;
+  if (!account) return null;
+  // Refresh an expired access token with the stored refresh token (no reconnect needed).
+  const fresh = await getFreshAccessToken("linkedin_ads", account);
+  const dec = decryptAccountTokens(account);
+  return { ...dec, accessToken: fresh ?? dec.accessToken };
 }
 
 async function callLinkedInApi(accessToken: string, path: string, method = "GET", body?: object) {

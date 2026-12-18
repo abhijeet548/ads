@@ -1,4 +1,5 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { getFreshAccessToken } from "../../lib/oauthRefresh.js";
 import { z } from "zod";
 import { db } from "@workspace/db";
 import { connectedAccounts } from "@workspace/db";
@@ -10,7 +11,11 @@ async function getAmazonAccount(userId: string) {
   const [account] = await db.select().from(connectedAccounts)
     .where(and(eq(connectedAccounts.userId, userId), eq(connectedAccounts.platform, "amazon_ads")))
     .limit(1);
-  return account ? decryptAccountTokens(account) : null;
+  if (!account) return null;
+  // Refresh an expired access token with the stored refresh token (no reconnect needed).
+  const fresh = await getFreshAccessToken("amazon_ads", account);
+  const dec = decryptAccountTokens(account);
+  return { ...dec, accessToken: fresh ?? dec.accessToken };
 }
 
 function noAccount() {

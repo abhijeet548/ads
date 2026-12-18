@@ -70,6 +70,10 @@ export default function ChatPage() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["chat-sessions"] }),
   });
   const [toDelete, setToDelete] = useState<Session | null>(null);
+  // Long chat lists: search + 30 at a time ("Show more").
+  const [chatQ, setChatQ] = useState("");
+  const [chatLimit, setChatLimit] = useState(30);
+  const filteredSessions = chatQ.trim() ? sessions.filter((s) => s.title.toLowerCase().includes(chatQ.trim().toLowerCase())) : sessions;
   const deleteChat = async (id: string, password: string) => {
     await api(`/sessions/${id}`, { method: "DELETE", body: JSON.stringify({ password }) });
     if (active === id) setActive(null);
@@ -90,14 +94,20 @@ export default function ChatPage() {
         <div className="p-3">
           <Button className="w-full" onClick={() => create.mutate()} disabled={create.isPending}><Plus className="mr-1 h-4 w-4" /> New chat</Button>
         </div>
+        {sessions.length > 8 && (
+          <div className="px-3 pb-2">
+            <Input value={chatQ} onChange={(e) => { setChatQ(e.target.value); setChatLimit(30); }} placeholder="Search chats" className="h-8 text-sm" aria-label="Search chats" />
+          </div>
+        )}
         <div className="flex-1 overflow-y-auto px-2 pb-3">
           {sessions.length === 0 && <p className="px-2 text-xs text-muted-foreground">No chats yet.</p>}
-          {sessions.map((s) => (
+          {chatQ && filteredSessions.length === 0 && <p className="px-2 text-xs text-muted-foreground">No chat matches.</p>}
+          {filteredSessions.slice(0, chatLimit).map((s) => (
             <div key={s.id} onClick={() => { setActive(s.id); setListOpen(false); }}
               className={`group mb-0.5 flex cursor-pointer items-center gap-1 rounded px-2 py-2 text-sm ${active === s.id ? "bg-card shadow-sm" : "hover:bg-muted"}`}>
               {s.busy ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-muted-foreground" /> : null}
               <span className="flex-1 truncate">{s.title}</span>
-              <button title="Rename" className="rounded p-1 hover:bg-slate-100 md:hidden md:group-hover:block" onClick={(e) => {
+              <button title="Rename" className="rounded p-1 hover:bg-muted md:hidden md:group-hover:block" onClick={(e) => {
                 e.stopPropagation(); void askText({ title: "Rename chat", value: s.title, confirmLabel: "Rename" }).then((t) => { if (t) rename.mutate({ id: s.id, title: t }); });
               }}><Pencil className="h-3.5 w-3.5" /></button>
               <button title="Delete" className="rounded p-1 hover:bg-red-50 md:hidden md:group-hover:block dark:hover:bg-red-950/60" onClick={(e) => {
@@ -105,6 +115,11 @@ export default function ChatPage() {
               }}><Trash2 className="h-3.5 w-3.5 text-red-600 dark:text-red-300" /></button>
             </div>
           ))}
+          {filteredSessions.length > chatLimit && (
+            <Button variant="ghost" size="sm" className="mt-1 w-full text-xs" onClick={() => setChatLimit((n) => n + 30)}>
+              Show more ({filteredSessions.length - chatLimit} older)
+            </Button>
+          )}
         </div>
         {me && (
           <div className="border-t p-3 text-xs text-muted-foreground">
@@ -163,9 +178,11 @@ function Conversation({ sessionId, initialText }: { sessionId: string; initialTe
   const bottom = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
 
+  const [msgLimit, setMsgLimit] = useState(150);
   const { data } = useQuery({
-    queryKey: ["chat-messages", sessionId],
-    queryFn: () => api<{ session: { scope?: ChatScope | null }; messages: Message[]; busy: boolean; progress: { step: string }[] }>(`/sessions/${sessionId}/messages`),
+    queryKey: ["chat-messages", sessionId, msgLimit],
+    queryFn: () => api<{ session: { scope?: ChatScope | null }; messages: Message[]; hasMore?: boolean; busy: boolean; progress: { step: string }[] }>(`/sessions/${sessionId}/messages?limit=${msgLimit}`),
+    placeholderData: (prev) => prev,
     refetchInterval: (q) => (q.state.data?.busy ? 1500 : false),
   });
   const messages = data?.messages ?? [];
@@ -249,6 +266,11 @@ function Conversation({ sessionId, initialText }: { sessionId: string; initialTe
                   <button key={s} onClick={() => setText(s)} className="rounded border bg-card p-3 text-left text-sm hover:bg-muted/50">{s}</button>
                 ))}
               </div>
+            </div>
+          )}
+          {data?.hasMore && (
+            <div className="flex justify-center">
+              <Button variant="outline" size="sm" className="text-xs" onClick={() => setMsgLimit((n) => n + 150)}>Show earlier messages</Button>
             </div>
           )}
           {messages.map((m) => <MessageView key={m.id} m={m} sessionId={sessionId} latestDraftId={latestDraftId} />)}

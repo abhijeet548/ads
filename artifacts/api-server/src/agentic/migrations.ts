@@ -216,5 +216,11 @@ export async function runAgenticMigrations(): Promise<void> {
     );
     ALTER TABLE chat_files ADD COLUMN IF NOT EXISTS project VARCHAR(120);
     ALTER TABLE chat_files ADD COLUMN IF NOT EXISTS session_id VARCHAR(36);
+    -- Speed: indexes for the lists the panel loads most (campaign lists, files, admin activity log).
+    CREATE INDEX IF NOT EXISTS agent_runs_user_updated_idx ON agent_runs (user_id, updated_at DESC);
+    CREATE INDEX IF NOT EXISTS chat_files_user_created_idx ON chat_files (user_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS tool_calls_created_idx ON tool_calls (created_at DESC);
+    CREATE INDEX IF NOT EXISTS tool_calls_user_created_idx ON tool_calls (user_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS user_skills_user_idx ON user_skills (user_id);
   `);
 }

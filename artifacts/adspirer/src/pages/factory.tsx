@@ -1,4 +1,5 @@
 import { askConfirm, askText } from "@/components/ask";
+import { Pager, usePaged } from "@/components/pager";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -248,6 +249,7 @@ function MyCampaigns({ initial, runs, accounts, playbooks, onOpen }: {
   for (const r of runs) if (CHANGE.has(r.kind) && r.sourceCampaignId && ["needs_you", "building"].includes(groupOf(r))) pending.set(r.sourceCampaignId, (pending.get(r.sourceCampaignId) ?? 0) + 1);
   const list = runs.filter((r) => !CHANGE.has(r.kind) || ["needs_you", "building"].includes(groupOf(r)));
   const { shown, bar } = useCampaignFilters(list, accounts, initial);
+  const paged = usePaged(shown, 25, shown.length);
   return (
     <Card>
       <CardHeader className="space-y-3">
@@ -257,9 +259,9 @@ function MyCampaigns({ initial, runs, accounts, playbooks, onOpen }: {
       </CardHeader>
       <CardContent>
         {shown.length === 0 ? <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">Nothing matches.</p> : (
-          <ul className="space-y-2">{shown.slice(0, 300).map((r) => <CampaignRow key={r.id} run={r} accounts={accounts} playbooks={playbooks} pendingChanges={pending.get(r.id)} onOpen={onOpen} />)}</ul>
+          <ul className="space-y-2">{paged.shown.map((r) => <CampaignRow key={r.id} run={r} accounts={accounts} playbooks={playbooks} pendingChanges={pending.get(r.id)} onOpen={onOpen} />)}</ul>
         )}
-        {shown.length > 300 && <p className="mt-2 text-xs text-muted-foreground">Showing 300 of {shown.length}. Search to narrow down.</p>}
+        <Pager {...paged} label="campaigns" />
       </CardContent>
     </Card>
   );
@@ -425,17 +427,27 @@ function NewBatch() {
 
 // ───────────── Runs table ─────────────
 
+/** Row title/subtitle without repeating the same name twice (imports carry the campaign name in both fields). */
+const pairName = (r: Run) => { const b = r.brief?.businessName ?? "", p = r.brief?.product ?? ""; return !p || b === p ? b || p : !b ? p : `${b} — ${p}`; };
+const runTitle = (r: Run) => r.campaignName || pairName(r) || "Campaign";
+const runSub = (r: Run) => { const s = pairName(r); return r.campaignName && s && s !== r.campaignName ? s : ""; };
+const STATUS_FILTER: Record<string, string> = {
+  all: "All", queued: "Waiting to start", running: "Being built", awaiting_brain: "Waiting for the AI", needs_input: "Needs your input",
+  awaiting_review: "Ready for review", approved: "Approved", live: "Live", applied: "Change applied", failed: "Failed", rejected: "Rejected", cancelled: "Cancelled",
+};
+
 function RunsTable({ status, selectable, onOpen }: { status?: string; selectable?: boolean; onOpen: (id: string) => void }) {
   const { data: me } = useMe();
   const { toast } = useToast();
   const qc = useQueryClient();
   const [filter, setFilter] = useState<string>(status ?? "all");
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const q = filter === "all" ? "" : `?status=${filter}`;
+  const q = filter === "all" ? "?limit=1000" : `?status=${filter}&limit=1000`;
   const { data, isLoading } = useQuery<{ runs: Run[] }>({
     queryKey: ["agentic-runs", filter], queryFn: () => api(`/runs${q}`), refetchInterval: 60000,
   });
   const runs = data?.runs ?? [];
+  const paged = usePaged(runs, 25, filter);
   const selectedChanges = runs.filter((r) => selected.has(r.id) && CHANGE_KINDS.has(r.kind)).map((r) => r.id);
 
   const bulk = useMutation({
@@ -468,7 +480,7 @@ function RunsTable({ status, selectable, onOpen }: { status?: string; selectable
               <SelectTrigger className="w-44"><SelectValue /></SelectTrigger>
               <SelectContent>
                 {["all", "queued", "running", "awaiting_brain", "needs_input", "awaiting_review", "approved", "live", "applied", "failed", "rejected", "cancelled"].map((s) =>
-                  <SelectItem key={s} value={s}>{s.replace("_", " ")}</SelectItem>)}
+                  <SelectItem key={s} value={s}>{STATUS_FILTER[s] ?? s}</SelectItem>)}
               </SelectContent>
             </Select>
           )}
@@ -481,12 +493,12 @@ function RunsTable({ status, selectable, onOpen }: { status?: string; selectable
           <>
           {/* Phones: one card per campaign */}
           <ul className="space-y-2 md:hidden">
-            {runs.map((r) => (
+            {paged.shown.map((r) => (
               <li key={r.id} className="flex items-start gap-3 rounded-lg border bg-card p-3 active:bg-muted/60" onClick={() => onOpen(r.id)}>
                 {selectable && <span onClick={(e) => e.stopPropagation()} className="pt-0.5"><Checkbox checked={selected.has(r.id)} onCheckedChange={() => toggle(r.id)} aria-label="Select" /></span>}
                 <div className="min-w-0 flex-1">
-                  <div className="font-medium leading-snug break-words">{r.campaignName ?? `${r.brief?.businessName} — ${r.brief?.product}`}</div>
-                  {r.campaignName && <div className="text-xs text-muted-foreground break-words">{r.brief?.businessName} — {r.brief?.product}</div>}
+                  <div className="font-medium leading-snug break-words">{runTitle(r)}</div>
+                  {runSub(r) && <div className="text-xs text-muted-foreground break-words">{runSub(r)}</div>}
                   {r.error && <div className="mt-1 text-xs text-red-600 line-clamp-2 dark:text-red-300"><FriendlyError text={r.error} plain={r.errorPlain} compact /></div>}
                   <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
                     <StatusBadge status={r.status} />
@@ -508,12 +520,12 @@ function RunsTable({ status, selectable, onOpen }: { status?: string; selectable
               </TableRow>
             </TableHeader>
             <TableBody>
-              {runs.map((r) => (
+              {paged.shown.map((r) => (
                 <TableRow key={r.id} className="cursor-pointer" onClick={() => onOpen(r.id)}>
                   {selectable && <TableCell onClick={(e) => e.stopPropagation()}><Checkbox checked={selected.has(r.id)} onCheckedChange={() => toggle(r.id)} /></TableCell>}
                   <TableCell>
-                    <div className="font-medium">{r.campaignName ?? `${r.brief?.businessName} — ${r.brief?.product}`}</div>
-                    {r.campaignName && <div className="max-w-md truncate text-xs text-muted-foreground">{r.brief?.businessName} — {r.brief?.product}</div>}
+                    <div className="font-medium">{runTitle(r)}</div>
+                    {runSub(r) && <div className="max-w-md truncate text-xs text-muted-foreground">{runSub(r)}</div>}
                     {r.error && <div className="max-w-md truncate text-xs text-red-600 dark:text-red-300"><FriendlyError text={r.error} plain={r.errorPlain} compact /></div>}
                   </TableCell>
                   <TableCell><code className="text-xs">{r.campaignType}</code></TableCell>
@@ -526,6 +538,7 @@ function RunsTable({ status, selectable, onOpen }: { status?: string; selectable
             </TableBody>
           </Table>
           </div>
+          <Pager {...paged} label="runs" />
           </>
         )}
       </CardContent>

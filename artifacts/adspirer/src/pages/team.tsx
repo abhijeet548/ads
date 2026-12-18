@@ -1,4 +1,5 @@
 import { askConfirm, askText } from "@/components/ask";
+import { Pager, usePaged } from "@/components/pager";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -29,6 +30,7 @@ const METHOD: Record<string, string> = { password: "Password", google: "Google",
 function LoginActivity() {
   const { data } = useQuery({ queryKey: ["team-logins"], queryFn: () => api<{ events: any[] }>("/team/logins"), refetchInterval: 60000 });
   const events = data?.events ?? [];
+  const paged = usePaged(events, 20);
   return (
     <Card>
       <CardHeader><CardTitle className="text-base">Login activity</CardTitle>
@@ -38,7 +40,7 @@ function LoginActivity() {
           <TableHeader><TableRow><TableHead>When</TableHead><TableHead>Who</TableHead><TableHead>How</TableHead><TableHead>Result</TableHead><TableHead>IP</TableHead><TableHead>Device</TableHead></TableRow></TableHeader>
           <TableBody>
             {events.length === 0 && <TableRow><TableCell colSpan={6} className="text-sm text-muted-foreground">No logins recorded yet.</TableCell></TableRow>}
-            {events.map((e, i) => (
+            {paged.shown.map((e, i) => (
               <TableRow key={i}>
                 <TableCell className="whitespace-nowrap text-xs">{new Date(e.at).toLocaleString()}</TableCell>
                 <TableCell className="text-xs">{e.email || "—"}</TableCell>
@@ -50,6 +52,7 @@ function LoginActivity() {
             ))}
           </TableBody>
         </Table>
+        <div className="px-4 pb-3"><Pager {...paged} label="logins" /></div>
       </CardContent>
     </Card>
   );

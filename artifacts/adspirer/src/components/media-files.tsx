@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from "react";
+import { Pager, usePaged } from "@/components/pager";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, FileText, Film, Loader2, Pencil, Search, Tag, Trash2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -106,8 +107,11 @@ export function MediaLibrary({ initialQuery = "" }: { initialQuery?: string }) {
 
   const needle = q.trim().toLowerCase();
   const files = (data?.files ?? []).filter((f) => !needle || f.name.toLowerCase().includes(needle) || (f.project ?? "").toLowerCase().includes(needle));
+  // Page through files grouped by project (no-project files last), 40 a page.
+  const sorted = [...files].sort((x, y) => (x.project ? 0 : 1) - (y.project ? 0 : 1) || (x.project ?? "").localeCompare(y.project ?? ""));
+  const paged = usePaged(sorted, 40, needle);
   const groups = new Map<string, MediaFile[]>();
-  for (const f of files) { const k = f.project ?? ""; groups.set(k, [...(groups.get(k) ?? []), f]); }
+  for (const f of paged.shown) { const k = f.project ?? ""; groups.set(k, [...(groups.get(k) ?? []), f]); }
 
   return (
     <div className="space-y-4"
@@ -165,6 +169,7 @@ export function MediaLibrary({ initialQuery = "" }: { initialQuery?: string }) {
           </div>
         </section>
       ))}
+      <Pager {...paged} label="files" />
     </div>
   );
 }

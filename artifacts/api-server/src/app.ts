@@ -149,10 +149,17 @@ app.use("/uploads", (_req, res) => { res.set("Cache-Control", "no-store").status
 if (isProd) {
   const staticDir = path.join(__dirname, "public");
   if (fs.existsSync(staticDir)) {
-    app.use(express.static(staticDir, { maxAge: "1d", etag: true }));
+    // Hashed build files (/assets/*-<hash>.js|css) never change: cache 1 year. index.html must always be fresh,
+    // or after a deploy a browser keeps an old page that asks for deleted files (blank screen).
+    app.use("/assets", express.static(path.join(staticDir, "assets"), { maxAge: "365d", immutable: true, index: false, fallthrough: false }));
+    app.use(express.static(staticDir, {
+      maxAge: "1d", etag: true, index: false,
+      setHeaders: (res, file) => { if (file.endsWith(".html")) res.setHeader("Cache-Control", "no-cache"); },
+    }));
     // SPA fallback. Express 5 needs a named wildcard ("*" throws at startup); API/MCP paths keep their JSON 404.
     app.get("/{*splat}", (req, res, next) => {
       if (req.path.startsWith("/api/") || req.path.startsWith("/mcp/")) return next();
+      res.setHeader("Cache-Control", "no-cache");
       res.sendFile(path.join(staticDir, "index.html"));
     });
   }

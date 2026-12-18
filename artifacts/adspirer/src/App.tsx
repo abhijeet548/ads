@@ -6,22 +6,25 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider, useAuth } from "@/context/auth";
 
-import DashboardPage from "@/pages/dashboard";
-import ConnectionsPage from "@/pages/connections";
-import SetupPage from "@/pages/setup";
-import SettingsPage from "@/pages/settings";
-import AdminPage from "@/pages/admin";
-import DocsPage from "@/pages/docs";
-import PrivacyPage from "@/pages/privacy";
-import TermsPage from "@/pages/terms";
+const DashboardPage = React.lazy(() => import("@/pages/dashboard"));
+const ConnectionsPage = React.lazy(() => import("@/pages/connections"));
+const SetupPage = React.lazy(() => import("@/pages/setup"));
+const SettingsPage = React.lazy(() => import("@/pages/settings"));
+const AdminPage = React.lazy(() => import("@/pages/admin"));
+const DocsPage = React.lazy(() => import("@/pages/docs"));
+const PrivacyPage = React.lazy(() => import("@/pages/privacy"));
+const TermsPage = React.lazy(() => import("@/pages/terms"));
 import SignInPage from "@/pages/sign-in";
-import PromptsPage from "@/pages/prompts";
-import SkillsPage from "@/pages/skills";
-import LibraryPage from "@/pages/library";
-import FactoryPage from "@/pages/factory";
-import ChatPage from "@/pages/chat";
-import TeamPage from "@/pages/team";
+const PromptsPage = React.lazy(() => import("@/pages/prompts"));
+const SkillsPage = React.lazy(() => import("@/pages/skills"));
+const LibraryPage = React.lazy(() => import("@/pages/library"));
+const FactoryPage = React.lazy(() => import("@/pages/factory"));
+const ChatPage = React.lazy(() => import("@/pages/chat"));
+const TeamPage = React.lazy(() => import("@/pages/team"));
 import { Layout } from "@/components/layout";
+
+// Each page downloads only when opened (sign-in stays in the main file so the first screen is instant).
+const PageLoading = () => <div className="flex min-h-[40vh] items-center justify-center text-sm text-muted-foreground" role="status">Loading…</div>;
 
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -84,11 +87,12 @@ function ProtectedRoute({ component: Component, ownerOnly }: { component: React.
   if (loading) return null;
   if (!user) return <Redirect to="/sign-in" />;
   if (ownerOnly && user.teamRole && user.teamRole !== "owner") return <Redirect to="/chat" />;
-  return <Layout><Component /></Layout>;
+  return <Layout><React.Suspense fallback={<PageLoading />}><Component /></React.Suspense></Layout>;
 }
 
 function AppRoutes() {
   return (
+    <React.Suspense fallback={<PageLoading />}>
     <Switch>
       <Route path="/" component={HomeRedirect} />
       <Route path="/sign-in" component={SignInPage} />
@@ -142,6 +146,7 @@ function AppRoutes() {
         </div>
       </Route>
     </Switch>
+    </React.Suspense>
   );
 }
 

@@ -455,3 +455,19 @@ broad scopes) with a new classic token with only "repo".
     - Admin "Campaign log" and "Images & files" removed: they read campaign_drafts/assets, which nothing writes
       (always empty) and duplicated Campaigns / Library.
     Kept on purpose: Campaigns → Settings → All activity (trainer view with bulk approve/reject), Admin → Login expiry.
+- Pagination + speed + brand pass (18 Dec, owner: "paginations, strong and fast, UI per digitalrubix.com guidelines"):
+  - One pager for the whole panel (`components/pager.tsx`: usePaged + Pager "1–25 of N · Page x of y"): My campaigns,
+    All activity (now loads up to 1000, 25 a page), Library (40 files a page, grouped by project), Team login activity
+    (20 a page). Chat list: search box + 30 at a time ("Show more"). Long chats load the latest 150 messages with
+    "Show earlier messages" (API `?limit=`, `hasMore`), so the 1.5 s poll while the AI works stays light.
+  - Gaps fixed: server cut lists silently (files 300, chats 200, logins 200) → 5000/2000/1000.
+  - Speed: pages lazy-loaded (main JS 1.0 MB → 470 KB, 41 chunks); hashed /assets cached 1 year (immutable) and
+    index.html `no-cache` (before: index.html cached 1 day → after a deploy an old page could ask for deleted files
+    = blank screen); one-time auto-reload on `vite:preloadError`. DB indexes: agent_runs(user_id, updated_at),
+    chat_files(user_id, created_at), tool_calls(created_at) and (user_id, created_at), user_skills(user_id).
+    API answers in ~2 ms on the server; ~0.5 s seen from the VPS is the Cloudflare round trip.
+  - Brand guide v2 (digitalrubix.com/brand-assets): colours already matched (Blue #1E5BFF, Navy #070B24 dark,
+    Ink, Cloud, Line Grey). Added brand Red (#FF0000) and Cyan scales; every off-brand Tailwind colour (purple,
+    violet, indigo, pink, rose, sky, teal, slate, gray…) now maps to its brand twin. Card/dialog/sheet titles use
+    Outfit like headings + buttons. Checked 16 pages × desktop/phone × light/dark: no overflow, no JS/API errors,
+    0 purple/pink pixels painted. All activity: no doubled names for imports, plain status filter names.

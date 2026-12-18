@@ -57,7 +57,7 @@ router.get("/files", async (req, res) => {
   const a = await actorOr401(req, res); if (!a) return;
   const team = await db.select({ id: users.id }).from(users).where(eq(users.teamOwnerId, a.workspaceId));
   const ids = [a.workspaceId, ...team.map((u) => u.id)];
-  const rows = await db.select().from(chatFiles).where(inArray(chatFiles.userId, ids)).orderBy(desc(chatFiles.createdAt)).limit(300);
+  const rows = await db.select().from(chatFiles).where(inArray(chatFiles.userId, ids)).orderBy(desc(chatFiles.createdAt)).limit(5000);
   res.json({ files: rows.map((f) => ({ fileId: f.id, name: f.name, mime: f.mime, size: f.size, url: f.publicUrl ?? undefined, project: f.project ?? undefined, createdAt: f.createdAt, mine: f.userId === a.actorId })) });
 });
 
@@ -107,7 +107,7 @@ router.delete("/claude-link", async (req, res) => {
 // ── Sessions (private to the person, not the workspace) ──
 router.get("/sessions", async (req, res) => {
   const a = await actorOr401(req, res); if (!a) return;
-  const rows = await db.select().from(chatSessions).where(eq(chatSessions.userId, a.actorId)).orderBy(desc(chatSessions.updatedAt)).limit(200);
+  const rows = await db.select().from(chatSessions).where(eq(chatSessions.userId, a.actorId)).orderBy(desc(chatSessions.updatedAt)).limit(2000);
   res.json({ sessions: rows.map((s) => ({ ...s, busy: busy.has(s.id) })) });
 });
 
@@ -160,9 +160,13 @@ router.get("/sessions/:id/messages", async (req, res) => {
   const a = await actorOr401(req, res); if (!a) return;
   const s = await ownSession(a.actorId, req.params.id);
   if (!s) { res.status(404).json({ error: "Chat not found" }); return; }
-  const rows = await db.select({ id: chatMessages.id, role: chatMessages.role, text: chatMessages.text, attachments: chatMessages.attachments, meta: chatMessages.meta, createdAt: chatMessages.createdAt })
-    .from(chatMessages).where(eq(chatMessages.sessionId, s.id)).orderBy(asc(chatMessages.id));
-  res.json({ session: s, messages: rows, busy: busy.has(s.id), progress: busy.get(s.id) ?? [] });
+  // Long chats: send only the latest `limit` messages (default 150); the page asks for more with "Show earlier".
+  const limit = Math.min(Math.max(Number(req.query.limit) || 150, 20), 5000);
+  const latest = await db.select({ id: chatMessages.id, role: chatMessages.role, text: chatMessages.text, attachments: chatMessages.attachments, meta: chatMessages.meta, createdAt: chatMessages.createdAt })
+    .from(chatMessages).where(eq(chatMessages.sessionId, s.id)).orderBy(desc(chatMessages.id)).limit(limit + 1);
+  const hasMore = latest.length > limit;
+  const rows = latest.slice(0, limit).reverse();
+  res.json({ session: s, messages: rows, hasMore, busy: busy.has(s.id), progress: busy.get(s.id) ?? [] });
 });
 
 // Background turn. Tools run in the WORKSPACE (owner's ad accounts); the chat itself stays the person's.
@@ -437,7 +441,7 @@ router.get("/team/logins", async (req, res) => {
   const ids = [a.actorId, ...team.map((u) => u.id)];
   const rows = await db.select().from(loginEvents)
     .where(or(inArray(loginEvents.userId, ids), inArray(loginEvents.email, [a.email, ...(await db.select({ e: users.email }).from(users).where(eq(users.teamOwnerId, a.actorId))).map((x) => x.e)])))
-    .orderBy(desc(loginEvents.id)).limit(200);
+    .orderBy(desc(loginEvents.id)).limit(1000);
   res.json({ events: rows.map((r) => ({ at: r.createdAt, email: r.email, method: r.method, success: r.success === 1, ip: r.ip, device: r.userAgent, detail: r.detail })) });
 });
 

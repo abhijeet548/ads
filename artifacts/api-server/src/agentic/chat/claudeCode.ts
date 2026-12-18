@@ -236,3 +236,51 @@ export async function runClaudeCodeTurn(opts: { userId: string; sessionId: strin
   logger.info({ sessionId: opts.sessionId, tools: meta.tools.length, model: meta.model }, "claude code chat turn done");
   return { text, apiMessages: [{ role: "assistant", content: [{ type: "text", text }] }], meta };
 }
+
+// ───────────── Factory AI work on the person's own Claude plan ─────────────
+// The "Do it now" button: Claude Code works the parked brain tasks (strategy, ad copy, change proposals) with ONLY the
+// two brain tools. Results are validated by the server exactly as always; Claude cannot touch ad accounts here.
+
+const BRAIN_TOOLS = ["mcp__drx__factory_next_brain_tasks", "mcp__drx__factory_submit_brain_result"];
+
+export async function runBrainWork(cc: CcIdentity, onProgress: (step: string) => void): Promise<{ submitted: number; accepted: number; text: string }> {
+  const mcp = await turnMcpKey(cc.actorId, null);
+  const env = await childEnv(cc, mcp.raw);
+  const prompt = [
+    "Work every waiting Campaign Factory brain task, then stop.",
+    "Loop: call factory_next_brain_tasks (limit 3). For each task, follow its instructions exactly as your system prompt for that task,",
+    "use only facts in its input, produce the JSON it asks for, and submit it with factory_submit_brain_result.",
+    "If a result comes back rejected, fix every listed error and submit the full corrected JSON again.",
+    "When factory_next_brain_tasks returns no tasks, reply with one short line: how many tasks you finished.",
+    "Do not call any other tool. Never invent IDs, prices, claims, phone numbers or URLs.",
+  ].join(" ");
+  const args = ["-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "default",
+    "--mcp-config", path.join(CC_DIR, ".mcp-panel.json"), "--strict-mcp-config",
+    "--allowedTools", BRAIN_TOOLS.join(","), "--disallowedTools", "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Task,Read,Glob,Grep"];
+  let submitted = 0; let accepted = 0; let result: any = null;
+  try {
+    await run(args, prompt, (e) => {
+      if (e.type === "assistant") for (const b of e.message?.content ?? []) if (b.type === "tool_use") {
+        if (String(b.name).endsWith("factory_submit_brain_result")) { submitted++; onProgress(`Submitting answer ${submitted}…`); }
+        else onProgress("Reading the next task…");
+      }
+      if (e.type === "user") for (const b of e.message?.content ?? []) if (b.type === "tool_result") {
+        const txt = JSON.stringify(b.content ?? "");
+        if (/\\"status\\":\s*\\"accepted\\"|"status":\s*"accepted"/.test(txt)) { accepted++; onProgress(`${accepted} task(s) done…`); }
+      }
+      if (e.type === "result") result = e;
+    }, env, 30 * 60_000, await personDir(cc.actorId));
+  } finally { await mcp.drop(); }
+  if (cc.token) db.update(claudeLinks).set({ lastUsedAt: new Date() }).where(eq(claudeLinks.userId, cc.actorId)).catch(() => {});
+  const text = String(result?.result ?? "").trim();
+  if (result?.is_error || (!text && !accepted)) {
+    if (/usage limit|rate limit|limit reached|out of usage|5-hour|weekly limit/i.test(text)) throw new Error("Your Claude plan limit is reached for now. It resets in a few hours; then click Do it now again.");
+    if (/not logged in|login|authenticat|OAuth|invalid.*token|expired/i.test(text)) {
+      if (cc.token) await db.update(claudeLinks).set({ lastError: "expired" }).where(eq(claudeLinks.userId, cc.actorId)).catch(() => {});
+      throw new Error("Your Claude plan token has expired. Update it in Ads Assistant → \"1. Your Claude (My Claude)\" → Update token, then click Do it now again.");
+    }
+    throw new Error(text || "Claude stopped without finishing.");
+  }
+  logger.info({ actor: cc.actorId, submitted, accepted }, "factory brain work done");
+  return { submitted, accepted, text };
+}

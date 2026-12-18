@@ -2,6 +2,7 @@ import { runPreflight } from "../agentic/accountChecks.js";
 import { explainError, looksTechnical } from "../utils/plainError.js";
 import { actorOf } from "../lib/team.js";
 import { processJob } from "../agentic/pipeline.js";
+import { ccIdentity, runBrainWork } from "../agentic/chat/claudeCode.js";
 import express, { Router, type Request, type Response } from "express";
 import { checkSheet, SHEET_FIELDS } from "../agentic/bulkSheet.js";
 import { randomUUID } from "crypto";
@@ -259,6 +260,37 @@ router.post("/runs/bulk-review", async (req, res) => {
     catch (e) { results.push({ id: run.id, ok: false, error: (e as Error).message }); }
   }
   res.json({ results });
+});
+
+// ─────────────── "Do it now": AI work on the person's own Claude plan ───────────────
+type BrainJob = { running: boolean; startedAt: number; finishedAt?: number; step: string; accepted: number; error?: string; text?: string };
+const brainJobs = new Map<string, BrainJob>();
+
+async function pendingBrain(workspaceId: string): Promise<number> {
+  const { rows } = await pool.query(`SELECT COUNT(*)::int AS n FROM brain_tasks WHERE user_id = $1 AND status IN ('pending','rejected')`, [workspaceId]);
+  return rows[0]?.n ?? 0;
+}
+
+router.get("/brain/status", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const cc = await ccIdentity({ actorId: user.actorId, email: user.email });
+  res.json({ pending: await pendingBrain(user.id), canRun: !!cc, job: brainJobs.get(user.id) ?? null });
+});
+
+router.post("/brain/work", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const cur = brainJobs.get(user.id);
+  if (cur?.running) { res.status(409).json({ error: "Already working on it.", job: cur }); return; }
+  if (!(await pendingBrain(user.id))) { res.status(409).json({ error: "Nothing is waiting for the AI right now." }); return; }
+  const cc = await ccIdentity({ actorId: user.actorId, email: user.email });
+  if (!cc) { res.status(400).json({ error: "Connect your Claude plan first: Ads Assistant → \"1. Your Claude (My Claude)\"." }); return; }
+  const job: BrainJob = { running: true, startedAt: Date.now(), step: "Starting…", accepted: 0 };
+  brainJobs.set(user.id, job);
+  void runBrainWork(cc, (s) => { job.step = s; const m = /^(\d+) task/.exec(s); if (m) job.accepted = Number(m[1]); })
+    .then((r) => { job.accepted = r.accepted; job.text = r.text; job.step = "Finished"; })
+    .catch((e) => { job.error = (e as Error).message; job.step = "Stopped"; })
+    .finally(() => { job.running = false; job.finishedAt = Date.now(); });
+  res.status(202).json({ job });
 });
 
 /** Launch watch on demand: look at the ad platform now (switched on there → Live here). */

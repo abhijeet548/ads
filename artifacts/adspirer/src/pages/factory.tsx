@@ -14,7 +14,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
 import { Link } from "wouter";
-import { Bot, CheckCircle2, XCircle, RotateCcw, Upload, KeyRound, BookOpen, Rocket, ListChecks, Factory, MessageSquare, FileText, Library, Megaphone, Download, Settings2 } from "lucide-react";
+import { Bot, CheckCircle2, XCircle, RotateCcw, Upload, KeyRound, BookOpen, Rocket, ListChecks, Factory, MessageSquare, FileText, Library, Megaphone, Download, Settings2, Sparkles, Loader2 } from "lucide-react";
 import { CHANGE, PLATFORM_NAME, CampaignRow, PlainProposal, PlainSpec, PlainTimeline, StatusPill, SummaryCards, accountLabel, campaignTitle, groupOf, plainStatus, typeName, useAccountMap, useCampaignFilters, type Group, type PlainAccount, type PlainRun } from "@/components/factory-plain";
 
 // ───────────── API ─────────────
@@ -132,12 +132,7 @@ export default function FactoryPage() {
         <span className="text-xs text-muted-foreground">{live ? "● Updates live" : "○ Reconnecting…"}</span>
       </div>
 
-      {(stats?.runs?.awaiting_brain ?? 0) > 0 && (
-        <div className="flex flex-col gap-2 rounded-lg border border-violet-300 bg-violet-50 p-3 text-sm dark:border-violet-900 dark:bg-violet-950/30 sm:flex-row sm:items-center sm:justify-between">
-          <span><b>{stats.runs.awaiting_brain} item(s)</b> are waiting for the AI (new plans and ads, or improvement ideas). Open Claude (with the Digital Rubix connector) and say: <i>“Process factory tasks”</i>.</span>
-          <a href="https://claude.ai/new" target="_blank" rel="noreferrer"><Button size="sm">Open Claude</Button></a>
-        </div>
-      )}
+      <AiWorkBanner />
 
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="h-auto max-w-full flex-wrap justify-start gap-y-1">
@@ -153,6 +148,50 @@ export default function FactoryPage() {
       </Tabs>
 
       <RunSheet runId={openRun} onClose={() => setOpenRun(null)} onOpen={setOpenRun} runs={runs} accounts={accounts} playbooks={playbooks} />
+    </div>
+  );
+}
+
+// ───────────── AI work waiting ─────────────
+
+/** Parked AI steps (plans, ad copy, improvement ideas). One click works them on the person's own Claude plan. */
+function AiWorkBanner() {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const { data, refetch } = useQuery<{ pending: number; canRun: boolean; job: { running: boolean; step: string; accepted: number; error?: string; finishedAt?: number } | null }>({
+    queryKey: ["brain-status"], queryFn: () => api("/brain/status"),
+    refetchInterval: (q) => (q.state.data?.job?.running ? 3000 : 30000),
+  });
+  const start = useMutation({
+    mutationFn: () => api("/brain/work", { method: "POST" }),
+    onSuccess: () => refetch(),
+    onError: (e: Error) => toast({ title: "Could not start", description: e.message, variant: "destructive" }),
+  });
+  const job = data?.job;
+  const [seen, setSeen] = useState<number | undefined>();
+  useEffect(() => {
+    if (job && !job.running && job.finishedAt && job.finishedAt !== seen) {
+      setSeen(job.finishedAt);
+      qc.invalidateQueries({ queryKey: ["agentic-runs"] }); qc.invalidateQueries({ queryKey: ["agentic-stats"] });
+      if (seen !== undefined) toast(job.error ? { title: "AI work stopped", description: job.error, variant: "destructive" } : { title: `AI work done: ${job.accepted} task(s)`, description: "Check Home → Needs you." });
+    }
+  }, [job?.finishedAt]);
+  if (!data || (!data.pending && !job?.running && !(job?.error && Date.now() - (job.finishedAt ?? 0) < 600_000))) return null;
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border border-violet-300 bg-violet-50 p-4 text-sm dark:border-violet-900 dark:bg-violet-950/30 sm:flex-row sm:items-center">
+      <Sparkles className="h-5 w-5 shrink-0 text-violet-600" />
+      <div className="min-w-0 flex-1">
+        {job?.running ? (
+          <><b>The AI is working…</b> {job.step} <span className="text-muted-foreground">(you can leave this page; it carries on)</span></>
+        ) : (
+          <><b>{data.pending} AI task{data.pending === 1 ? "" : "s"} waiting.</b> The AI still has to write something: a campaign plan, the ads, or improvement ideas for a live campaign. Nothing goes live from this.
+            {job?.error && <div className="mt-1 text-red-700 dark:text-red-400">Last try stopped: {job.error}</div>}
+            {!data.canRun && <div className="mt-1">To let the panel do it, connect your Claude plan in <Link href="/chat" className="underline">Ads Assistant</Link> → “1. Your Claude (My Claude)”.</div>}</>
+        )}
+      </div>
+      {job?.running ? <Loader2 className="h-5 w-5 animate-spin text-violet-600" /> :
+        data.canRun ? <Button onClick={() => start.mutate()} disabled={start.isPending}><Sparkles className="mr-1 h-4 w-4" />Do it now</Button>
+          : <Link href="/chat"><Button variant="outline">Connect Claude</Button></Link>}
     </div>
   );
 }

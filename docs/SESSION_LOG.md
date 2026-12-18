@@ -257,6 +257,10 @@ broad scopes) with a new classic token with only "repo".
   (revisions copy research). Verified live: keywords + URL works; thin URL results are now topped up with keyword-only
   ideas (sorted by volume, with top-of-page bids). Google 400 "bidding" hint now only shows for bidding errors.
 
+- Cleanup after owner review: the 5 Google TEST campaigns (24649044217, 24637987632, 24649086715, 24642624899,
+  24637975914) and their budgets removed in 710-488-0929 (all PAUSED, ₹0 spend; one-off script, guarded on the
+  "TEST - Digital Rubix" name + PAUSED). Their runs closed as rejected. Review queue is empty.
+
 ## Open items / next steps (updated 18 Dec 2026 night)
 1. Owner: change the admin password (gaurav@) — still the one shared in chat (verified it still works).
 2. Owner: replace the mirror GitHub token with a "repo"-only token in /root/.config/drx/mirror-token.
@@ -265,7 +269,7 @@ broad scopes) with a new classic token with only "repo".
    (c) then reconnect Meta in /connections (needed for lead forms; also resets the 15 Feb 2027 expiry).
    Reconnecting before (b) shows "Invalid Scopes" (fallback: set META_OAUTH_SCOPES in .env without it).
 4. After Meta works: rerun Meta Traffic + Meta Leads tests (city targeting), then delete all "TEST - …" campaigns.
-5. Owner review: the 4 Google TEST runs in /factory → Review queue (reject them, or tell Claude to delete them).
+5. Done: Google TEST campaigns deleted 18 Dec 2026 (Meta tests will create new TEST campaigns, deleted after review).
 6. Team chat engine: workspace has no AI keys; add Claude API keys / a Gemini key in Factory → AI keys; add team.
 7. Server Claude Code login expires 16 Jan 2027 → `claude` + `/login`.
 8. Later: optimize runs need a live campaign with spend to test; Google auction insights need API allowlisting.

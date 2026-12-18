@@ -1,5 +1,5 @@
 import { platformEnabled, platformsOff } from "../lib/platformKeys.js";
-import { accessOf, accountAllowed, checkOperationsAccess, runAllowed, type Access } from "../lib/access.js";
+import { accessOf, accountAllowed, checkOperationsAccess, platformAllowed, runAllowed, type Access } from "../lib/access.js";
 import { runPreflight } from "../agentic/accountChecks.js";
 import { explainError, looksTechnical } from "../utils/plainError.js";
 import { actorOf } from "../lib/team.js";
@@ -59,6 +59,7 @@ router.get("/playbooks", async (req, res) => {
   for (const p of DEFAULT_PLAYBOOKS) {
     const active = await getActivePlaybook(user.id, p.key);
     if (!active) continue;
+    if (!platformAllowed(user.access, active.platform)) continue; // Team access: only the person's platforms
     const def = active.definition as PlaybookDefinition;
     out.push({
       key: active.key, id: active.id, version: active.version, name: active.name, platform: active.platform,

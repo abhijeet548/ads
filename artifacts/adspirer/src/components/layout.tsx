@@ -64,7 +64,7 @@ const NAV_GROUPS: NavGroup[] = [
     id: "start",
     name: "Work",
     icon: Sparkles,
-    info: "Everything starts with the chat: ask, create, change or optimise. Campaigns are built PAUSED; you switch them on in Google Ads / Meta.",
+    info: "Everything starts with the chat: ask, create, change or optimise. Campaigns are built PAUSED; you switch them on in your ad account.",
     items: [
       { name: "Ads Assistant", href: "/chat", info: "Talk to the AI: make, change or optimise campaigns, ask about results. Attach photos, videos, PDFs or Excel." },
       { name: "Campaigns", href: "/factory", info: "Everything the AI built or manages: what needs you, what is being built, what is live" },

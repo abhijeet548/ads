@@ -1,4 +1,5 @@
 import { askConfirm, askText } from "@/components/ask";
+import { useMyAccess } from "@/components/my-access";
 import { Pager, usePaged } from "@/components/pager";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -64,7 +65,7 @@ const STATUS_LABEL: Record<string, [string, string]> = {
   queued: ["Waiting", "In line to start"], running: ["Working", "Agents are planning, writing or building"],
   needs_input: ["Needs info", "Something is missing (e.g. images): open it to see what"],
   awaiting_brain: ["Waiting for Claude", "An AI step is waiting for the claude.ai connector (or an API key)"],
-  awaiting_review: ["Built PAUSED", "Ready: check it here, then turn it on yourself in Google Ads / Meta (the panel marks it Live by itself). Edits/optimisations: check and apply"], approved: ["Applying", "Approved: changes being applied"],
+  awaiting_review: ["Built PAUSED", "Ready: check it here, then turn it on yourself in the ad platform (the panel marks it Live by itself). Edits/optimisations: check and apply"], approved: ["Applying", "Approved: changes being applied"],
   live: ["Live", "Turned on in the ad account (or managed campaign); the optimiser looks after it"], applied: ["Applied", "Changes are in the ad account"],
   rejected: ["Rejected", "Not used"], failed: ["Failed", "Open it to see the error and retry"], cancelled: ["Cancelled", "Stopped"],
 };
@@ -112,6 +113,7 @@ const APPROVER_ONLY = "Only the account owner or a reviewer can apply changes.";
 const CHANGE_KINDS = new Set(["edit", "optimize"]);
 
 export default function FactoryPage() {
+  const { platformsOr } = useMyAccess();
   const [openRun, setOpenRun] = useState<string | null>(null);
   // Deep link from search / notifications: /factory?run=<id> opens that campaign.
   const search = useSearch();
@@ -132,7 +134,7 @@ export default function FactoryPage() {
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-semibold"><Factory className="h-6 w-6" /> Campaigns</h1>
-          <p className="text-sm text-muted-foreground">Tell it what you need. It builds the campaign PAUSED and checks it. You switch it on yourself in Google Ads or Meta.</p>
+          <p className="text-sm text-muted-foreground">Tell it what you need. It builds the campaign PAUSED and checks it. You switch it on yourself in {platformsOr}.</p>
         </div>
         <span className="text-xs text-muted-foreground">{live ? "● Updates live" : "○ Reconnecting…"}</span>
       </div>
@@ -208,13 +210,14 @@ function Home({ runs, accounts, playbooks, onOpen, onList, onNew }: {
 }) {
   const todo = runs.filter((r) => groupOf(r) === "needs_you").sort((a, b) => +new Date(b.updatedAt) - +new Date(a.updatedAt));
   const building = runs.filter((r) => groupOf(r) === "building");
+  const { platformsOr } = useMyAccess();
   return (
     <div className="space-y-4">
       <SummaryCards runs={runs} onPick={(g) => onList(g)} />
       <div className="grid gap-2 rounded-xl border bg-muted/40 p-3 text-sm sm:grid-cols-3">
         {[["1", "Tell us what you need", "Chat, a short form, or a spreadsheet for many campaigns."],
           ["2", "We build it PAUSED and check it", "Plan, keywords, ads, then a launch checklist. Nothing spends."],
-          ["3", "You switch it on", "In Google Ads or Meta. The panel sees it, marks it Live and keeps improving it with your OK."]].map(([n, h, b]) => (
+          ["3", "You switch it on", `In ${platformsOr}. The panel sees it, marks it Live and keeps improving it with your OK.`]].map(([n, h, b]) => (
           <div key={n} className="flex gap-2"><span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">{n}</span><div><div className="font-medium">{h}</div><div className="text-xs text-muted-foreground">{b}</div></div></div>
         ))}
       </div>
@@ -438,6 +441,7 @@ const STATUS_FILTER: Record<string, string> = {
 
 function RunsTable({ status, selectable, onOpen }: { status?: string; selectable?: boolean; onOpen: (id: string) => void }) {
   const { data: me } = useMe();
+  const { platformsText } = useMyAccess();
   const { toast } = useToast();
   const qc = useQueryClient();
   const [filter, setFilter] = useState<string>(status ?? "all");
@@ -467,7 +471,7 @@ function RunsTable({ status, selectable, onOpen }: { status?: string; selectable
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between space-y-0">
-        <CardTitle className="text-base">{status === "awaiting_review" ? "Built PAUSED — check, then switch on in Google Ads / Meta yourself" : "All runs"}</CardTitle>
+        <CardTitle className="text-base">{status === "awaiting_review" ? `Built PAUSED — check, then switch on in ${platformsText} yourself` : "All runs"}</CardTitle>
         <div className="flex items-center gap-2">
           {selectable && selected.size > 0 && (
             <>
@@ -1015,7 +1019,7 @@ function BriefForm() {
         <div className="grid gap-3 md:grid-cols-2">
           <label className="block text-sm"><span className="font-medium">Campaign type <span className="text-red-600 dark:text-red-300">*</span></span>
             <select className="mt-1 h-9 w-full rounded-md border bg-background px-2 text-sm" value={type} onChange={(e) => { setType(e.target.value); set("adAccountId", ""); }}>
-              {(["google_ads", "meta_ads"] as const).map((pl) => (
+              {(["google_ads", "meta_ads"] as const).filter((pl) => (pb?.playbooks ?? []).some((p) => p.platform === pl)).map((pl) => (
                 <optgroup key={pl} label={PLATFORM_NAME[pl]}>
                   {(pb?.playbooks ?? []).filter((p) => p.platform === pl).map((p) => <option key={p.key} value={p.key}>{p.name}{p.status === "beta" ? " (beta)" : ""}</option>)}
                 </optgroup>
@@ -1061,7 +1065,8 @@ function ImportCampaigns() {
   const { toast } = useToast();
   const qc = useQueryClient();
   const { list: accounts } = useAccountMap();
-  const [sel, setSel] = useState({ platform: "google_ads", adAccountId: "" });
+  const { can } = useMyAccess();
+  const [sel, setSel] = useState({ platform: can("google_ads") ? "google_ads" : "meta_ads", adAccountId: "" });
   const doImport = useMutation({
     mutationFn: () => api("/import", { method: "POST", body: JSON.stringify(sel) }),
     onSuccess: (r: any) => { toast({ title: `Brought in ${r.imported} campaign(s)` }); qc.invalidateQueries({ queryKey: ["agentic-runs"] }); },
@@ -1074,7 +1079,7 @@ function ImportCampaigns() {
         <CardDescription>This already happens by itself when you pick accounts in a chat or submit work. Use it to refresh one account now. Campaigns removed in the ad platform are closed here.</CardDescription></CardHeader>
       <CardContent className="flex flex-col gap-2 sm:flex-row">
         <select className="h-9 rounded-md border bg-background px-2 text-sm" value={sel.platform} onChange={(e) => setSel({ platform: e.target.value, adAccountId: "" })}>
-          <option value="google_ads">Google Ads</option><option value="meta_ads">Meta</option>
+          {can("google_ads") && <option value="google_ads">Google Ads</option>}{can("meta_ads") && <option value="meta_ads">Meta</option>}
         </select>
         <select className="h-9 flex-1 rounded-md border bg-background px-2 text-sm" value={sel.adAccountId} onChange={(e) => setSel({ ...sel, adAccountId: e.target.value })}>
           <option value="">Choose an account…</option>

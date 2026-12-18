@@ -269,7 +269,7 @@ export default function PromptsPage() {
                         <span>Tool: <span className="text-blue-600 dark:text-blue-400">{prompt.tool}</span></span>
                         {prompt.switchOn && (
                           <span className="inline-flex items-center gap-1 font-sans font-semibold text-amber-700 bg-amber-50 dark:bg-amber-950/50 dark:text-amber-300 rounded-md px-1.5 py-0.5">
-                            <Hand className="w-3 h-3" /> {prompt.tool.includes("_enable_") ? "AI checks only: you switch it on in Google Ads / Meta" : "Runs only after your approval"}
+                            <Hand className="w-3 h-3" /> {prompt.tool.includes("_enable_") ? "AI checks only: you switch it on in your ad account" : "Runs only after your approval"}
                           </span>
                         )}
                       </p>

@@ -1,4 +1,5 @@
 import { askConfirm, askText } from "@/components/ask";
+import { useMyAccess } from "@/components/my-access";
 import { takeAsk } from "@/lib/ask";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -124,7 +125,7 @@ export default function ChatPage() {
         {me && (
           <div className="border-t p-3 text-xs text-muted-foreground">
             Signed in as <b>{me.name ?? me.email}</b> <Badge variant="secondary" className="ml-1">{me.role}</Badge>
-            {!me.canApprove && <div className="mt-1">You can create and change campaigns; the owner or a reviewer applies changes. New campaigns are switched on in Google Ads / Meta.</div>}
+            {!me.canApprove && <div className="mt-1">You can create and change campaigns; the owner or a reviewer applies changes. New campaigns are switched on in your ad account.</div>}
             <MyClaude />
             <Link href="/library" className="mt-2 flex w-full items-center gap-1.5 rounded-md border bg-background px-2 py-1.5 text-left text-xs font-medium text-foreground hover:bg-muted"><ImageIcon className="h-3.5 w-3.5" />Library: photos, videos & files</Link>
           </div>
@@ -160,7 +161,7 @@ function Empty({ onStart }: { onStart: () => void }) {
       <h2 className="text-xl font-semibold">Ads Assistant</h2>
       <p className="mt-1 text-sm text-muted-foreground">
         Create, change and optimize Google and Meta campaigns by chatting. Attach images, PDFs, Excel or CSV.
-        Everything is built PAUSED; you switch new campaigns on yourself in Google Ads / Meta.
+        Everything is built PAUSED; you switch new campaigns on yourself in your ad account.
       </p>
       <Button className="mt-4" onClick={onStart}><Plus className="mr-1 h-4 w-4" /> Start a chat</Button>
     </div>
@@ -169,6 +170,7 @@ function Empty({ onStart }: { onStart: () => void }) {
 
 function Conversation({ sessionId, initialText }: { sessionId: string; initialText?: string }) {
   const qc = useQueryClient();
+  const myAccess = useMyAccess();
   const { toast } = useToast();
   const [text, setText] = useState("");
   useEffect(() => { if (initialText) setText(initialText); }, [initialText]);
@@ -262,7 +264,7 @@ function Conversation({ sessionId, initialText }: { sessionId: string; initialTe
             <div className="space-y-2 text-center">
               <p className="text-sm text-muted-foreground">Try one of these, or type anything:</p>
               <div className="grid gap-2 sm:grid-cols-2">
-                {SUGGESTIONS.map((s) => (
+                {SUGGESTIONS.filter((s) => myAccess.can(/Meta/.test(s) ? "meta_ads" : "google_ads")).map((s) => (
                   <button key={s} onClick={() => setText(s)} className="rounded border bg-card p-3 text-left text-sm hover:bg-muted/50">{s}</button>
                 ))}
               </div>
@@ -341,7 +343,7 @@ function Conversation({ sessionId, initialText }: { sessionId: string; initialTe
               {send.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
             </Button>
           </div>
-          <p className="mt-1 text-[11px] text-muted-foreground">Type or press the mic to speak. New campaigns are always built PAUSED. You switch them on yourself in Google Ads / Meta.</p>
+          <p className="mt-1 text-[11px] text-muted-foreground">Type or press the mic to speak. New campaigns are always built PAUSED. You switch them on yourself in your ad account.</p>
         </div>
       </div>
     </div>
@@ -452,7 +454,7 @@ function DraftCard({ draft, submitted, sessionId, messageId, replaced }: { draft
         </div>
       ) : (
         <div className="flex items-center gap-2">
-          <Button size="sm" onClick={async () => { if (await askConfirm({ title: `Submit ${draft.operations.length} item(s)?`, description: "New campaigns are built PAUSED: you switch them on yourself in Google Ads / Meta. Changes to live campaigns wait for your OK on the Campaigns page.", confirmLabel: "Submit" })) submit.mutate(); }} disabled={submit.isPending || allIncomplete} title={allIncomplete ? "Answer the questions above first" : undefined}>
+          <Button size="sm" onClick={async () => { if (await askConfirm({ title: `Submit ${draft.operations.length} item(s)?`, description: "New campaigns are built PAUSED: you switch them on yourself in your ad account. Changes to live campaigns wait for your OK on the Campaigns page.", confirmLabel: "Submit" })) submit.mutate(); }} disabled={submit.isPending || allIncomplete} title={allIncomplete ? "Answer the questions above first" : undefined}>
             {submit.isPending ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : null} Submit
           </Button>
           {issues.length > 0 && <span className="text-xs text-red-700 dark:text-red-300">Some briefs are incomplete. Answer the questions above first, or submit the complete ones.</span>}
@@ -481,9 +483,10 @@ const CLAUDE_PROMPTS = [
   "Optimize my live campaign <name>.",
   "Process factory tasks.",
 ];
-const PROJECT_INSTRUCTIONS = `You are our ads assistant. Always use the Digital Rubix connector tools. Create, edit and optimize campaigns only through the Campaign Factory (factory_submit_operations), then keep processing factory_next_brain_tasks until none remain. Everything is built PAUSED; I switch new campaigns on myself in Google Ads / Meta (edits and optimisations are applied after approval in the panel). Ask one simple question at a time with a suggested answer. Use images uploaded in the panel (factory_list_uploads). Reply in Hinglish if I write Hinglish.`;
+const PROJECT_INSTRUCTIONS = `You are our ads assistant. Always use the Digital Rubix connector tools. Create, edit and optimize campaigns only through the Campaign Factory (factory_submit_operations), then keep processing factory_next_brain_tasks until none remain. Everything is built PAUSED; I switch new campaigns on myself in the ad account (edits and optimisations are applied after approval in the panel). Ask one simple question at a time with a suggested answer. Use images uploaded in the panel (factory_list_uploads). Reply in Hinglish if I write Hinglish.`;
 
 export function ClaudeMode({ connectorUrl, brainWaiting, apiChat }: { connectorUrl: string; brainWaiting: number; apiChat?: boolean }) {
+  const myAccess = useMyAccess();
   return (
     <div className="mx-auto max-w-4xl space-y-5">
       <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm dark:border-blue-900/60 dark:bg-blue-950/40">
@@ -495,7 +498,7 @@ export function ClaudeMode({ connectorUrl, brainWaiting, apiChat }: { connectorU
         <h1 className="flex items-center gap-2 text-2xl font-semibold"><Bot className="h-6 w-6" /> Chat with Claude</h1>
         <p className="text-sm text-muted-foreground">
           Your team chats in the <b>Claude app</b> (claude.ai, desktop or phone) on your Claude subscription, with our connector.
-          Claude can see your ad accounts, plan campaigns and send them to Campaigns. Everything is built PAUSED; you switch new campaigns on yourself in Google Ads / Meta.
+          Claude can see your ad accounts, plan campaigns and send them to Campaigns. Everything is built PAUSED; you switch new campaigns on yourself in your ad account.
         </p>
       </div>
 
@@ -527,7 +530,7 @@ export function ClaudeMode({ connectorUrl, brainWaiting, apiChat }: { connectorU
           <CopyBox value={PROJECT_INSTRUCTIONS} label="Instructions" />
           <div className="pt-2 font-medium">3. Things you can say</div>
           <ul className="space-y-1">
-            {CLAUDE_PROMPTS.map((p) => <li key={p}><CopyBox value={p} label="Prompt" /></li>)}
+            {CLAUDE_PROMPTS.filter((p) => myAccess.can(/Meta/.test(p) ? "meta_ads" : "google_ads")).map((p) => <li key={p}><CopyBox value={p} label="Prompt" /></li>)}
           </ul>
           <div className="flex flex-wrap gap-2 pt-1">
             <a href="https://claude.ai/new" target="_blank" rel="noreferrer"><Button><Bot className="mr-1 h-4 w-4" />Open Claude</Button></a>

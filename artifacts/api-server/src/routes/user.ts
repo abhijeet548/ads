@@ -1,4 +1,5 @@
 import { platformEnabled, platformsOff } from "../lib/platformKeys.js";
+import { ACCESS_PLATFORMS, accessOf, platformAllowed } from "../lib/access.js";
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { users, toolCalls, apiKeys, systemAnnouncements } from "@workspace/db";
@@ -45,8 +46,14 @@ function buildPromptLibrary() {
   return libraryCache;
 }
 
-router.get("/prompt-library", requireSession, (_req, res) => {
-  res.json(buildPromptLibrary());
+router.get("/prompt-library", requireSession, async (req, res) => {
+  const lib = buildPromptLibrary() as { platforms: { platform: string }[] } & Record<string, unknown>;
+  // Team access: a member sees only the platforms they may use (general/factory groups stay).
+  const user = await getSessionUser(req);
+  const access = await accessOf(user?.id);
+  if (access.full) { res.json(lib); return; }
+  const platforms = lib.platforms.filter((g) => !(ACCESS_PLATFORMS as readonly string[]).includes(g.platform) || platformAllowed(access, g.platform as never));
+  res.json({ ...lib, platforms });
 });
 
 router.get("/me", requireSession, async (req, res) => {

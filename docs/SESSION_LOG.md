@@ -490,3 +490,9 @@ broad scopes) with a new classic token with only "repo".
     (the 31 were imports, 22 of them paused); phone tap targets (checkbox/icon buttons get an invisible 40 px area
     on touch screens); phone breadcrumb shows the page name only. Device audit: 22 pages × 9 sizes (320–1920 px)
     Chromium + WebKit: no overflow, no clipped text, no JS errors.
+- Access, part 2 (owner: "Diksha's panel still shows Meta"): screens now follow the person's access too, not only
+  the server checks. Prompt library (/api/user/prompt-library) and playbooks (/api/agentic/playbooks) are filtered
+  per person; Campaigns: campaign-type list only shows platforms with playbooks, "Bring in campaigns" only allowed
+  platforms; chat example prompts filtered (components/my-access.tsx useMyAccess); "switch it on in Google Ads /
+  Meta" texts → "in your ad account". Tested as a Google-only member: Chat, Campaigns (all tabs), Prompt library,
+  Settings show no Meta. Help page still describes all platforms (general guide).

@@ -17,7 +17,7 @@ interface Step { icon: Icon; title: string; text: string }
 interface Term { icon: Icon; term: string; meaning: string }
 export interface Guide { title: string; what: string; steps: Step[]; terms?: Term[]; safe?: string }
 
-const SAFE = "Safe: everything is built PAUSED. Nothing spends money until you switch it on yourself in Google Ads or Meta.";
+const SAFE = "Safe: everything is built PAUSED. Nothing spends money until you switch it on yourself in your ad account.";
 
 export const GUIDES: Record<string, Guide> = {
   "/chat": {
@@ -45,7 +45,7 @@ export const GUIDES: Record<string, Guide> = {
       { icon: Rocket, title: "New campaign", text: "Chat, a short form, or a spreadsheet for many at once." },
       { icon: Wand2, title: "AI plans and writes", text: "Keyword research, ad texts, sitelinks, following your playbook and rules." },
       { icon: ShieldCheck, title: "Code checks and builds", text: "Policy, RERA, limits checked, then built in the ad account PAUSED." },
-      { icon: Power, title: "You switch it on", text: "Review it here, then turn it on yourself in Google Ads / Meta." },
+      { icon: Power, title: "You switch it on", text: "Review it here, then turn it on yourself in your ad account." },
     ],
     terms: [
       { icon: ListChecks, term: "Home", meaning: "What needs you now, what is being built, what is in the ad account." },

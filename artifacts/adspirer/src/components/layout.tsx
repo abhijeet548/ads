@@ -116,8 +116,10 @@ function getBreadcrumb(path: string, searchStr?: string): { section: string; tit
   if (path.startsWith("/admin")) {
     const query = searchStr !== undefined ? searchStr : (typeof window !== "undefined" ? window.location.search : "");
     const tabMatch = new URLSearchParams(query).get("tab");
+    const PLAIN: Record<string, string> = { "payment-settings": "Payment setup", integrations: "Keys & integrations", "looker-templates": "Report templates",
+      "tool-calls": "Activity log", "mcp-tools": "AI tools list", "asset-library": "Images & files", "token-expiry": "Login expiry", "campaign-log": "Campaign log" };
     const tabName = tabMatch
-      ? tabMatch.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
+      ? PLAIN[tabMatch] ?? tabMatch.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
       : "Overview";
     return { section: "Administration", title: tabName };
   }

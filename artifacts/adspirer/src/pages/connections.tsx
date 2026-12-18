@@ -897,7 +897,9 @@ export default function ConnectionsPage() {
   });
 
   const connectedPlatformIds = new Set(data?.connectedAccounts?.map((a: any) => a.platform) ?? []);
-  const connectedCount = connectedPlatformIds.size;
+  // Header icons + count: a platform switched off in Admin → Integrations does not count as connected.
+  const workingPlatformIds = new Set(data?.connectedAccounts?.filter((a: any) => !a.switchedOff).map((a: any) => a.platform) ?? []);
+  const connectedCount = workingPlatformIds.size;
 
   const handleConnect = async (connectPath: string, platformName: string) => {
     try {
@@ -956,7 +958,7 @@ export default function ConnectionsPage() {
         <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
           <div className="flex items-center gap-1.5 p-1 bg-zinc-100 dark:bg-zinc-800/80 rounded-xl border border-zinc-200/60 dark:border-zinc-700/60">
             {PLATFORMS.map((p) => {
-              const isConn = connectedPlatformIds.has(p.id);
+              const isConn = workingPlatformIds.has(p.id);
               return (
                 <div
                   key={p.id}

@@ -7,7 +7,7 @@
 
 Digital Rubix is an MCP (Model Context Protocol) server SaaS platform that lets users connect their ad accounts (Google Ads, Meta Ads, LinkedIn Ads, TikTok Ads) and manage campaigns through natural language via AI tools like Claude, ChatGPT, Cursor, and Gemini.
 
-**App URL:** Your Replit dev URL (set `PUBLIC_URL` in Admin → Integrations to your production domain)
+**App URL:** https://digitalrubix.co (`PUBLIC_URL`, set in Administration → Keys & integrations)
 **Tech Stack:** Node.js, Express, PostgreSQL, React + Vite, Drizzle ORM
 
 ---
@@ -221,7 +221,7 @@ Same credentials as Social Login above (shared), plus the extra callback URL:
 - Enter the value in the input field (hidden by default, with show/hide toggle)
 - Click **Save** — stored securely in the PostgreSQL database
 - Green "Saved in app" label confirms it's stored
-- Server loads all saved credentials on startup — no Replit Secrets panel needed
+- Server loads all saved credentials on startup — the panel is the source of truth (a key removed there is off, even if `.env` has a copy)
 - Click the red trash icon to remove a saved credential
 
 ---
@@ -269,12 +269,12 @@ Same credentials as Social Login above (shared), plus the extra callback URL:
 ### Required
 | Variable | Description |
 |----------|-------------|
-| `DATABASE_URL` | PostgreSQL connection string (auto-set by Replit) |
+| `DATABASE_URL` | PostgreSQL connection string (set in `/opt/ads/.env`) |
 | `SESSION_SECRET` | Secret for signing session cookies |
 | `ADMIN_EMAILS` | Comma-separated list of admin email addresses |
-| `PORT` | Server port (auto-set by Replit) |
+| `PORT` | Server port (set in `/opt/ads/.env`) |
 
-### Optional (set via Admin → Integrations in-app, or Replit Secrets)
+### Optional (set in Administration → Keys & integrations, or `.env`)
 | Variable | Description |
 |----------|-------------|
 | `PUBLIC_URL` | Your app's public domain for OAuth callbacks |

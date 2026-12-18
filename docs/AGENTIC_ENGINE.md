@@ -101,7 +101,7 @@ Known gaps (closed 18 Dec 2026, see "Live test round" below): YouTube now builds
 - All 88 trainer rules approved → encoded in playbooks (rule IDs P/B/G/X/M/R/O in `playbooks/defaults.ts`) + B7 budget warnings.
 - **Claude-subscription brain** (`llm/brain.ts`, `mcp/tools/factory.ts`): with no API key, AI steps park as brain tasks; Claude (custom connector) completes them via `factory_next_brain_tasks` / `factory_submit_brain_result`; server validates exactly as in API mode. Factory tool calls don't count toward the plan quota.
 - Google developer token now optional (Google moved API access to Cloud projects in 2026).
-- Deployment: `docs/DEPLOY.md` (Replit Reserved VM).
+- Deployment: `docs/DEPLOY.md` (Hostinger VPS).
 
 ## Lessons from Adspirer (reviewed 17 Dec 2026)
 Owner asked to study `github.com/amekala` (ads-mcp, MIT) and `github.com/Adspirer` (MIT skill/plugin packs for a hosted

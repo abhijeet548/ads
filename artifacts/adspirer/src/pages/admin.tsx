@@ -24,6 +24,12 @@ import {
 import { cn } from "@/lib/utils";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 
+/** Plain names shown on screen (the internal tab ids and URLs stay the same). */
+const TAB_LABEL: Record<string, string> = {
+  "Payment Settings": "Payment setup", Integrations: "Keys & integrations", "Looker Templates": "Report templates",
+  "Tool Calls": "Activity log", "MCP Tools": "AI tools list", "Campaign Log": "Campaign log", "Asset Library": "Images & files",
+  "Token Expiry": "Login expiry",
+};
 const TABS = ["Overview", "Users", "Payments", "Payment Settings", "Integrations", "Looker Templates", "Alerts", "Tool Calls", "MCP Tools", "Campaign Log", "Asset Library", "Token Expiry"] as const;
 type Tab = typeof TABS[number];
 
@@ -148,9 +154,9 @@ function OverviewTab() {
     <div className="space-y-6">
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <KpiCard icon={Users} label="Total Users" value={o.totalUsers ?? 0} sub={`+${o.newUsersThisMonth ?? 0} this month`} color="bg-blue-500/10" />
-        <KpiCard icon={Zap} label="Tool Calls Today" value={o.toolCallsToday ?? 0} sub={`${o.toolCallsThisMonth ?? 0} this month`} color="bg-purple-500/10" />
+        <KpiCard icon={Zap} label="AI actions today" value={o.toolCallsToday ?? 0} sub={`${o.toolCallsThisMonth ?? 0} this month`} color="bg-purple-500/10" />
         <KpiCard icon={Globe} label="Connected Accounts" value={o.totalConnections ?? 0} sub="across all platforms" color="bg-green-500/10" />
-        <KpiCard icon={DollarSign} label="Est. MRR" value={`$${o.estimatedMrr ?? 0}`} sub="based on current plans" color="bg-amber-500/10" />
+        <KpiCard icon={DollarSign} label="Est. monthly revenue" value={`$${o.estimatedMrr ?? 0}`} sub="from current plans (USD pricing)" color="bg-amber-500/10" />
       </div>
 
       <ApiHealthWidget />
@@ -2092,19 +2098,19 @@ export default function AdminPage() {
         <div className="min-w-0">
           <div className="flex items-center gap-2.5">
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
-              Digital Rubix Ads Administration Console
+              Administration
             </h1>
             <Badge className="bg-rose-100 text-rose-700 dark:bg-rose-950/80 dark:text-rose-300 border border-rose-200 dark:border-rose-900 font-semibold px-2.5 py-0.5 rounded-full text-[11px] shrink-0">
               Super Admin
             </Badge>
           </div>
           <p className="text-muted-foreground text-xs sm:text-sm mt-1">
-            Super Admin Hub: 12 operational subsystems, live MCP server telemetry, and multi-network ad platform controls.
+            Users, payments, platform keys, logs and tools for the whole panel. Only super admins see this.
           </p>
         </div>
       </div>
 
-      {/* Segmented 12-Tab Navigation Bar */}
+      {/* Tabs */}
       <div className="flex items-center gap-1.5 p-1.5 bg-zinc-100/90 dark:bg-zinc-800/60 rounded-2xl overflow-x-auto scrollbar-none border border-zinc-200/80 dark:border-zinc-800">
         {TABS.map((tab) => {
           const Icon = TAB_ICONS[tab];
@@ -2121,7 +2127,7 @@ export default function AdminPage() {
               )}
             >
               {Icon && <Icon className={cn("w-3.5 h-3.5", isActive ? "text-blue-600 dark:text-blue-400" : "text-zinc-400 dark:text-zinc-500")} />}
-              <span>{tab}</span>
+              <span>{TAB_LABEL[tab] ?? tab}</span>
             </button>
           );
         })}

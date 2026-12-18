@@ -158,7 +158,7 @@ export function PublicFooter() {
               <DigitalRubixLogo size="md" tone="onDark" />
             </div>
             <p className="text-xs text-zinc-400 leading-relaxed">
-              Universal MCP server and control plane connecting AI agents to 7 advertising networks with 253 live tools.
+              Universal MCP server and control plane connecting AI agents to Google, Meta, LinkedIn and TikTok ads.
             </p>
           </div>
 

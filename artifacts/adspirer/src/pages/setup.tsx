@@ -14,7 +14,7 @@ name: digital-rubix-ads
 description: Autonomous cross-network ads manager for Google Ads, Meta Ads, LinkedIn Ads, TikTok Ads, Amazon Ads, ChatGPT Ads, and Microsoft Ads powered by the Digital Rubix MCP server. Use when the user wants to audit performance, uncover wasted spend, research keywords, build full campaigns, manage budgets, or optimize creatives.
 ---
 
-Manage advertising campaigns across 7 networks (Google Ads, Meta Ads, LinkedIn Ads, TikTok Ads, Amazon Ads, ChatGPT Ads, and Microsoft Ads) using the Digital Rubix MCP server (253 production tools — Google Ads 88, Meta Ads 44, LinkedIn Ads 50, TikTok Ads 38, Amazon Ads 7, Microsoft Ads 4, ChatGPT Ads 3, Platform Utilities 19). Covers Google Search/PMax/Display/Demand Gen/YouTube, Meta Reels/Feed/Story/Lead-Gen, LinkedIn Sponsored Content & InMail, TikTok In-Feed & Spark Ads, Amazon Sponsored Products & Brands with ACOS optimization, Microsoft Bing search with LinkedIn targeting, and ChatGPT conversational placements.
+Manage advertising campaigns on Google Ads, Meta Ads, LinkedIn Ads and TikTok Ads using the Digital Rubix MCP server (Google Ads 88, Meta Ads 44, LinkedIn Ads 50, TikTok Ads 38 and 19 platform utilities; Amazon, Microsoft and ChatGPT Ads tools are not available yet — say so, never invent their data). Covers Google Search/PMax/Display/Demand Gen/YouTube, Meta Reels/Feed/Story/Lead-Gen, LinkedIn Sponsored Content & InMail, TikTok In-Feed & Spark Ads, Amazon Sponsored Products & Brands with ACOS optimization, Microsoft Bing search with LinkedIn targeting, and ChatGPT conversational placements.
 
 ## Required Workflow Rules
 
@@ -76,7 +76,7 @@ const AI_CLIENTS: ClientConfig[] = [
       },
       {
         title: "Authorize & Connect",
-        desc: 'Click "Add" then click "Connect". You will see a Digital Rubix authorization screen — confirm to link Claude to your 7 ad networks.',
+        desc: 'Click "Add" then click "Connect". You will see a Digital Rubix authorization screen — confirm to link Claude to your ad networks.',
       },
       {
         title: "Start Managing Ads",
@@ -218,7 +218,7 @@ const AI_CLIENTS: ClientConfig[] = [
       },
       {
         title: "Query Ads",
-        desc: "Prompt: 'gemini run \"Show my daily spend across all 7 ad platforms\"'.",
+        desc: "Prompt: 'gemini run \"Show my daily spend across all your ad platforms\"'.",
       },
     ],
     configSnippet: (url, key) =>

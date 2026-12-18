@@ -411,7 +411,7 @@ export default function DocsPage() {
             <div className="bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/60 dark:border-blue-900/50 rounded-2xl p-4 sm:p-6 mb-8 shadow-2xs">
               <h2 className="text-lg sm:text-xl font-bold text-zinc-900 dark:text-zinc-100 mt-0 mb-3 break-words">What is Digital Rubix?</h2>
               <p className="text-zinc-700 dark:text-zinc-300 leading-relaxed text-sm">
-                Digital Rubix is a hosted <strong>MCP (Model Context Protocol) server</strong> with <strong>253 production tools</strong> across 7 advertising networks: Google Ads, Meta Ads, LinkedIn Ads, TikTok Ads, Amazon Ads, ChatGPT Ads, and Microsoft Ads — plus a built-in <strong>Looker Studio link generator</strong> that opens pre-wired dashboards in one click. It connects your advertising accounts to modern AI assistants — Claude, Cursor, ChatGPT, Claude Code, Windsurf, Gemini CLI, and VS Code. Once connected, you can manage campaigns, audit wasted budget, and launch creatives through natural language.
+                Digital Rubix is a hosted <strong>MCP (Model Context Protocol) server</strong> with <strong>production tools</strong> for Google Ads, Meta Ads, LinkedIn Ads and TikTok Ads (Amazon Ads, ChatGPT Ads and Microsoft Ads are coming soon) — plus a built-in <strong>Looker Studio link generator</strong> that opens pre-wired dashboards in one click. It connects your advertising accounts to modern AI assistants — Claude, Cursor, ChatGPT, Claude Code, Windsurf, Gemini CLI, and VS Code. Once connected, you can manage campaigns, audit wasted budget, and launch creatives through natural language.
               </p>
             </div>
 

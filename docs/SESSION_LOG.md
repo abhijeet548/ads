@@ -276,6 +276,20 @@ broad scopes) with a new classic token with only "repo".
 - FOUND: microsoft_*, amazon_* and chatgpt_* tools (14) never called a real API and returned invented numbers /
   fake "created" results. They now return "not available yet" (no fake data). Real integrations = future work.
 
+## Session 18 Dec 2026 (morning) — deep system check
+- Server: load/memory/disk fine; ufw on; SSL valid to 1 Mar 2027; nightly backup OK; no pending security updates.
+- Fixed: deploys deleted the live web files while building (visitors got errors) → build into dist.next and swap;
+  measured 1 failed request (~1 s pm2 restart) in 131 during a deploy. dist.prev kept for rollback.
+- Fixed: app listened on all interfaces (ufw blocked it) → 127.0.0.1 only. fail2ban installed for SSH
+  (ignores 169.254.0.0/16 = Hostinger console). SSH still allows root password login: owner decision.
+- Security libs: removed unused Clerk/axios/MySQL/proxy deps; drizzle-orm 0.45.2; overrides for patched indirect
+  deps. pnpm audit 133 → 6 (0 critical); remaining high = zod 3 (needs zod 4 major upgrade, follow-up).
+- Verified: all 137 API routes refuse without login (except health/sign-in/sign-up/sign-out/webhook); MCP 401
+  without token; go-live gate blocks enable tools + status ENABLED/ACTIVE; google_apply_recommendation now gated too.
+- All 20 pages: 0 JS errors, 0 console errors, 0 failed requests (Chromium + WebKit).
+- Microsoft/Amazon/ChatGPT Ads shown as "Coming soon" (`adspirer/src/lib/coming-soon.ts`); marketing/docs/terms
+  no longer claim 7 working networks.
+
 ## Open items / next steps (updated 18 Dec 2026 night)
 1. Owner: change the admin password (gaurav@) — still the one shared in chat (verified it still works).
 2. Owner: replace the mirror GitHub token with a "repo"-only token in /root/.config/drx/mirror-token.

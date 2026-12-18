@@ -195,7 +195,7 @@ export default function BillingPage() {
           </Badge>
         </div>
         <p className="text-sm text-muted-foreground mt-1.5 max-w-2xl">
-          Scale your advertising workflows across 7 ad networks with predictable, transparent monthly quotas.
+          Scale your advertising workflows across Google, Meta, LinkedIn and TikTok with predictable, transparent monthly quotas.
         </p>
       </div>
 
@@ -302,7 +302,7 @@ export default function BillingPage() {
           <div>
             <h2 className="text-lg font-bold tracking-tight text-foreground">Compare All Plans</h2>
             <p className="text-xs text-muted-foreground mt-0.5">
-              All plans include complete access to 253 tools across all 7 advertising networks.
+              All plans include every tool for Google, Meta, LinkedIn and TikTok (Microsoft, Amazon and ChatGPT Ads coming soon).
             </p>
           </div>
 

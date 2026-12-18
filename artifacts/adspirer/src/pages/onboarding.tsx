@@ -1,4 +1,5 @@
 import { useState, useMemo } from "react";
+import { isComingSoon } from "@/lib/coming-soon";
 import { Link, useLocation } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -166,7 +167,7 @@ export default function OnboardingPage() {
   }, [connectedAccounts]);
 
   const connectedCount = connectedPlatforms.size;
-  const progressPercent = Math.round((connectedCount / AVAILABLE_PLATFORMS.length) * 100);
+  const progressPercent = Math.round((connectedCount / Math.max(1, AVAILABLE_PLATFORMS.filter((p) => !isComingSoon(p.id)).length)) * 100);
 
   // Connect mutation (tries live OAuth, falls back to direct simulate connect)
   const handleConnect = async (p: PlatformConfig) => {
@@ -403,6 +404,8 @@ export default function OnboardingPage() {
                         Disconnect
                       </Button>
                     </div>
+                  ) : isComingSoon(p.id) ? (
+                    <div className="w-full h-9 rounded-xl border border-dashed border-zinc-300 dark:border-zinc-700 flex items-center justify-center text-xs font-semibold text-zinc-500 dark:text-zinc-400">Coming soon</div>
                   ) : (
                     <Button
                       className="w-full h-9 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs shadow-2xs"

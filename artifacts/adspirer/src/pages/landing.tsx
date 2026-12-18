@@ -80,7 +80,7 @@ export default function LandingPage() {
             <Sparkles className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
             <span className="font-semibold">Universal MCP Server for Advertising</span>
             <span className="text-blue-400">·</span>
-            <span>253 Tools across 7 Networks</span>
+            <span>Google · Meta · LinkedIn · TikTok</span>
           </div>
 
           <h1 className="text-4xl sm:text-6xl md:text-7xl font-extrabold tracking-tight text-zinc-950 dark:text-white leading-[1.08] mb-6">

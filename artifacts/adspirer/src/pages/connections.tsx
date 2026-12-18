@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect } from "react";
+import { isComingSoon } from "@/lib/coming-soon";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -721,6 +722,8 @@ function PlatformCard({ platform, isConnected, account, onConnect, onDisconnect,
             >
               Disconnect
             </Button>
+          ) : isComingSoon(platform.id) ? (
+            <span className="inline-flex h-8 items-center rounded-lg border border-dashed border-zinc-300 dark:border-zinc-700 px-3 text-xs font-semibold text-zinc-500 dark:text-zinc-400 shrink-0" title="Not connected to this platform's API yet">Coming soon</span>
           ) : (
             <Button
               size="sm"
@@ -962,7 +965,7 @@ export default function ConnectionsPage() {
             </span>
           </div>
           <p className="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 mt-1">
-            Manage credentials, OAuth tokens, and MCP tool coverage across all 7 supported advertising channels.
+            Manage credentials, OAuth tokens, and MCP tool coverage across Google, Meta, LinkedIn and TikTok. Microsoft, Amazon and ChatGPT Ads are coming soon.
           </p>
         </div>
 
@@ -988,7 +991,7 @@ export default function ConnectionsPage() {
             })}
           </div>
           <Badge className="font-bold text-xs bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300 border-blue-200 dark:border-blue-800 px-3 py-1 rounded-xl">
-            {connectedCount} / {PLATFORMS.length} Connected
+            {connectedCount} / {PLATFORMS.filter((p) => !isComingSoon(p.id)).length} Connected
           </Badge>
         </div>
       </div>

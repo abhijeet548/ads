@@ -27,7 +27,7 @@ export default function AboutPage() {
           <div className="bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 rounded-2xl p-6 sm:p-8 shadow-2xs">
             <h2 className="text-xl sm:text-2xl font-bold text-zinc-900 dark:text-zinc-100 mb-3">Our Mission</h2>
             <p className="text-zinc-600 dark:text-zinc-300 text-base sm:text-lg leading-relaxed">
-              To make sophisticated cross-network ad campaign management accessible to every business &mdash; not just enterprises with seven-figure agency retainers. By connecting all 7 major advertising platforms to frontier AI agents via the open Model Context Protocol (MCP), we turn complex multi-channel management into natural, verified conversations.
+              To make sophisticated cross-network ad campaign management accessible to every business &mdash; not just enterprises with seven-figure agency retainers. By connecting the major advertising platforms to frontier AI agents via the open Model Context Protocol (MCP), we turn complex multi-channel management into natural, verified conversations.
             </p>
           </div>
 
@@ -41,7 +41,7 @@ export default function AboutPage() {
               Frontier AI assistants like Claude, ChatGPT, Cursor, and Gemini CLI possess extraordinary reasoning capabilities &mdash; but lack direct, authenticated access to execute actions in advertising accounts.
             </p>
             <p>
-              <strong>Digital Rubix Ads is that missing bridge.</strong> We provide 253 schema-validated MCP tools across all 7 platforms, allowing your favorite AI clients to audit wasted spend, create ad creatives, reallocate budgets, and launch full-funnel campaigns safely.
+              <strong>Digital Rubix Ads is that missing bridge.</strong> We provide schema-validated MCP tools for Google, Meta, LinkedIn and TikTok (Microsoft, Amazon and ChatGPT Ads coming soon), allowing your favorite AI clients to audit wasted spend, create ad creatives, reallocate budgets, and launch full-funnel campaigns safely.
             </p>
           </div>
 

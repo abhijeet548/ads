@@ -126,7 +126,7 @@ export default function SignInPage() {
             <div>
               <p className="font-semibold">Connecting Claude to Digital Rubix Ads</p>
               <p className="text-blue-700 dark:text-blue-300 mt-0.5 leading-relaxed">
-                Sign in to authorize Claude to read and execute actions on your 7 ad networks. You will be redirected back automatically.
+                Sign in to authorize Claude to read and execute actions on your connected ad networks. You will be redirected back automatically.
               </p>
             </div>
           </div>

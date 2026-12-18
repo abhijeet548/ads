@@ -398,7 +398,7 @@ export default function SettingsPage() {
         </CardHeader>
         <CardContent className="pt-4 space-y-3">
           <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-            Permanently delete your Digital Rubix account, revoke all 7 OAuth platform tokens, remove API keys, and erase campaign audit history. This action cannot be undone.
+            Permanently delete your Digital Rubix account, revoke all connected platform tokens, remove API keys, and erase campaign audit history. This action cannot be undone.
           </p>
 
           {!confirmDelete ? (

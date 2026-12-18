@@ -27,7 +27,7 @@ export default function TermsPage() {
             <section>
               <h2 className="text-base font-bold text-zinc-900 dark:text-zinc-100 mb-2">2. Description of Service</h2>
               <p>
-                Digital Rubix Ads provides an enterprise Model Context Protocol (MCP) server enabling conversational AI agents (Claude, ChatGPT, Cursor, Windsurf, Gemini CLI, Zed) to interface securely with 7 advertising networks: Google Ads, Meta Ads, LinkedIn Ads, TikTok Ads, Amazon Ads, ChatGPT Ads, and Microsoft Ads.
+                Digital Rubix Ads provides an enterprise Model Context Protocol (MCP) server enabling conversational AI agents (Claude, ChatGPT, Cursor, Windsurf, Gemini CLI, Zed) to interface securely with supported advertising networks (currently Google Ads, Meta Ads, LinkedIn Ads and TikTok Ads).
               </p>
             </section>
 

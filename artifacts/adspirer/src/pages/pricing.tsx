@@ -177,7 +177,7 @@ export default function PricingPage() {
           </span>
         </h1>
         <p className="text-sm sm:text-base text-muted-foreground max-w-xl mx-auto mb-8">
-          Every plan includes complete access to 253 tools across all 7 advertising networks.
+          Every plan includes every tool for Google, Meta, LinkedIn and TikTok (Microsoft, Amazon and ChatGPT Ads coming soon).
         </p>
 
         {/* Toggle */}

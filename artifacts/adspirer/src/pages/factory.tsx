@@ -1017,7 +1017,7 @@ function BriefForm() {
                 {myAccounts.map((a) => <option key={a.id} value={a.id}>{a.name && a.name !== a.id ? `${a.name} · ` : ""}{a.id}{a.currency ? ` · ${a.currency}` : ""}</option>)}
               </select>
             ) : <Input className="mt-1" placeholder={platform === "meta_ads" ? "act_…" : "10-digit customer ID"} value={values.adAccountId ?? ""} onChange={(e) => set("adAccountId", e.target.value)} />}
-            {!myAccounts.length && <span className="mt-1 block text-xs text-muted-foreground">No {PLATFORM_NAME[platform]} accounts loaded. Connect it under Ad Networks, or type the ID.</span>}
+            {!myAccounts.length && <span className="mt-1 block text-xs text-muted-foreground">No {PLATFORM_NAME[platform]} accounts loaded. Connect it under Setup → Ad accounts, or type the ID.</span>}
           </label>
         </div>
         <div className="grid gap-3 md:grid-cols-2">{BASIC_FIELDS.map((f) => field(f, true))}</div>

@@ -39,9 +39,9 @@ router.get("/connect", requireSession, (req, res) => {
 
 router.get("/callback", async (req, res) => {
   const { code, error, state } = req.query as Record<string, string>;
-  if (error) { res.redirect("/onboarding?error=microsoft_oauth_denied"); return; }
+  if (error) { res.redirect("/connections?error=microsoft_oauth_denied"); return; }
   if (!consumeOAuthState(req, "microsoft_ads", state)) {
-    res.redirect("/onboarding?error=microsoft_oauth_state");
+    res.redirect("/connections?error=microsoft_oauth_state");
     return;
   }
 
@@ -64,7 +64,7 @@ router.get("/callback", async (req, res) => {
     }
 
     const userId = req.session?.userId;
-    if (!userId) { res.redirect("/onboarding?error=not_authenticated"); return; }
+    if (!userId) { res.redirect("/connections?error=not_authenticated"); return; }
 
     const expiresAt = tokenData.expires_in ? new Date(Date.now() + tokenData.expires_in * 1000) : null;
     const encAccess = encryptToken(tokenData.access_token)!;
@@ -91,9 +91,9 @@ router.get("/callback", async (req, res) => {
       },
     });
 
-    res.redirect("/onboarding?connected=microsoft_ads");
+    res.redirect("/connections?connected=microsoft_ads");
   } catch (e: any) {
-    res.redirect("/onboarding?error=microsoft_oauth_failed");
+    res.redirect("/connections?error=microsoft_oauth_failed");
   }
 });
 

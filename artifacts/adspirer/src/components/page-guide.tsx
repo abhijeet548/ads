@@ -2,7 +2,7 @@ import { useEffect, useState, type ComponentType } from "react";
 import { useLocation, useSearch } from "wouter";
 import {
   ArrowDown, ArrowRight, BarChart3, Bell, BookOpen, Bot, Brain, CheckCircle2, ClipboardCheck, Eye, FileSpreadsheet, Film,
-  HelpCircle, Images, KeyRound, Layers, Link2, ListChecks, Lock, MessageSquare, MousePointerClick, PauseCircle, Pencil,
+  HelpCircle, KeyRound, Layers, Link2, ListChecks, Lock, MessageSquare, MousePointerClick, PauseCircle, Pencil,
   Plug, Power, Rocket, Search, Settings, Shield, ShieldCheck, Sparkles, Tag, Upload, UserPlus, Users, Wand2, X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -104,15 +104,6 @@ export const GUIDES: Record<string, Guide> = {
       { icon: Layers, term: "MCC / manager", meaning: "A Google account that holds client accounts. Campaigns go into client accounts, not the MCC." },
     ],
   },
-  "/onboarding": {
-    title: "Connect a new ad account",
-    what: "A short wizard to connect an ad platform for the first time.",
-    steps: [
-      { icon: Plug, title: "Choose platform", text: "Google Ads or Meta." },
-      { icon: Lock, title: "Sign in", text: "Approve access in the Google / Meta window." },
-      { icon: CheckCircle2, title: "Done", text: "Your accounts appear in Ad accounts and in the chat." },
-    ],
-  },
   "/skills": {
     title: "AI rules & memory",
     what: "Your business rules the AI always follows: brand voice, true project facts, words to avoid, how to talk to you.",
@@ -147,8 +138,8 @@ export const GUIDES: Record<string, Guide> = {
     what: "Your name, password and security.",
     steps: [
       { icon: Pencil, title: "Edit profile", text: "Change your name." },
-      { icon: Lock, title: "Password", text: "Change it from the account menu (top right)." },
-      { icon: KeyRound, title: "API keys", text: "Only for connecting other AI apps (Claude, ChatGPT)." },
+      { icon: Lock, title: "Password", text: "Change password (same as in the account menu, top right)." },
+      { icon: Users, title: "Leaving?", text: "Your admin removes access on the Team page; your work stays." },
     ],
   },
   "/prompts": {
@@ -173,16 +164,14 @@ export const GUIDES: Record<string, Guide> = {
     title: "Administration",
     what: "Owner controls: users, platform keys, logs and health. Day-to-day work does not need this page.",
     steps: [
-      { icon: Users, title: "Users", text: "Who can sign in; add or remove people." },
+      { icon: Users, title: "Users", text: "Who can sign in (view only). Add or remove people in Team." },
       { icon: KeyRound, title: "Keys & integrations", text: "Google / Meta app keys. Removing a key switches that platform off." },
-      { icon: Eye, title: "Logs and health", text: "Activity log, campaign log, login expiry, alerts." },
+      { icon: Eye, title: "Logs and health", text: "Activity log, AI tools list, login expiry, alerts." },
     ],
     terms: [
       { icon: Bell, term: "Alerts", meaning: "Send a message to everyone's bell." },
       { icon: ListChecks, term: "Activity log", meaning: "Every tool the AI used, when, and if it worked." },
       { icon: Bot, term: "AI tools list", meaning: "All tools the AI can use (always in sync with the prompt library)." },
-      { icon: Layers, term: "Campaign log", meaning: "Campaigns created through the panel, with their IDs." },
-      { icon: Images, term: "Images & files", meaning: "Assets in the connected ad accounts." },
       { icon: Lock, term: "Login expiry", meaning: "When each platform login needs renewing." },
     ],
   },

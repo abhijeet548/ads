@@ -14,7 +14,7 @@ import { Copy, Menu, Bot, Film, FileText, Image as ImageIcon, Loader2, Paperclip
 import { VoiceButton } from "@/components/voice";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { BulkPanel, ScopeBar, ScopePicker, type ChatScope } from "@/components/chat-scope";
-import { CHAT_ACCEPT, MediaLibrary, MediaThumb, ProjectBadge, fileProblem, isMedia, isVideo, setFileProject, uploadFile, useRecentProjects } from "@/components/media-files";
+import { CHAT_ACCEPT, MediaThumb, ProjectBadge, fileProblem, isMedia, isVideo, setFileProject, uploadFile, useRecentProjects } from "@/components/media-files";
 import { Input } from "@/components/ui/input";
 
 // ───────────── API ─────────────
@@ -523,9 +523,9 @@ function Uploads() {
     <div className="space-y-3 rounded-lg border bg-card p-4">
       <div>
         <div className="font-medium">4. Photos and videos for ads</div>
-        <p className="text-sm text-muted-foreground">Ad platforms need links to your files. Upload them here with the project they are for; then tell Claude "use my uploaded &lt;project&gt; photos". A file is only ever used for its own project.</p>
+        <p className="text-sm text-muted-foreground">Ad platforms need links to your files. Upload them in the Library with the project they are for; then tell Claude "use my uploaded &lt;project&gt; photos". A file is only ever used for its own project.</p>
+        <Button size="sm" variant="outline" className="mt-2" onClick={() => { window.history.pushState(null, "", "/library"); window.dispatchEvent(new PopStateEvent("popstate")); }}>Open the Library</Button>
       </div>
-      <MediaLibrary />
     </div>
   );
 }

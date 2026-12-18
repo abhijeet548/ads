@@ -101,7 +101,7 @@ export default function PromptsPage() {
         .map((g) => ({ id: g.platform, name: PLATFORM_META[g.platform].name, Icon: PLATFORM_META[g.platform].Icon, prompts: g.prompts })),
     [data],
   );
-  const [activeTab, setActiveTab] = useState("google_ads");
+  const [activeTab, setActiveTab] = useState(() => new URLSearchParams(window.location.search).get("p") || "google_ads");
   const [activeCategory, setActiveCategory] = useState("All");
   const [search, setSearch] = useState("");
   const [copiedAll, setCopiedAll] = useState(false);

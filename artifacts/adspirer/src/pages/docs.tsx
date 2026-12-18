@@ -64,7 +64,7 @@ const PLATFORM_DOCS = [
       { adminOnly: true, title: "Create OAuth 2.0 Credentials in Google Cloud", desc: "Go to console.cloud.google.com → APIs & Services → Credentials → Create Credentials → OAuth 2.0 Client ID. Choose 'Web application'. Add the Digital Rubix callback URL as an authorized redirect URI.", note: "Authorized redirect URI: https://yourdomain.com/api/oauth/google/callback" },
       { adminOnly: true, title: "Enable the Google Ads API", desc: "In the Google Cloud Console, go to APIs & Services → Library, search for 'Google Ads API', and enable it for your project." },
       { adminOnly: true, title: "Add secrets to your environment", desc: "In Admin → Integrations, add: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_ADS_DEVELOPER_TOKEN. These come from the OAuth credentials and the API Center page." },
-      { title: "Connect in Dashboard", desc: "Go to your Digital Rubix dashboard → Ad Networks → Onboarding Wizard or Connected Accounts → Google Ads → Connect. Authorize access. You can connect multiple accounts." },
+      { title: "Connect in Dashboard", desc: "In the panel go to Setup → Ad accounts → Google Ads → Connect. Authorize access. You can connect multiple accounts." },
       { title: "Test with your AI", desc: 'Ask your AI: "List my Google Ads campaigns" — you should see real campaign data returned.' },
     ],
     scopes: ["https://www.googleapis.com/auth/adwords", "openid", "email", "profile"],
@@ -80,7 +80,7 @@ const PLATFORM_DOCS = [
       { adminOnly: true, title: "Add the Marketing API product", desc: "In your app dashboard, click 'Add Product' and select Marketing API. This gives your app access to create and manage ads.", note: "You need a verified Meta Business account to add the Marketing API." },
       { adminOnly: true, title: "Configure Facebook Login redirect", desc: "Go to Facebook Login → Settings. Add your callback URL to 'Valid OAuth Redirect URIs'.", note: "Callback URL: https://yourdomain.com/api/oauth/meta/callback" },
       { adminOnly: true, title: "Add App ID and App Secret to secrets", desc: "From the app dashboard, copy App ID and App Secret. Add them in Admin → Integrations as META_APP_ID and META_APP_SECRET." },
-      { title: "Connect in Dashboard", desc: "Go to Dashboard → Ad Networks → Meta Ads → Connect. Authorize access to your Facebook Pages and ad accounts." },
+      { title: "Connect in Dashboard", desc: "In the panel go to Setup → Ad accounts → Meta Ads → Connect. Authorize access to your Facebook Pages and ad accounts." },
       { title: "Test with your AI", desc: 'Ask: "List my Meta ad campaigns" to verify the connection.' },
     ],
     scopes: ["ads_management", "ads_read", "business_management", "read_insights"],
@@ -95,7 +95,7 @@ const PLATFORM_DOCS = [
       { adminOnly: true, title: "Request Marketing Developer Platform access", desc: "Under Products in your app, request 'Marketing Developer Platform'. LinkedIn reviews these manually.", note: "This can take 1–5 business days. Describe your use case clearly: managing your own ad campaigns via an AI assistant." },
       { adminOnly: true, title: "Add OAuth redirect URL", desc: "In the Auth tab, add your callback URL.", note: "Callback URL: https://yourdomain.com/api/oauth/linkedin/callback" },
       { adminOnly: true, title: "Copy Client ID and Secret", desc: "From the Auth tab, copy Client ID and Client Secret. Add in Admin → Integrations as LINKEDIN_CLIENT_ID and LINKEDIN_CLIENT_SECRET." },
-      { title: "Connect in Dashboard", desc: "Go to Dashboard → Ad Networks → LinkedIn Ads → Connect. Authorize Digital Rubix to access your Campaign Manager." },
+      { title: "Connect in Dashboard", desc: "In the panel go to Setup → Ad accounts → LinkedIn Ads → Connect. Authorize Digital Rubix to access your Campaign Manager." },
       { title: "Test with your AI", desc: 'Ask: "Show my LinkedIn Ads campaigns" to verify.' },
     ],
     scopes: ["r_ads", "rw_ads", "r_ads_reporting"],
@@ -110,7 +110,7 @@ const PLATFORM_DOCS = [
       { adminOnly: true, title: "Apply for Marketing API access", desc: "In your app settings, apply for the Marketing API. Fill in your business info and use case.", note: "TikTok reviews Marketing API applications — it can take 3–7 business days." },
       { adminOnly: true, title: "Configure the redirect URL", desc: "Add your callback URL in the app settings.", note: "Callback URL: https://yourdomain.com/api/oauth/tiktok/callback" },
       { adminOnly: true, title: "Get App ID and Secret", desc: "Copy App ID and App Secret from your developer app. Add in Admin → Integrations as TIKTOK_APP_ID and TIKTOK_APP_SECRET." },
-      { title: "Connect in Dashboard", desc: "Go to Dashboard → Ad Networks → TikTok Ads → Connect. Authorize Digital Rubix to access your TikTok Ads Manager." },
+      { title: "Connect in Dashboard", desc: "In the panel go to Setup → Ad accounts → TikTok Ads → Connect. Authorize Digital Rubix to access your TikTok Ads Manager." },
       { title: "Test with your AI", desc: 'Ask: "List my TikTok Ads campaigns" to verify.' },
     ],
     scopes: ["advertiser_read", "advertiser_write", "report_read"],
@@ -123,7 +123,7 @@ const PLATFORM_DOCS = [
     steps: [
       { adminOnly: true, title: "Create Amazon Advertising Developer Account", desc: "Go to advertising.amazon.com and register for the Amazon Ads API." },
       { adminOnly: true, title: "Create LwA (Login with Amazon) App", desc: "Set up OAuth client credentials in the Amazon Developer Console with your callback URL.", note: "Callback URL: https://yourdomain.com/api/oauth/amazon/callback" },
-      { title: "Connect in Dashboard", desc: "Go to Dashboard → Ad Platforms → Amazon Ads → Connect. Authorize Digital Rubix to access your Sponsored Products & Brands." },
+      { title: "Connect in Dashboard", desc: "In the panel go to Setup → Ad accounts → Amazon Ads → Connect. Authorize Digital Rubix to access your Sponsored Products & Brands." },
       { title: "Test with your AI", desc: 'Ask: "What is my Amazon Ads ACOS and top search terms this month?" to verify.' },
     ],
     scopes: ["advertising::campaign_management"],
@@ -146,7 +146,7 @@ const PLATFORM_DOCS = [
     color: "border-cyan-200 bg-cyan-50 dark:border-cyan-900/60 dark:bg-cyan-950/40",
     steps: [
       { adminOnly: true, title: "Create Microsoft Advertising Developer Token", desc: "Go to developer.microsoftadvertising.com and obtain a developer token for Bing Ads." },
-      { title: "Connect in Dashboard", desc: "Go to Dashboard → Ad Platforms → Microsoft Ads → Connect. Authorize your Bing search account." },
+      { title: "Connect in Dashboard", desc: "In the panel go to Setup → Ad accounts → Microsoft Ads → Connect. Authorize your Bing search account." },
       { title: "Test with your AI", desc: 'Ask: "List my Bing search campaigns and LinkedIn audience targeting" to verify.' },
     ],
     scopes: ["msads.manage"],
@@ -162,7 +162,7 @@ const AI_CLIENT_DOCS = [
       { title: "Sign in to Claude.ai", desc: "Go to claude.ai and sign in to your account." },
       { title: "Open Settings → Integrations", desc: "Click your profile picture → Settings → Integrations." },
       { title: "Add MCP Server", desc: "Click 'Add MCP server'. Enter a name like 'Digital Rubix Ads Suite'." },
-      { title: "Enter your MCP Server URL", desc: "Paste your MCP server URL from Dashboard → MCP Setup." },
+      { title: "Enter your MCP Server URL", desc: "Paste your MCP server URL from Advanced → Use from Claude / ChatGPT." },
       { title: "Add the Authorization header", desc: "In the Authentication section, add a header: Key = Authorization, Value = Bearer YOUR_API_KEY" },
       { title: "Save and verify", desc: "Click Save. The integration will appear in your connected list." },
       { title: "Start using", desc: 'Ask Claude: "List my Google Ads campaigns" to test. You should see real data.' },
@@ -181,7 +181,7 @@ const AI_CLIENT_DOCS = [
       { title: "Verify installation", desc: "Run: claude mcp list — you should see 'digitalrubix' in the list." },
       { title: "Use in sessions", desc: 'In any Claude Code session, ask: "Show me my Meta Ads performance for last week"' },
     ],
-    note: "Replace YOUR_API_KEY with the API key from your Dashboard → API Keys.",
+    note: "Replace YOUR_API_KEY with the API key from your Advanced → Use from Claude / ChatGPT.",
     example: "claude -p 'Pause all Google Ads campaigns with ROAS below 1.5x and list them'",
     configSnippet: null,
   },
@@ -389,9 +389,9 @@ export default function DocsPage() {
             <div className="space-y-3 mb-8">
               {[
                 "Get a login from your admin (Team), then sign in at digitalrubix.co",
-                "Go to Dashboard → Ad Networks and connect at least one ad account via OAuth",
-                "Go to Dashboard → API Keys and create an API key",
-                "Go to Dashboard → AI Client Setup, pick your AI client (Claude, Claude Code, ChatGPT, Cursor, Gemini CLI, Windsurf, VS Code, Cline, or Zed), and follow the steps",
+                "Go to Setup → Ad accounts and connect at least one ad account via OAuth",
+                "Go to Advanced → Use from Claude / ChatGPT and create an API key",
+                "Go to Advanced → Use from Claude / ChatGPT, pick your AI client (Claude, Claude Code, ChatGPT, Cursor, Gemini CLI, Windsurf, VS Code, Cline, or Zed), and follow the steps",
                 'Ask your AI: "List my Google Ads campaigns" to confirm it works',
               ].map((text, i) => (
                 <div key={i} className="flex items-start gap-3">
@@ -598,7 +598,7 @@ export default function DocsPage() {
           {/* API REFERENCE */}
           <section id="api-reference" className="mb-16 scroll-mt-20">
             <h2 className="text-2xl font-bold text-foreground mb-2">API Reference</h2>
-            <p className="text-muted-foreground mb-6 text-sm">Technical details about authentication and plan limits.</p>
+            <p className="text-muted-foreground mb-6 text-sm">Technical details about authentication. Internal tool: no plans, prices or usage limits.</p>
 
             <div className="space-y-6">
               <div className="bg-card border border-border rounded-2xl p-6 shadow-2xs">
@@ -619,65 +619,6 @@ export default function DocsPage() {
                 </div>
               </div>
 
-              <div className="bg-card border border-border rounded-2xl p-6 shadow-2xs">
-                <h3 className="font-semibold text-foreground mb-4">Tool Call Limits by Plan</h3>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="border-b border-border">
-                        <th className="text-left py-2.5 text-muted-foreground font-semibold text-xs uppercase tracking-wider">Plan</th>
-                        <th className="text-left py-2.5 text-muted-foreground font-semibold text-xs uppercase tracking-wider">Tool Calls/Month</th>
-                        <th className="text-left py-2.5 text-muted-foreground font-semibold text-xs uppercase tracking-wider">Price</th>
-                        <th className="text-left py-2.5 text-muted-foreground font-semibold text-xs uppercase tracking-wider">Best for</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border">
-                      {[
-                        { plan: "Free",  calls: "15",    price: "$0",    for: "Testing and evaluation" },
-                        { plan: "Plus",  calls: "150",   price: "$49",   for: "Individual advertisers" },
-                        { plan: "Pro",   calls: "600",   price: "$99",   for: "Active marketers" },
-                        { plan: "Max",   calls: "3,000", price: "$199",  for: "Agencies & power users" },
-                      ].map((row) => (
-                        <tr key={row.plan}>
-                          <td className="py-3 font-semibold text-foreground">{row.plan}</td>
-                          <td className="py-3 text-foreground/85">{row.calls}</td>
-                          <td className="py-3 text-foreground/85 font-medium">{row.price}/mo</td>
-                          <td className="py-3 text-muted-foreground text-xs">{row.for}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                <p className="text-xs text-muted-foreground mt-3">Tool calls reset on the 1st of each month. Unused calls do not roll over.</p>
-              </div>
-
-              <div className="bg-card border border-border rounded-2xl p-6 shadow-2xs">
-                <h3 className="font-semibold text-foreground mb-4">What counts as a tool call?</h3>
-                <div className="grid md:grid-cols-2 gap-4 text-sm">
-                  <div>
-                    <p className="font-semibold text-emerald-700 dark:text-emerald-400 mb-2">✅ Counts as 1 tool call:</p>
-                    <ul className="space-y-1.5 text-muted-foreground text-xs sm:text-sm">
-                      <li>• Fetching campaign performance data</li>
-                      <li>• Pausing or enabling a campaign</li>
-                      <li>• Creating a new ad campaign</li>
-                      <li>• Updating a campaign budget</li>
-                      <li>• Listing keywords or ad sets</li>
-                      <li>• Fetching analytics reports</li>
-                    </ul>
-                  </div>
-                  <div>
-                    <p className="font-semibold text-rose-600 dark:text-rose-400 mb-2">❌ Does NOT count:</p>
-                    <ul className="space-y-1.5 text-muted-foreground text-xs sm:text-sm">
-                      <li>• AI reasoning/thinking (tokens)</li>
-                      <li>• Failed/errored requests</li>
-                      <li>• Rate-limited requests</li>
-                      <li>• Connecting/disconnecting accounts</li>
-                      <li>• Viewing your dashboard</li>
-                      <li>• Generating API keys</li>
-                    </ul>
-                  </div>
-                </div>
-              </div>
             </div>
           </section>
 
@@ -689,11 +630,11 @@ export default function DocsPage() {
               {[
                 { q: "Is my ad account data secure?", a: "Yes. We use OAuth 2.0 exclusively — we never see your passwords. Access tokens are encrypted at rest using AES-256. You can revoke access at any time." },
                 { q: "Can I connect multiple ad accounts per platform?", a: "Yes. You can connect multiple accounts per platform. For example, if you manage multiple Google Ads accounts, connect all of them and your AI can query any of them." },
-                { q: "Does the AI have write access to my ad accounts?", a: "Write access depends on which OAuth scopes you authorize during the connect flow. You can grant read-only access if you prefer not to allow writes." },
+                { q: "Can the AI spend money on its own?", a: "No. Everything the AI builds is created PAUSED. Only you switch a campaign on, yourself, in Google Ads or Meta. Changes to running campaigns wait for your approval." },
                 { q: "Which AI assistants support MCP?", a: "Any MCP-compatible AI. Today we ship one-click setup for 9 clients: Claude (claude.ai), Claude Code, ChatGPT (Plus/Pro via Connectors), Cursor, Gemini CLI, Windsurf, VS Code (Copilot), Cline, and Zed." },
-                { q: "Can I revoke access at any time?", a: "Yes. Go to Dashboard → Ad Platforms and click Disconnect. You can also revoke access directly from the ad platform's security settings." },
-                { q: "Do tool calls reset monthly?", a: "Yes. Your count resets on the 1st of each calendar month. Unused calls do not roll over." },
-                { q: "How do I get support?", a: "Use the support chat in your Dashboard. You can also check this documentation for step-by-step guides." },
+                { q: "Can I revoke access at any time?", a: "Yes. Go to Setup → Ad accounts and click Disconnect. You can also revoke access directly from the ad platform's security settings." },
+                { q: "Is there a usage limit or a fee?", a: "No. This is our internal tool: no plans, no fees, no usage limits. Ad spend is billed by Google / Meta to the ad account, in its own currency (₹)." },
+                { q: "How do I get support?", a: "Ask the Ads Assistant (chat) or press the ? button on any page for a picture guide. For access or keys, contact your admin." },
               ].map((item, i) => (
                 <div key={i} className="bg-card border border-border rounded-2xl p-6 shadow-2xs">
                   <h3 className="font-semibold text-foreground mb-2">{item.q}</h3>

@@ -24,7 +24,7 @@ function noAccount() {
   return {
     content: [{
       type: "text" as const,
-      text: platformEnabled("amazon_ads") ? "No Amazon Ads account connected. Visit your dashboard or /onboarding to connect Amazon Ads." : platformOffMessage("amazon_ads"),
+      text: platformEnabled("amazon_ads") ? "No Amazon Ads account connected. Go to Setup → Ad accounts to connect Amazon Ads." : platformOffMessage("amazon_ads"),
     }],
     isError: true,
   };

@@ -126,7 +126,7 @@ function getBreadcrumb(path: string, searchStr?: string): { section: string; tit
   }
   const crumbs: [string, string, string][] = [
     ["/dashboard", "Work", "Performance"], ["/factory", "Work", "Campaigns"], ["/chat", "Work", "Ads Assistant"], ["/library", "Work", "Library"],
-    ["/onboarding", "Setup", "Connect an ad account"], ["/connections", "Setup", "Ad accounts"], ["/skills", "Setup", "AI rules & memory"], ["/team", "Setup", "Team"],
+    ["/connections", "Setup", "Ad accounts"], ["/skills", "Setup", "AI rules & memory"], ["/team", "Setup", "Team"],
     ["/settings", "Account", "My account"], ["/docs", "Account", "Help"],
     ["/prompts", "Advanced", "Prompt library"], ["/setup", "Advanced", "Use from Claude / ChatGPT"],
   ];

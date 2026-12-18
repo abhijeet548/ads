@@ -27,10 +27,10 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 /** Plain names shown on screen (the internal tab ids and URLs stay the same). */
 const TAB_LABEL: Record<string, string> = {
   "Payment Settings": "Payment setup", Integrations: "Keys & integrations",
-  "Tool Calls": "Activity log", "MCP Tools": "AI tools list", "Campaign Log": "Campaign log", "Asset Library": "Images & files",
+  "Tool Calls": "Activity log", "MCP Tools": "AI tools list",
   "Token Expiry": "Login expiry",
 };
-const TABS = ["Overview", "Users", "Integrations", "Alerts", "Tool Calls", "MCP Tools", "Campaign Log", "Asset Library", "Token Expiry"] as const;
+const TABS = ["Overview", "Users", "Integrations", "Alerts", "Tool Calls", "MCP Tools", "Token Expiry"] as const;
 type Tab = typeof TABS[number];
 
 const PLATFORM_ICONS: Record<string, string> = {
@@ -190,45 +190,24 @@ function OverviewTab() {
 }
 
 function UsersTab() {
-  const { toast } = useToast();
-  const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const [offset, setOffset] = useState(0);
   const limit = 20;
-  const [confirmDeleteUser, setConfirmDeleteUser] = useState<{ id: string; email: string } | null>(null);
-  const [setPasswordUser, setSetPasswordUser] = useState<{ id: string; email: string } | null>(null);
-  const [newPasswordValue, setNewPasswordValue] = useState("");
-  const [showNewPassword, setShowNewPassword] = useState(false);
-
-  const setPasswordMutation = useMutation({
-    mutationFn: ({ id, newPassword }: { id: string; newPassword: string }) =>
-      apiFetch(`/api/admin/users/${id}/password`, {
-        method: "PATCH",
-        body: JSON.stringify({ newPassword }),
-      }).then((r) => r.json()),
-    onSuccess: (result) => {
-      if (result.error) { toast({ title: result.error, variant: "destructive" }); }
-      else { toast({ title: "Password updated" }); setSetPasswordUser(null); setNewPasswordValue(""); }
-    },
-    onError: () => toast({ title: "Failed to update password", variant: "destructive" }),
-  });
-
   const { data, isLoading } = useQuery({
     queryKey: ["admin", "users", search, offset],
     queryFn: () => apiFetch(`/api/admin/users?search=${encodeURIComponent(search)}&limit=${limit}&offset=${offset}`).then((r) => r.json()),
   });
-
-  const deleteMutation = useMutation({
-    mutationFn: (id: string) => apiFetch(`/api/admin/users/${id}`, { method: "DELETE" }),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["admin"] }); toast({ title: "User deleted" }); },
-  });
-
   const total = data?.total ?? 0;
   const totalPages = Math.ceil(total / limit);
   const currentPage = Math.floor(offset / limit) + 1;
 
   return (
     <div className="space-y-4">
+      {/* One place to manage people: the Team page. This tab is the read-only overview. */}
+      <div className="flex flex-col gap-3 rounded-xl border border-primary/30 bg-primary/5 p-3 text-sm sm:flex-row sm:items-center">
+        <p className="flex-1 text-muted-foreground">Everyone who can sign in. To <b className="text-foreground">add, reset a password or remove</b> someone, use the Team page.</p>
+        <Button size="sm" className="shrink-0" onClick={() => { window.history.pushState(null, "", "/team"); window.dispatchEvent(new PopStateEvent("popstate")); }}>Manage people in Team</Button>
+      </div>
       <div className="flex items-center gap-3">
         <div className="relative flex-1 max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
@@ -246,12 +225,11 @@ function UsersTab() {
                 <th className="px-4 py-3 font-medium text-muted-foreground">Connected</th>
                 <th className="px-4 py-3 font-medium text-muted-foreground">AI actions (month)</th>
                 <th className="px-4 py-3 font-medium text-muted-foreground">Joined</th>
-                <th className="px-4 py-3 font-medium text-muted-foreground w-20"></th>
               </tr>
             </thead>
             <tbody>
               {isLoading ? (
-                <tr><td colSpan={5} className="px-4 py-8 text-center text-muted-foreground">Loading…</td></tr>
+                <tr><td colSpan={4} className="px-4 py-8 text-center text-muted-foreground">Loading…</td></tr>
               ) : (data?.users ?? []).map((u: any) => (
                 <tr key={u.id} className="border-b last:border-0 hover:bg-muted/30 transition-colors">
                   <td className="px-4 py-3">
@@ -266,29 +244,8 @@ function UsersTab() {
                       {(u.connectedPlatforms ?? []).length === 0 && <span className="text-muted-foreground">—</span>}
                     </div>
                   </td>
-                  <td className="px-4 py-3">
-                    <span className="text-sm">{u.toolCallsThisMonth}</span>
-                  </td>
-                  <td className="px-4 py-3 text-muted-foreground text-xs">
-                    {new Date(u.createdAt).toLocaleDateString()}
-                  </td>
-                  <td className="px-4 py-3 flex gap-1">
-                    <Button
-                      size="sm" variant="ghost"
-                      className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
-                      title="Set password"
-                      onClick={() => { setSetPasswordUser({ id: u.id, email: u.email }); setNewPasswordValue(""); setShowNewPassword(false); }}
-                    >
-                      <Key className="w-3.5 h-3.5" />
-                    </Button>
-                    <Button
-                      size="sm" variant="ghost"
-                      className="h-7 w-7 p-0 text-destructive hover:text-destructive hover:bg-destructive/10"
-                      onClick={() => setConfirmDeleteUser({ id: u.id, email: u.email })}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </Button>
-                  </td>
+                  <td className="px-4 py-3"><span className="text-sm">{u.toolCallsThisMonth}</span></td>
+                  <td className="px-4 py-3 text-muted-foreground text-xs">{new Date(u.createdAt).toLocaleDateString()}</td>
                 </tr>
               ))}
             </tbody>
@@ -309,62 +266,6 @@ function UsersTab() {
           </div>
         </div>
       )}
-
-      <Dialog open={!!setPasswordUser} onOpenChange={(open) => { if (!open) { setSetPasswordUser(null); setNewPasswordValue(""); } }}>
-        <DialogContent className="max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Set password</DialogTitle>
-            <DialogDescription className="truncate">
-              {setPasswordUser?.email}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-3 py-1">
-            <div className="relative">
-              <Input
-                type={showNewPassword ? "text" : "password"}
-                value={newPasswordValue}
-                onChange={(e) => setNewPasswordValue(e.target.value)}
-                placeholder="New password (min 8 characters)"
-                className="pr-9"
-                onKeyDown={(e) => { if (e.key === "Enter" && newPasswordValue.length >= 8) setPasswordMutation.mutate({ id: setPasswordUser!.id, newPassword: newPasswordValue }); }}
-              />
-              <button type="button" className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground" onClick={() => setShowNewPassword((v) => !v)}>
-                {showNewPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-              </button>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" size="sm" onClick={() => { setSetPasswordUser(null); setNewPasswordValue(""); }}>Cancel</Button>
-            <Button
-              size="sm"
-              disabled={newPasswordValue.length < 8 || setPasswordMutation.isPending}
-              onClick={() => setPasswordMutation.mutate({ id: setPasswordUser!.id, newPassword: newPasswordValue })}
-            >
-              {setPasswordMutation.isPending ? "Saving…" : "Set Password"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <AlertDialog open={!!confirmDeleteUser} onOpenChange={(open) => { if (!open) setConfirmDeleteUser(null); }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete user?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This will permanently delete <span className="font-medium">{confirmDeleteUser?.email}</span> and all their data. This cannot be undone.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              onClick={() => { if (confirmDeleteUser) { deleteMutation.mutate(confirmDeleteUser.id); setConfirmDeleteUser(null); } }}
-            >
-              Delete user
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   );
 }
@@ -1121,177 +1022,6 @@ function IntegrationsTab() {
   );
 }
 
-function CampaignLogTab() {
-  const [platform, setPlatform] = useState("all");
-  const [offset, setOffset] = useState(0);
-  const limit = 50;
-
-  const { data, isLoading } = useQuery({
-    queryKey: ["admin", "campaigns", platform, offset],
-    queryFn: () => {
-      const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
-      if (platform !== "all") params.set("platform", platform);
-      return apiFetch(`/api/admin/campaigns?${params}`).then((r) => r.json());
-    },
-    refetchInterval: 30000,
-  });
-
-  const STEP_LABELS: Record<string, string> = {
-    none: "Draft",
-    campaign: "Campaign Created",
-    ad_group: "Ad Group Added",
-    creative: "Creative Added",
-    published: "Published",
-  };
-
-  return (
-    <div className="space-y-4">
-      <div className="flex items-center gap-3">
-        <Select value={platform} onValueChange={(v) => { setPlatform(v); setOffset(0); }}>
-          <SelectTrigger className="w-40 h-8 text-xs"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All platforms</SelectItem>
-            <SelectItem value="google_ads">Google Ads</SelectItem>
-            <SelectItem value="meta_ads">Meta Ads</SelectItem>
-            <SelectItem value="linkedin_ads">LinkedIn Ads</SelectItem>
-            <SelectItem value="tiktok_ads">TikTok Ads</SelectItem>
-            <SelectItem value="amazon_ads">Amazon Ads</SelectItem>
-            <SelectItem value="chatgpt_ads">ChatGPT Ads</SelectItem>
-            <SelectItem value="microsoft_ads">Microsoft Ads</SelectItem>
-          </SelectContent>
-        </Select>
-        <span className="text-xs text-muted-foreground">{data?.total ?? 0} campaign drafts</span>
-      </div>
-
-      <Card>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b text-left">
-                <th className="px-4 py-3 font-medium text-muted-foreground">Platform</th>
-                <th className="px-4 py-3 font-medium text-muted-foreground">User</th>
-                <th className="px-4 py-3 font-medium text-muted-foreground">Status</th>
-                <th className="px-4 py-3 font-medium text-muted-foreground">Step</th>
-                <th className="px-4 py-3 font-medium text-muted-foreground">Created</th>
-                <th className="px-4 py-3 font-medium text-muted-foreground">Updated</th>
-              </tr>
-            </thead>
-            <tbody>
-              {isLoading ? (
-                <tr><td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">Loading…</td></tr>
-              ) : (data?.campaigns ?? []).length === 0 ? (
-                <tr><td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">No campaign drafts yet</td></tr>
-              ) : (data?.campaigns ?? []).map((c: any) => (
-                <tr key={c.id} className="border-b last:border-0 hover:bg-muted/30">
-                  <td className="px-4 py-2.5">
-                    <span className="text-base">{PLATFORM_ICONS[c.platform] ?? "📊"}</span>
-                    <span className="text-xs text-muted-foreground ml-1.5">{c.platform?.replace("_ads", "")}</span>
-                  </td>
-                  <td className="px-4 py-2.5 text-xs text-muted-foreground">{c.userEmail ?? c.userId}</td>
-                  <td className="px-4 py-2.5">
-                    <Badge className={cn("text-[10px]", (c.status === "live" || c.status === "published") ? "bg-green-500/20 text-green-600 dark:text-green-300" : (c.status === "failed" || c.status === "error") ? "bg-red-500/20 text-red-600 dark:text-red-300" : "bg-amber-500/20 text-amber-600 dark:text-amber-300")}>
-                      {c.status}
-                    </Badge>
-                  </td>
-                  <td className="px-4 py-2.5 text-xs">{STEP_LABELS[c.stepCompleted] ?? c.stepCompleted}</td>
-                  <td className="px-4 py-2.5 text-xs text-muted-foreground whitespace-nowrap">{new Date(c.createdAt).toLocaleDateString()}</td>
-                  <td className="px-4 py-2.5 text-xs text-muted-foreground whitespace-nowrap">{new Date(c.updatedAt).toLocaleDateString()}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Card>
-
-      {(data?.total ?? 0) > limit && (
-        <div className="flex gap-2 justify-end">
-          <Button size="sm" variant="outline" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - limit))}>
-            <ChevronLeft className="w-4 h-4" />
-          </Button>
-          <Button size="sm" variant="outline" disabled={offset + limit >= (data?.total ?? 0)} onClick={() => setOffset(offset + limit)}>
-            <ChevronRight className="w-4 h-4" />
-          </Button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function AssetLibraryTab() {
-  const [offset, setOffset] = useState(0);
-  const limit = 50;
-
-  const { data, isLoading } = useQuery({
-    queryKey: ["admin", "assets", offset],
-    queryFn: () => apiFetch(`/api/admin/assets?limit=${limit}&offset=${offset}`).then((r) => r.json()),
-    refetchInterval: 60000,
-  });
-
-  const ASSET_ICONS: Record<string, React.ReactNode> = {
-    image: <Image className="w-3.5 h-3.5 text-blue-500" />,
-    video: <FileVideo className="w-3.5 h-3.5 text-purple-500" />,
-  };
-
-  return (
-    <div className="space-y-4">
-      <div className="flex items-center gap-3">
-        <span className="text-xs text-muted-foreground">{data?.total ?? 0} assets stored</span>
-      </div>
-
-      <div className="grid sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
-        {isLoading ? (
-          <div className="col-span-4 text-center py-8 text-muted-foreground">Loading…</div>
-        ) : (data?.assets ?? []).length === 0 ? (
-          <div className="col-span-4 text-center py-8 text-muted-foreground">No assets uploaded yet</div>
-        ) : (data?.assets ?? []).map((a: any) => (
-          <Card key={a.id} className="overflow-hidden">
-            {a.publicUrl ? (
-              a.assetType === "video" ? (
-                <div className="h-28 bg-muted flex items-center justify-center">
-                  <FileVideo className="w-8 h-8 text-purple-400" />
-                </div>
-              ) : (
-                <img src={a.publicUrl} alt={a.name ?? "asset"} className="h-28 w-full object-cover" onError={(e) => { (e.target as any).style.display = "none"; }} />
-              )
-            ) : (
-              <div className="h-28 bg-muted flex items-center justify-center">
-                <Image className="w-8 h-8 text-muted-foreground" />
-              </div>
-            )}
-            <CardContent className="p-2.5 space-y-1">
-              <div className="flex items-center gap-1">
-                {ASSET_ICONS[a.assetType] ?? <Image className="w-3.5 h-3.5 text-muted-foreground" />}
-                <span className="text-xs font-medium truncate">{a.name ?? "Untitled"}</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] text-muted-foreground">{PLATFORM_ICONS[a.platform]} {a.platform?.replace("_ads", "")}</span>
-                <span className="text-[10px] text-muted-foreground">{new Date(a.createdAt).toLocaleDateString()}</span>
-              </div>
-              <p className="text-[10px] text-muted-foreground truncate">{a.userEmail ?? a.userId}</p>
-              {a.publicUrl && (
-                <a href={a.publicUrl} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-[10px] text-blue-600 hover:underline dark:text-blue-300">
-                  <ExternalLink className="w-2.5 h-2.5" />View
-                </a>
-              )}
-            </CardContent>
-          </Card>
-        ))}
-      </div>
-
-      {(data?.total ?? 0) > limit && (
-        <div className="flex gap-2 justify-end">
-          <Button size="sm" variant="outline" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - limit))}>
-            <ChevronLeft className="w-4 h-4" />
-          </Button>
-          <Button size="sm" variant="outline" disabled={offset + limit >= (data?.total ?? 0)} onClick={() => setOffset(offset + limit)}>
-            <ChevronRight className="w-4 h-4" />
-          </Button>
-        </div>
-      )}
-    </div>
-  );
-}
-
 function TokenExpiryTab() {
   const { data, isLoading } = useQuery({
     queryKey: ["admin", "token-expiry"],
@@ -1387,20 +1117,20 @@ const TAB_ICONS: Record<string, any> = {
   "Integrations": Key,
   "Alerts": Bell,
   "Tool Calls": Activity, "MCP Tools": Server,
-  "Campaign Log": Layers, "Asset Library": BookOpen, "Token Expiry": Clock,
+  "Token Expiry": Clock,
 };
 
 const TAB_FROM_URL: Record<string, Tab> = {
   overview: "Overview", users: "Users",
   integrations: "Integrations",
   alerts: "Alerts", "tool-calls": "Tool Calls", "mcp-tools": "MCP Tools",
-  "campaign-log": "Campaign Log", "asset-library": "Asset Library", "token-expiry": "Token Expiry",
+  "token-expiry": "Token Expiry",
 };
 const TAB_TO_URL: Record<string, string> = {
   Overview: "overview", Users: "users",
   "Payment Settings": "payment-settings", Integrations: "integrations",
   Alerts: "alerts", "Tool Calls": "tool-calls", "MCP Tools": "mcp-tools",
-  "Campaign Log": "campaign-log", "Asset Library": "asset-library", "Token Expiry": "token-expiry",
+  "Token Expiry": "token-expiry",
 };
 
 export default function AdminPage() {
@@ -1503,8 +1233,6 @@ export default function AdminPage() {
         {activeTab === "Alerts" && <AlertsTab />}
         {activeTab === "Tool Calls" && <ToolCallsTab />}
         {activeTab === "MCP Tools" && <McpToolsTab />}
-        {activeTab === "Campaign Log" && <CampaignLogTab />}
-        {activeTab === "Asset Library" && <AssetLibraryTab />}
         {activeTab === "Token Expiry" && <TokenExpiryTab />}
       </div>
     </div>

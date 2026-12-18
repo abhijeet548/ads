@@ -442,3 +442,16 @@ broad scopes) with a new classic token with only "repo".
     campaigns (all tabs + settings sub-tabs), library, performance, ad accounts, onboarding, AI rules, team, my
     account, prompt library, setup, administration (all tabs). Tested desktop light + iPhone dark: no overflow.
   - Ad accounts (18 Dec): notice "<Platform> uses <name>'s login, not yours" with a "Switch to my login" button when a connection's login name differs from the signed-in person (Google: Jai Shankar vs Gaurav).
+  - Full system check + de-duplication (18 Dec, owner: "check all, fill gaps, no duplicate features on many screens").
+    Automated pass over every page/tab (desktop): no JS errors, no failed API calls. Fixed:
+    - Help page: removed old SaaS price table (Free/Plus/Pro/Max) + "what counts as a tool call"; FAQ rewritten
+      (no limits/fees, PAUSED safety, real menu names); every "Dashboard → Ad Networks/API Keys" path → real menus.
+    - One place per feature: Team = manage people (Admin → Users is now view-only + "Manage people in Team");
+      one password form (My account opens the same dialog as the account menu); Library is the only file manager
+      (Claude-app mode in chat links to it); Prompt library is the only prompt list (Ad account cards show a live
+      tool count + "See what you can ask →" /prompts?p=<platform>; removed hand-typed counts like "81 tools", real 94);
+      /onboarding wizard removed (copy of Ad accounts → Connect): route redirects, Microsoft/Amazon OAuth return to
+      /connections, tool texts point to Setup → Ad accounts.
+    - Admin "Campaign log" and "Images & files" removed: they read campaign_drafts/assets, which nothing writes
+      (always empty) and duplicated Campaigns / Library.
+    Kept on purpose: Campaigns → Settings → All activity (trainer view with bulk approve/reject), Admin → Login expiry.

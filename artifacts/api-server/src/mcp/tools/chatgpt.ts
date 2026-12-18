@@ -17,7 +17,7 @@ function noAccount() {
   return {
     content: [{
       type: "text" as const,
-      text: "No ChatGPT Ads connector active. Visit your dashboard or /onboarding to connect ChatGPT Ads.",
+      text: "No ChatGPT Ads connector active. Go to Setup → Ad accounts to connect ChatGPT Ads.",
     }],
     isError: true,
   };

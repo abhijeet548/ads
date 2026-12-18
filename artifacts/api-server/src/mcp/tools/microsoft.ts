@@ -24,7 +24,7 @@ function noAccount() {
   return {
     content: [{
       type: "text" as const,
-      text: platformEnabled("microsoft_ads") ? "No Microsoft Ads account connected. Visit your dashboard or /onboarding to connect Microsoft Advertising." : platformOffMessage("microsoft_ads"),
+      text: platformEnabled("microsoft_ads") ? "No Microsoft Ads account connected. Go to Setup → Ad accounts to connect Microsoft Advertising." : platformOffMessage("microsoft_ads"),
     }],
     isError: true,
   };

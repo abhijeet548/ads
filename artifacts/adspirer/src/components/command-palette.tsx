@@ -42,7 +42,7 @@ const GROUPS: { heading: string; admin?: boolean; items: { label: string; to: st
   ] },
   { heading: "Setup", items: [
     { label: "Ad accounts", to: "/connections", icon: Link2, keywords: "connect google meta" },
-    { label: "Connect a new ad account", to: "/onboarding", icon: Zap, keywords: "onboarding wizard" },
+    { label: "Connect a new ad account", to: "/connections", icon: Zap, keywords: "onboarding wizard connect" },
     { label: "AI rules & memory", to: "/skills", icon: Brain, keywords: "skills rules" },
     { label: "Team", to: "/team", icon: Users },
   ] },

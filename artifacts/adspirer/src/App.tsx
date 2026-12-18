@@ -15,7 +15,6 @@ import DocsPage from "@/pages/docs";
 import PrivacyPage from "@/pages/privacy";
 import TermsPage from "@/pages/terms";
 import SignInPage from "@/pages/sign-in";
-import OnboardingPage from "@/pages/onboarding";
 import PromptsPage from "@/pages/prompts";
 import SkillsPage from "@/pages/skills";
 import LibraryPage from "@/pages/library";
@@ -102,9 +101,8 @@ function AppRoutes() {
       <Route path="/about">{() => <Redirect to="/sign-in" />}</Route>
       <Route path="/privacy" component={PrivacyPage} />
       <Route path="/terms" component={TermsPage} />
-      <Route path="/onboarding">
-        {() => <ProtectedRoute component={OnboardingPage} ownerOnly />}
-      </Route>
+      {/* The old connect wizard was a second copy of Ad accounts → Connect; one place now. */}
+      <Route path="/onboarding">{() => <Redirect to="/connections" />}</Route>
       <Route path="/library">
         {() => <ProtectedRoute component={LibraryPage} />}
       </Route>

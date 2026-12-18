@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { PasswordDialog } from "@/components/password-dialog";
 import { useAuth } from "@/context/auth";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -223,7 +224,7 @@ export default function SettingsPage() {
             <div>
               <p className="font-semibold text-xs sm:text-sm text-foreground">Password Authentication</p>
               <p className="text-xs text-muted-foreground">
-                Set a strong, unique password with at least 8 characters.
+                Use a strong password you do not use anywhere else.
               </p>
             </div>
             <Button
@@ -237,76 +238,12 @@ export default function SettingsPage() {
                 setPwConfirm("");
               }}
             >
-              {showPasswordForm ? "Cancel" : "Change Password"}
+              Change password
             </Button>
           </div>
 
-          {showPasswordForm && (
-            <div className="space-y-3 pt-3 border-t max-w-md">
-              <div className="space-y-1.5">
-                <Label className="text-xs">Current Password</Label>
-                <div className="relative">
-                  <Input
-                    type={showPwCurrent ? "text" : "password"}
-                    value={pwCurrent}
-                    onChange={(e) => setPwCurrent(e.target.value)}
-                    placeholder="Your current password"
-                    className="pr-9 text-xs sm:text-sm h-9"
-                  />
-                  <button
-                    type="button"
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                    onClick={() => setShowPwCurrent((v) => !v)}
-                  >
-                    {showPwCurrent ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                  </button>
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <Label className="text-xs">New Password</Label>
-                <div className="relative">
-                  <Input
-                    type={showPwNew ? "text" : "password"}
-                    value={pwNew}
-                    onChange={(e) => setPwNew(e.target.value)}
-                    placeholder="Minimum 8 characters"
-                    className="pr-9 text-xs sm:text-sm h-9"
-                  />
-                  <button
-                    type="button"
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                    onClick={() => setShowPwNew((v) => !v)}
-                  >
-                    {showPwNew ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                  </button>
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <Label className="text-xs">Confirm New Password</Label>
-                <Input
-                  type="password"
-                  value={pwConfirm}
-                  onChange={(e) => setPwConfirm(e.target.value)}
-                  placeholder="Repeat new password"
-                  className="text-xs sm:text-sm h-9"
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") handleChangePassword();
-                  }}
-                />
-              </div>
-
-              <Button
-                size="sm"
-                className="w-full bg-blue-600 hover:bg-blue-700 text-white h-9 text-xs font-semibold"
-                onClick={handleChangePassword}
-                disabled={changePasswordMutation.isPending || !pwCurrent || !pwNew || !pwConfirm}
-              >
-                {changePasswordMutation.isPending ? "Updating…" : "Update Password"}
-              </Button>
-            </div>
-          )}
+          {/* Same dialog as the account menu: one password form in the whole panel. */}
+          <PasswordDialog open={showPasswordForm} onOpenChange={setShowPasswordForm} />
 
           <div className="flex items-center justify-between pt-3 border-t text-xs">
             <div className="flex items-center gap-2">

@@ -29,7 +29,6 @@ import {
   RedditAdsIcon,
 } from "@/components/platform-icons";
 
-type ToolCategory = { label: string; tools: string[] };
 type Platform = {
   id: string;
   name: string;
@@ -39,9 +38,6 @@ type Platform = {
   connectPath: string;
   disconnectPath: string;
   description: string;
-  toolCount: number;
-  toolCategories: ToolCategory[];
-  samplePrompts: string[];
 };
 
 const PLATFORMS: Platform[] = [
@@ -54,31 +50,6 @@ const PLATFORMS: Platform[] = [
     connectPath: "/api/oauth/google/connect",
     disconnectPath: "/api/oauth/google/disconnect",
     description: "Search, Display, Performance Max, Demand Gen, and YouTube advertising.",
-    toolCount: 81,
-    toolCategories: [
-      { label: "Campaigns", tools: ["List all campaigns", "Create search campaign", "Create display campaign", "Create Smart Display campaign", "Create Performance Max", "Create Demand Gen", "Create YouTube campaign", "Create Shopping campaign", "Pause / enable", "Update budget & bid strategy", "Duplicate campaign", "Get change history"] },
-      { label: "Ad Groups & Ads", tools: ["List ad groups", "Create ad group", "Update ad group (name/bid/status)", "Pause / enable ad groups", "List all ads", "Pause / enable individual ads", "Create RSA (responsive search ad)", "Update RSA headlines & descriptions", "Create Responsive Display Ad (RDA)", "Create Call Ad (call-only)", "Suggest headlines & descriptions"] },
-      { label: "Keywords & Quality", tools: ["List keywords", "Add keywords (broad/phrase/exact)", "Remove keywords", "Add negative keywords", "Update keyword bids", "Keyword suggestions", "Analyze search terms", "Get keyword quality scores (QS 1–10, expected CTR, ad relevance, landing page)"] },
-      { label: "Extensions", tools: ["Add sitelinks", "Add callout extensions", "Add structured snippets", "Add price extensions (3–8 items)", "List campaign extensions"] },
-      { label: "Performance Max", tools: ["Add search themes", "Get/remove search themes", "Add audience signals", "List asset groups", "Create asset groups"] },
-      { label: "Analytics & Insights", tools: ["Account performance summary (total spend, ROAS, CTR, conv rate)", "Get performance (clicks/cost/conv/ROAS)", "Impression share + lost IS (budget & rank) per campaign", "Find wasted spend", "Get campaign structure", "Auction insights (competitive data)", "Landing page performance", "Audience performance breakdown", "Shopping performance by product", "Bid simulation (impressions/clicks at different bid levels)"] },
-      { label: "Targeting", tools: ["Set location targeting", "Set device bid adjustments", "Search geo targets", "Add geo exclusions", "Set ad schedule (dayparting)", "Create remarketing audience", "Create customer match audience", "Search audiences", "List ad group criteria (all targeting types)"] },
-      { label: "Assets", tools: ["Upload image asset from URL (JPEG/PNG for Display & PMax)", "Upload creative asset"] },
-      { label: "Conversions & Labels", tools: ["List conversions", "Create conversion action", "List labels", "Create label", "Apply labels to campaigns/ad groups"] },
-      { label: "Budgets", tools: ["Create shared budget pool (shared across campaigns)", "List all shared budgets"] },
-      { label: "App & Other Campaigns", tools: ["Create App Install campaign (UAC — Search, Display, YouTube, Play Store)"] },
-      { label: "Optimization", tools: ["Get optimization recommendations", "Apply recommendations", "Get account info", "Switch Google Ads account"] },
-    ],
-    samplePrompts: [
-      "Show me all campaigns and their performance for the last 30 days",
-      "Which keywords are wasting money? High spend, zero conversions",
-      "Create a search campaign for 'running shoes' with $50/day budget targeting the US",
-      "Add negative keywords to my brand campaign for irrelevant terms",
-      "What search themes are in my Performance Max campaign and how are they performing?",
-      "Pause all campaigns where ROAS is below 2x this month",
-      "Suggest headlines and descriptions for my RSA about cloud accounting software",
-      "Show me the top 10 search terms by conversions last month",
-    ],
   },
   {
     id: "meta_ads",
@@ -89,29 +60,6 @@ const PLATFORMS: Platform[] = [
     connectPath: "/api/oauth/meta/connect",
     disconnectPath: "/api/oauth/meta/disconnect",
     description: "Facebook, Instagram, Audience Network, and Messenger advertising.",
-    toolCount: 45,
-    toolCategories: [
-      { label: "Campaigns", tools: ["List all campaigns", "Create campaign", "Update campaign", "Pause / enable", "Duplicate campaign (deep copy with all ad sets + ads)", "Get performance insights"] },
-      { label: "Ad Sets", tools: ["List ad sets", "Create ad set", "Update ad set", "Pause / enable ad sets", "Update ad set targeting (age, gender, geo, interests, audiences, devices)"] },
-      { label: "Ads & Creatives", tools: ["List all ads", "Create ad creative (image/video/carousel)", "Create Dynamic Product Ad (DPA from catalog)", "Create ad", "Update ad", "Pause / enable individual ads", "Get creative details", "Upload creative asset"] },
-      { label: "Image & Video Library", tools: ["List all uploaded images", "List all uploaded videos", "Get video performance metrics (completion rate, watch time)"] },
-      { label: "Targeting & Audiences", tools: ["Search targeting options", "List saved audiences", "Create custom audience", "Get audience reach estimate (size before creating)", "List Meta Pixels", "List Instagram accounts", "List all ad accounts", "List connected Facebook Pages"] },
-      { label: "Analytics & Insights", tools: ["Audience demographic breakdown", "Find wasted spend", "Creative fatigue detection", "Placement performance breakdown"] },
-      { label: "Product Catalogs", tools: ["List product catalogs (for Dynamic Product Ads)"] },
-      { label: "Lead Generation", tools: ["List lead gen forms", "Create complete lead ad campaign (OUTCOME_LEADS)"] },
-      { label: "Conversions", tools: ["List custom conversions", "Create custom conversion"] },
-      { label: "Account", tools: ["Get account info & spend", "Get audience insights (demographics)"] },
-    ],
-    samplePrompts: [
-      "Show all campaigns with spend and ROAS for the last 7 days",
-      "Which ad sets are spending money but getting zero conversions?",
-      "Create a retargeting campaign for website visitors with $100/day budget",
-      "Which creatives are showing signs of fatigue? High frequency, declining CTR",
-      "Give me a demographic breakdown of who's converting in my top campaign",
-      "Duplicate my best-performing campaign and set it to paused",
-      "What placements are underperforming? I want to exclude them",
-      "List all my active ads with their approval status and click-through rates",
-    ],
   },
   {
     id: "linkedin_ads",
@@ -122,26 +70,6 @@ const PLATFORMS: Platform[] = [
     connectPath: "/api/oauth/linkedin/connect",
     disconnectPath: "/api/oauth/linkedin/disconnect",
     description: "B2B campaigns with professional audience targeting on LinkedIn.",
-    toolCount: 50,
-    toolCategories: [
-      { label: "Campaigns", tools: ["List all campaigns", "Get single campaign details", "Create campaign", "Update campaign", "Pause / enable / resume", "Archive campaign", "Clone / duplicate campaign", "Update bid strategy", "Update budget", "Get analytics", "Bulk update status (pause/enable up to 20 campaigns at once)"] },
-      { label: "Campaign Groups", tools: ["List campaign groups", "Create campaign group", "Update campaign group", "Pause campaign group", "Get campaign group analytics"] },
-      { label: "Creatives", tools: ["List all creatives", "Create sponsored content creative", "Create Carousel Ad (2–10 swipeable cards)", "Create Document Ad (PDF/whitepaper)", "Create Message Ad (InMail)", "Create Conversation Ad (choose-your-path inbox ad)", "Update creative (status/text/CTA)", "Pause / enable creative", "Delete creative", "Duplicate creative", "Analyze creative performance", "Detect creative fatigue", "Get ad (creative)-level analytics", "List uploaded image assets"] },
-      { label: "Targeting", tools: ["Search 14 LinkedIn targeting facets (job title, company, industry, seniority, function, company size, geography, skills)", "Set targeting on campaign", "Forecast audience reach & size", "List matched audiences (contact lists, retargeting)"] },
-      { label: "Lead Gen & Conversions", tools: ["Create lead gen form", "Get lead form responses", "Create conversion tracking rule", "List conversion rules", "Get conversion insights by campaign"] },
-      { label: "Analytics", tools: ["Get account spend summary (total spend, CTR, CPL, ROAS)", "Get demographic report (title, function, seniority, industry, company size, country)", "Audience demographic insights", "Find wasted spend", "Detect creative fatigue", "Company page analytics (follower growth, page views, visitor demographics)"] },
-      { label: "Account", tools: ["List all ad accounts", "Get account info", "Get company page info"] },
-    ],
-    samplePrompts: [
-      "Show all LinkedIn campaigns and their CPL for the last 30 days",
-      "Which campaigns are spending over $500 with zero conversions?",
-      "Create a sponsored content campaign targeting VP-level finance professionals in the US",
-      "Which of my creatives are fatiguing? Compare CTR this week vs last week",
-      "What's the demographic breakdown of people engaging with my top campaign?",
-      "Clone my best campaign and point it at the APAC region",
-      "List all my lead gen forms and how many leads each has captured",
-      "Search for targeting options for 'Chief Marketing Officer' in the SaaS industry",
-    ],
   },
   {
     id: "tiktok_ads",
@@ -152,27 +80,6 @@ const PLATFORMS: Platform[] = [
     connectPath: "/api/oauth/tiktok/connect",
     disconnectPath: "/api/oauth/tiktok/disconnect",
     description: "Short-form video advertising on TikTok with audience insights.",
-    toolCount: 38,
-    toolCategories: [
-      { label: "Campaigns", tools: ["List all campaigns", "Get single campaign details", "Create campaign", "Create App Promotion campaign (app install/retargeting)", "Update campaign", "Pause / enable", "Get campaign-level performance report", "List all ad accounts"] },
-      { label: "Ad Groups", tools: ["List ad groups", "Create ad group", "Pause / enable ad groups", "Search geo location targets"] },
-      { label: "Ads (Full Lifecycle)", tools: ["List all ads", "Create in-feed video ad", "Create Spark Ad (boost organic TikTok post)", "Create Carousel Ad (2–10 product image cards)", "Update ad (name, copy, CTA)", "Pause / enable individual ads", "Upload video/image asset", "Creative performance analysis (views, CTR, 6s holds)"] },
-      { label: "Video Insights", tools: ["Get detailed video ad insights (play rate, 2s/6s view rate, completion rate 25/50/75/100%, avg watch time, likes/comments/shares)"] },
-      { label: "Audiences", tools: ["List custom audiences", "Create custom audience (customer file upload)", "Get audience reach estimate (before launching)", "Get audience insights (age, gender, device breakdown)"] },
-      { label: "Asset Library", tools: ["List all creative assets (images + videos with dimensions & size)"] },
-      { label: "Pixels & Tracking", tools: ["List TikTok Pixels", "Get account info & balance"] },
-      { label: "Analytics", tools: ["Get ad-level performance", "Find wasted spend", "Detect creative fatigue", "Geo performance analysis", "Anomaly detection", "Budget optimization suggestions"] },
-    ],
-    samplePrompts: [
-      "Show all TikTok campaigns and ROAS for the last 14 days",
-      "Which ad groups are spending money but getting no conversions?",
-      "Create a new campaign for 'summer sale' with $200/day budget targeting 18-35 US users",
-      "Detect any creatives with declining engagement — high spend but low CTR",
-      "Give me a breakdown of performance by country / region for my top campaign",
-      "Why did my CPM spike last Tuesday? Explain the anomaly",
-      "Which demographics (age/gender/device) are converting best on my ads?",
-      "Suggest how I should redistribute budget across my active campaigns to maximize ROAS",
-    ],
   },
   {
     id: "amazon_ads",
@@ -183,18 +90,6 @@ const PLATFORMS: Platform[] = [
     connectPath: "/api/oauth/amazon/connect",
     disconnectPath: "/api/oauth/amazon/disconnect",
     description: "Sponsored Products, Sponsored Brands, and store promotions on Amazon.",
-    toolCount: 7,
-    toolCategories: [
-      { label: "Campaigns", tools: ["List campaigns", "Create Sponsored Products campaign", "Get performance (spend, sales, ACOS, ROAS)"] },
-      { label: "Keywords & Targeting", tools: ["List keywords", "Add keywords (Exact/Phrase/Broad)", "Update bids"] },
-      { label: "Optimization", tools: ["Search terms report", "Find wasted spend", "Bid optimization"] },
-    ],
-    samplePrompts: [
-      "Show my Amazon Ads performance and ACOS for the last 30 days",
-      "Find search queries wasting money on Amazon with zero sales",
-      "Create a Sponsored Products campaign with $50/day budget for wireless earbuds",
-      "Optimize keyword bids to keep my target ACOS under 25%",
-    ],
   },
   {
     id: "chatgpt_ads",
@@ -205,16 +100,6 @@ const PLATFORMS: Platform[] = [
     connectPath: "/api/oauth/chatgpt/connect",
     disconnectPath: "/api/oauth/chatgpt/disconnect",
     description: "Run conversational ads and citation cards directly inside ChatGPT prompts.",
-    toolCount: 3,
-    toolCategories: [
-      { label: "Placements", tools: ["List sponsored prompt campaigns", "Create sponsored prompt ad", "Target conversational queries"] },
-      { label: "Analytics", tools: ["Prompt appearances", "Citation click-through rate", "Assisted conversions"] },
-    ],
-    samplePrompts: [
-      "Show active ChatGPT sponsored responses and citation clicks",
-      "Create a sponsored citation unit targeting 'best accounting tool for startups'",
-      "What is my assisted conversion rate from ChatGPT prompts this month?",
-    ],
   },
   {
     id: "microsoft_ads",
@@ -225,16 +110,6 @@ const PLATFORMS: Platform[] = [
     connectPath: "/api/oauth/microsoft/connect",
     disconnectPath: "/api/oauth/microsoft/disconnect",
     description: "Bing Search, Copilot placements, and Microsoft Audience Network advertising.",
-    toolCount: 4,
-    toolCategories: [
-      { label: "Campaigns", tools: ["List Microsoft ad accounts", "List search & audience campaigns", "Create Bing search campaign"] },
-      { label: "Analytics", tools: ["Performance summary (impressions, clicks, spend, conversions, CPA)"] },
-    ],
-    samplePrompts: [
-      "Show my Microsoft Advertising search performance for the last 30 days",
-      "Create a new Bing search campaign targeting United States with $40/day",
-      "What is my CPA and conversion rate on Microsoft Audience Network?",
-    ],
   },
 ];
 
@@ -674,8 +549,13 @@ function PlatformCard({ platform, isConnected, account, onConnect, onDisconnect,
   onDisconnect: () => void;
   isDisconnecting: boolean;
 }) {
-  const [showTools, setShowTools] = useState(false);
-  const [showPrompts, setShowPrompts] = useState(false);
+  // Live tool count from the one tool/prompt list (never hard-coded); the prompts themselves live in the Prompt library.
+  const { data: lib } = useQuery<{ platforms: { platform: string; tools?: unknown[]; prompts?: unknown[] }[] }>({
+    queryKey: ["prompt-library"],
+    queryFn: async () => { const r = await fetch("/api/user/prompt-library", { credentials: "include" }); if (!r.ok) throw new Error("tools"); return r.json(); },
+    staleTime: 300000,
+  });
+  const toolCount = lib?.platforms.find((g) => g.platform === platform.id)?.tools?.length ?? 0;
 
   return (
     <Card className={cn(
@@ -763,61 +643,20 @@ function PlatformCard({ platform, isConnected, account, onConnect, onDisconnect,
             </div>
           )}
 
-          {/* Tool count badge and toggle buttons */}
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 border border-blue-200/60 dark:border-blue-800 rounded-md px-2 py-0.5">
-              <Wrench className="w-3 h-3 text-blue-600 dark:text-blue-300" />
-              {platform.toolCount} tools available
-            </span>
-            <button
-              type="button"
-              className="text-xs text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-0.5 font-medium"
-              onClick={() => setShowTools(!showTools)}
-            >
-              {showTools ? "Hide" : "Show"} capabilities
-              {showTools ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-            </button>
-            <button
-              type="button"
-              className="text-xs text-purple-600 dark:text-purple-400 hover:underline flex items-center gap-1 font-medium ml-auto"
-              onClick={() => setShowPrompts(!showPrompts)}
-            >
-              <MessageSquare className="w-3 h-3" />
-              {showPrompts ? "Hide" : "Show"} prompts
-              {showPrompts ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-            </button>
-          </div>
-
-          {/* Tools by category — collapsible */}
-          {showTools && (
-            <div className="rounded-xl border border-border bg-muted/50 p-3 space-y-2.5 text-xs">
-              {platform.toolCategories.map((cat) => (
-                <div key={cat.label}>
-                  <p className="text-[11px] font-bold text-foreground mb-1">{cat.label}</p>
-                  <div className="flex flex-wrap gap-1">
-                    {cat.tools.map((t) => (
-                      <span key={t} className="text-[10px] bg-card border border-border rounded-md px-2 py-0.5 text-muted-foreground">
-                        {t}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* Sample prompts — collapsible */}
-          {showPrompts && (
-            <div className="rounded-xl border border-purple-200/80 dark:border-purple-900/60 bg-purple-50/40 dark:bg-purple-950/20 p-3 space-y-2">
-              <p className="text-[10px] font-bold text-purple-700 dark:text-purple-300 flex items-center gap-1 mb-1 uppercase tracking-wider">
-                <Sparkles className="w-3 h-3" />
-                Suggested AI Agent Prompts
-              </p>
-              {platform.samplePrompts.map((prompt, i) => (
-                <p key={i} className="text-[11px] text-purple-900 dark:text-purple-200 bg-card border border-purple-100 dark:border-purple-800/60 rounded-lg px-2.5 py-1.5 leading-snug">
-                  &ldquo;{prompt}&rdquo;
-                </p>
-              ))}
+          {/* Tool count + link to the Prompt library (the one place for prompts) */}
+          {toolCount > 0 && (
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 border border-blue-200/60 dark:border-blue-800 rounded-md px-2 py-0.5">
+                <Wrench className="w-3 h-3 text-blue-600 dark:text-blue-300" />
+                {toolCount} AI tools
+              </span>
+              <button
+                type="button"
+                className="text-xs text-primary hover:underline flex items-center gap-1 font-medium ml-auto"
+                onClick={() => { window.history.pushState(null, "", `/prompts?p=${platform.id}`); window.dispatchEvent(new PopStateEvent("popstate")); }}
+              >
+                <MessageSquare className="w-3 h-3" /> See what you can ask →
+              </button>
             </div>
           )}
 

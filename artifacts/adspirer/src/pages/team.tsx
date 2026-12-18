@@ -1,3 +1,4 @@
+import { askConfirm, askText } from "@/components/ask";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -114,8 +115,8 @@ export default function TeamPage() {
                   </TableCell>
                   <TableCell className="text-xs">{new Date(m.createdAt).toLocaleDateString()}</TableCell>
                   <TableCell className="space-x-1 text-right">
-                    <Button size="sm" variant="outline" onClick={() => { const p = prompt(`New temporary password for ${m.email} (10+ characters)`); if (p) update.mutate({ id: m.id, body: { password: p } }); }}>Reset password</Button>
-                    <Button size="sm" variant="ghost" className="text-red-600" onClick={() => { if (confirm(`Remove ${m.email}? They will no longer be able to log in.`)) remove.mutate(m.id); }}>Remove</Button>
+                    <Button size="sm" variant="outline" onClick={async () => { const p = await askText({ title: "New temporary password", description: `For ${m.email}. At least 10 characters; tell it to them privately.`, secret: true, confirmLabel: "Set password" }); if (p) update.mutate({ id: m.id, body: { password: p } }); }}>Reset password</Button>
+                    <Button size="sm" variant="ghost" className="text-red-600" onClick={async () => { if (await askConfirm({ title: `Remove ${m.email}?`, description: "They will no longer be able to log in. Their chats stay in your workspace.", confirmLabel: "Remove", tone: "danger" })) remove.mutate(m.id); }}>Remove</Button>
                   </TableCell>
                 </TableRow>
               ))}

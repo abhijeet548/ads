@@ -1,3 +1,4 @@
+import { askConfirm, askText } from "@/components/ask";
 import { useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
@@ -294,7 +295,7 @@ export function BulkPanel({ sessionId, onAskFix }: { sessionId: string; onAskFix
         <span className="ml-auto flex flex-wrap gap-2">
           <Button size="sm" variant="ghost" onClick={() => refetch()} disabled={isFetching} title="Check again (accounts and Factory may have changed)"><RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`} /></Button>
           {bad.length > 0 && <Button size="sm" variant="outline" onClick={() => onAskFix(`Help me fix these rows of the sheet:\n${bad.slice(0, 30).map((r) => `Row ${r.row}: ${r.errors.join("; ")}`).join("\n")}`)}>Ask the assistant to help fix</Button>}
-          <Button size="sm" onClick={() => { if (confirm(`Send ${ok.length} ready row(s) to Campaigns? Everything is built PAUSED for review.`)) submit.mutate(); }} disabled={!ok.length || submit.isPending}>
+          <Button size="sm" onClick={async () => { if (await askConfirm({ title: `Send ${ok.length} ready row(s)?`, description: "Each row becomes a campaign, built PAUSED. You check them on the Campaigns page and switch them on yourself.", confirmLabel: "Send" })) submit.mutate(); }} disabled={!ok.length || submit.isPending}>
             {submit.isPending && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}Submit {ok.length} ready row{ok.length === 1 ? "" : "s"}
           </Button>
         </span>

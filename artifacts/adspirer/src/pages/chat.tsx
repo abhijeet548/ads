@@ -1,3 +1,4 @@
+import { askConfirm, askText } from "@/components/ask";
 import { takeAsk } from "@/lib/ask";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -93,7 +94,7 @@ export default function ChatPage() {
               {s.busy ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-muted-foreground" /> : null}
               <span className="flex-1 truncate">{s.title}</span>
               <button title="Rename" className="rounded p-1 hover:bg-slate-100 md:hidden md:group-hover:block" onClick={(e) => {
-                e.stopPropagation(); const t = prompt("Rename chat", s.title); if (t?.trim()) rename.mutate({ id: s.id, title: t.trim() });
+                e.stopPropagation(); void askText({ title: "Rename chat", value: s.title, confirmLabel: "Rename" }).then((t) => { if (t) rename.mutate({ id: s.id, title: t }); });
               }}><Pencil className="h-3.5 w-3.5" /></button>
               <button title="Delete" className="rounded p-1 hover:bg-red-50 md:hidden md:group-hover:block" onClick={(e) => {
                 e.stopPropagation(); setToDelete(s);
@@ -378,7 +379,7 @@ function DraftCard({ draft, submitted, sessionId, messageId, replaced }: { draft
         </div>
       ) : (
         <div className="flex items-center gap-2">
-          <Button size="sm" onClick={() => { if (confirm(`Submit ${draft.operations.length} operation(s)? They are built PAUSED and wait for approval.`)) submit.mutate(); }} disabled={submit.isPending || allIncomplete} title={allIncomplete ? "Answer the questions above first" : undefined}>
+          <Button size="sm" onClick={async () => { if (await askConfirm({ title: `Submit ${draft.operations.length} item(s)?`, description: "New campaigns are built PAUSED: you switch them on yourself in Google Ads / Meta. Changes to live campaigns wait for your OK on the Campaigns page.", confirmLabel: "Submit" })) submit.mutate(); }} disabled={submit.isPending || allIncomplete} title={allIncomplete ? "Answer the questions above first" : undefined}>
             {submit.isPending ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : null} Submit
           </Button>
           {issues.length > 0 && <span className="text-xs text-red-700">Some briefs are incomplete. Answer the questions above first, or submit the complete ones.</span>}
@@ -509,7 +510,7 @@ function Uploads() {
               <div className="truncate" title={f.name}>{f.name}</div>
               <div className="flex gap-1">
                 {f.url && <Button size="sm" variant="outline" className="h-7 flex-1 px-2" onClick={() => { navigator.clipboard?.writeText(f.url!); toast({ title: "Image link copied" }); }}><Copy className="mr-1 h-3 w-3" />Link</Button>}
-                {f.mine && <Button size="sm" variant="ghost" className="h-7 px-2 text-red-600" onClick={() => { if (confirm(`Delete ${f.name}? Ads already using it may break.`)) del.mutate(f.fileId); }}><Trash2 className="h-3 w-3" /></Button>}
+                {f.mine && <Button size="sm" variant="ghost" className="h-7 px-2 text-red-600" onClick={async () => { if (await askConfirm({ title: `Delete ${f.name}?`, description: "Ads already using this file may stop showing it.", confirmLabel: "Delete", tone: "danger" })) del.mutate(f.fileId); }}><Trash2 className="h-3 w-3" /></Button>}
               </div>
             </div>
           ))}

@@ -1,3 +1,4 @@
+import { AskHost } from "@/components/ask";
 import React from "react";
 import { Switch, Route, Router as WouterRouter, Redirect } from "wouter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -157,6 +158,7 @@ function App() {
             <TooltipProvider>
               <AppRoutes />
               <Toaster />
+              <AskHost />
             </TooltipProvider>
           </AuthProvider>
         </QueryClientProvider>

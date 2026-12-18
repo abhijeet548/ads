@@ -1,3 +1,4 @@
+import { askConfirm, askText } from "@/components/ask";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -552,7 +553,7 @@ function Preflight({ run, onRecheck, onConfirmQr, pending }: { run: any; onReche
         </ul>
       )}
       {qr && (
-        <Button size="sm" variant="outline" className="mt-1" disabled={pending} onClick={() => { if (confirm("Confirm: the RERA QR code is printed on ALL images/videos of this campaign?")) onConfirmQr(); }}>
+        <Button size="sm" variant="outline" className="mt-1" disabled={pending} onClick={async () => { if (await askConfirm({ title: "RERA QR code on every image and video?", description: "Confirm only if the RERA QR code is printed on ALL images and videos of this campaign.", confirmLabel: "Yes, it is" })) onConfirmQr(); }}>
           I checked: RERA QR code is on all images
         </Button>
       )}
@@ -656,7 +657,7 @@ function RunSheet({ runId, onClose, onOpen, runs, accounts, playbooks }: {
                   <div className="flex flex-wrap gap-2">
                     <Button onClick={() => act.mutate({ path: "edit", body: { instruction: change } })} disabled={act.isPending || !change.trim()}>Prepare this change</Button>
                     {run.status === "live" && <Button variant="outline" onClick={() => act.mutate({ path: "optimize" })} disabled={act.isPending}>Suggest improvements from the numbers</Button>}
-                    {run.kind !== "import" && <Button variant="ghost" onClick={() => { if (confirm("Build a fresh PAUSED copy of this campaign? The current one is not touched.")) act.mutate({ path: "recreate", body: { notes: change } }); }} disabled={act.isPending}>Build a fresh copy</Button>}
+                    {run.kind !== "import" && <Button variant="ghost" onClick={async () => { if (await askConfirm({ title: "Build a fresh copy?", description: "A new PAUSED copy is built. The current campaign is not touched.", confirmLabel: "Build copy" })) act.mutate({ path: "recreate", body: { notes: change } }); }} disabled={act.isPending}>Build a fresh copy</Button>}
                   </div>
                   {related.length > 0 && (
                     <div className="pt-2 text-sm"><div className="mb-1 font-medium">Changes for this campaign</div>
@@ -672,12 +673,12 @@ function RunSheet({ runId, onClose, onOpen, runs, accounts, playbooks }: {
               {run.status === "needs_input" && <Button size="sm" variant="outline" onClick={() => act.mutate({ path: "retry" })}>I fixed it — try again</Button>}
               {run.status === "needs_input" && (run.validation as any)?.duplicateOf && (
                 <Button size="sm" variant="outline" className="border-amber-500 text-amber-700 dark:text-amber-400"
-                  onClick={() => { if (confirm(`A campaign "${(run.validation as any).duplicateOf.name}" already exists in this account. Build a second one anyway (new name, PAUSED)?`)) act.mutate({ path: "retry", body: { allowDuplicate: true } }); }}>
+                  onClick={async () => { if (await askConfirm({ title: "Build a second one anyway?", description: `A campaign "${(run.validation as any).duplicateOf.name}" already exists in this account. The new one gets a new name and stays PAUSED.`, confirmLabel: "Build second one" })) act.mutate({ path: "retry", body: { allowDuplicate: true } }); }}>
                   Build a second one anyway
                 </Button>
               )}
               {["rejected", "failed"].includes(run.status) && !isChange && <Button size="sm" variant="outline" onClick={() => act.mutate({ path: "recreate", body: { notes } })}>Build it again (paused)</Button>}
-              {["queued", "running", "awaiting_review", "failed", "awaiting_brain", "needs_input"].includes(run.status) && <Button size="sm" variant="ghost" onClick={() => { if (confirm("Stop this? Anything already built stays PAUSED in the ad account.")) act.mutate({ path: "cancel" }); }}>Stop</Button>}
+              {["queued", "running", "awaiting_review", "failed", "awaiting_brain", "needs_input"].includes(run.status) && <Button size="sm" variant="ghost" onClick={async () => { if (await askConfirm({ title: "Stop this?", description: "Anything already built stays PAUSED in the ad account.", confirmLabel: "Stop", tone: "danger" })) act.mutate({ path: "cancel" }); }}>Stop</Button>}
             </div>
 
             {run.drift && (

@@ -144,7 +144,7 @@ app.use("/uploads", express.static(PUBLIC_UPLOADS, {
   maxAge: "7d", index: false, dotfiles: "deny",
   setHeaders: (res) => { res.setHeader("Cross-Origin-Resource-Policy", "cross-origin"); res.setHeader("X-Content-Type-Options", "nosniff"); },
 }));
-app.use("/uploads", (_req, res) => { res.status(404).end(); });
+app.use("/uploads", (_req, res) => { res.set("Cache-Control", "no-store").status(404).end(); }); // never let the CDN cache a miss
 
 if (isProd) {
   const staticDir = path.join(__dirname, "public");

@@ -43,6 +43,7 @@ export const SPEC_SCHEMAS = {
     campaignName: z.string().min(3).max(120),
     locationIds: z.array(z.number().int()).min(1),
     headlines: z.array(z.string()).min(3).max(15),
+    longHeadlines: z.array(z.string()).min(1).max(5),
     descriptions: z.array(z.string()).min(2).max(5),
     searchThemes: z.array(z.string().max(80)).max(50).default([]),
   }),
@@ -145,7 +146,7 @@ export const SPEC_GUIDE: Record<SpecKind, string> = {
   "structuredSnippet"?: { "header": one of "Amenities","Brands","Courses","Degree programs","Destinations","Featured hotels","Insurance coverage","Models","Neighborhoods","Service catalog","Shows","Styles","Types", "values": string[] },
   "negativeKeywords": string[]
 }`,
-  google_pmax: `{ "campaignName", "locationIds": integer[] (from research.geoTargets only), "headlines": string[], "descriptions": string[], "searchThemes": string[] }`,
+  google_pmax: `{ "campaignName", "locationIds": integer[] (from research.geoTargets only), "headlines": string[] (5-15, ≤30), "longHeadlines": string[] (1-5, ≤90), "descriptions": string[] (4-5, ≤90, first ≤60), "searchThemes": string[] (≤80 each) }`,
   google_display: `{ "campaignName", "biddingStrategy": "MAXIMIZE_CLICKS"|"MAXIMIZE_CONVERSIONS"|"MANUAL_CPM", "locationIds": integer[] (from research.geoTargets only), "adGroupName", "cpcBidMicros": integer, "headlines": string[] (1-5, ≤30), "longHeadline": string (≤90), "descriptions": string[] (1-5, ≤90) }`,
   google_demandgen: `{ "campaignName", "biddingStrategy": "MAXIMIZE_CLICKS"|"MAXIMIZE_CONVERSIONS"|"TARGET_CPA", "targetCpaMicros"?, "locationIds": integer[] (from research.geoTargets only), "adGroupName", "adName", "headlines": string[] (1-5, ≤40, at least one ≤30), "descriptions": string[] (1-5, ≤90), "callToActionText"?: short CTA like "Book now" (≤10) }`,
   google_video: `{ "campaignName", "targetLocations": string[] (location names from the brief) }`,

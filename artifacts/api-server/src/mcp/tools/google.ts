@@ -575,50 +575,68 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
 
   server.tool(
     "google_create_pmax_campaign",
-    "Create a Performance Max campaign with an asset group. PMax serves ads across all Google channels. Requires at least 3 image assets, 1 logo, 3 headlines, and 2 descriptions.",
+    "Create a PAUSED Performance Max campaign with a complete asset group in one atomic request (nothing is left behind if Google rejects it). Needs 3-15 headlines (≤30), 1-5 long headlines (≤90), 2-5 descriptions (≤90, one ≤60), a business name (≤25), and image assets from google_upload_asset: at least 1 landscape 1.91:1, 1 square 1:1 and 1 square logo.",
     {
       customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
       campaignName: z.string().describe("Campaign name"),
       dailyBudgetMicros: z.number().describe("Daily budget in micros"),
-      targetCpaMicros: z.number().optional().describe("Optional target CPA in micros"),
+      targetCpaMicros: z.number().optional().describe("Optional target CPA in micros (Maximize conversions with a target)"),
       finalUrl: z.string().describe("Landing page URL"),
-      headlines: z.array(z.string()).describe("3–5 headlines (max 30 chars each)"),
-      descriptions: z.array(z.string()).describe("2–5 descriptions (max 90 chars each)"),
-      imageAssetNames: z.array(z.string()).optional().describe("Asset resource names from google_upload_asset"),
-      businessName: z.string().describe("Business name for the asset group"),
+      headlines: z.array(z.string().max(30)).min(3).max(15).describe("3-15 headlines (max 30 chars)"),
+      longHeadlines: z.array(z.string().max(90)).min(1).max(5).describe("1-5 long headlines (max 90 chars)"),
+      descriptions: z.array(z.string().max(90)).min(2).max(5).describe("2-5 descriptions (max 90 chars, at least one ≤60)"),
+      businessName: z.string().max(25).describe("Business name (max 25 chars)"),
+      landscapeImageAssets: z.array(z.string()).min(1).max(20).describe("Asset resource names of landscape 1.91:1 images"),
+      squareImageAssets: z.array(z.string()).min(1).max(20).describe("Asset resource names of square 1:1 images"),
+      logoAssets: z.array(z.string()).min(1).max(5).describe("Asset resource names of square logos"),
     },
-    async ({ customerId, campaignName, dailyBudgetMicros, targetCpaMicros, finalUrl, headlines, descriptions, imageAssetNames, businessName }) => {
+    async ({ customerId, campaignName, dailyBudgetMicros, targetCpaMicros, finalUrl, headlines, longHeadlines, descriptions, businessName, landscapeImageAssets, squareImageAssets, logoAssets }) => {
       const account = await getGoogleAccount(auth.userId);
       if (!account) return noAccount();
+      if (!descriptions.some((d) => d.length <= 60)) return { content: [{ type: "text" as const, text: "Performance Max needs at least one description of 60 characters or fewer." }], isError: true };
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
         if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set. Use google_switch_account first, or pass a customer ID explicitly." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
-        const budgetData = await callGoogleApi(account.accessToken, `customers/${cleanId}/campaignBudgets:mutate`, "POST", {
-          operations: [{ create: { name: `${campaignName} Budget ${Date.now()}`, amountMicros: dailyBudgetMicros, deliveryMethod: "STANDARD", explicitlyShared: false } }]
+        const C = `customers/${cleanId}`;
+        const budgetRN = `${C}/campaignBudgets/-1`, campaignRN = `${C}/campaigns/-2`, agRN = `${C}/assetGroups/-3`;
+        const ops: any[] = [
+          { campaignBudgetOperation: { create: { resourceName: budgetRN, name: `${campaignName} Budget ${Date.now()}`, amountMicros: dailyBudgetMicros, deliveryMethod: "STANDARD", explicitlyShared: false } } },
+          { campaignOperation: { create: {
+            resourceName: campaignRN, name: campaignName, advertisingChannelType: "PERFORMANCE_MAX", status: "PAUSED", campaignBudget: budgetRN,
+            maximizeConversions: targetCpaMicros ? { targetCpaMicros } : {},
+            // Keep business name + logo on the asset group (campaign-level brand assets are the newer alternative).
+            brandGuidelinesEnabled: false,
+            containsEuPoliticalAdvertising: "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
+          } } },
+          { assetGroupOperation: { create: { resourceName: agRN, name: `${campaignName} Asset Group`, campaign: campaignRN, finalUrls: [finalUrl], status: "ENABLED" } } },
+        ];
+        const link = (asset: string, fieldType: string) => ops.push({ assetGroupAssetOperation: { create: { assetGroup: agRN, asset, fieldType } } });
+        // Text assets first, in their own request (Google's PMax sample does the same: assets made in the same
+        // request don't count toward the asset group's minimums). Unused text assets are harmless.
+        const texts: { value: string; fieldType: string }[] = [
+          ...headlines.map((value) => ({ value, fieldType: "HEADLINE" })),
+          ...longHeadlines.map((value) => ({ value, fieldType: "LONG_HEADLINE" })),
+          ...descriptions.map((value) => ({ value, fieldType: "DESCRIPTION" })),
+          { value: businessName, fieldType: "BUSINESS_NAME" },
+        ];
+        const textRes = await callGoogleApi(account.accessToken, `${C}/assets:mutate`, "POST", {
+          operations: texts.map((x) => ({ create: { textAsset: { text: x.value } } })),
         }, loginCustomerId) as any;
-        const budgetRN = budgetData.results?.[0]?.resourceName;
-        const bidStrategy: Record<string, any> = targetCpaMicros ? { targetCpa: { targetCpaMicros } } : { maximizeConversionValue: {} };
-        const campaignData = await callGoogleApi(account.accessToken, `customers/${cleanId}/campaigns:mutate`, "POST", {
-          operations: [{ create: { name: campaignName, advertisingChannelType: "PERFORMANCE_MAX", status: "PAUSED", campaignBudget: budgetRN, containsEuPoliticalAdvertising: 3, ...bidStrategy } }]
-        }) as any;
-        const campaignRN = campaignData.results?.[0]?.resourceName;
-        const campaignId = campaignRN?.split("/").pop();
-        const assetGroup = {
-          create: {
-            name: `${campaignName} Asset Group`,
-            campaign: campaignRN,
-            finalUrls: [finalUrl],
-            status: "ENABLED",
-            headlines: headlines.slice(0, 5).map((text: string) => ({ text })),
-            descriptions: descriptions.slice(0, 5).map((text: string) => ({ text })),
-            businessName,
-          }
-        };
-        const assetGroupData = await callGoogleApi(account.accessToken, `customers/${cleanId}/assetGroups:mutate`, "POST", { operations: [assetGroup] }, loginCustomerId) as any;
-        const assetGroupId = assetGroupData.results?.[0]?.resourceName?.split("/").pop();
-        return { content: [{ type: "text" as const, text: JSON.stringify({ campaign_id: campaignId, asset_group_id: assetGroupId, message: `Performance Max campaign "${campaignName}" created. The campaign will start serving once approved.` }) }] };
+        (textRes.results ?? []).forEach((r: any, i: number) => link(r.resourceName, texts[i].fieldType));
+        landscapeImageAssets.forEach((a) => link(a, "MARKETING_IMAGE"));
+        squareImageAssets.forEach((a) => link(a, "SQUARE_MARKETING_IMAGE"));
+        logoAssets.forEach((a) => link(a, "LOGO"));
+        const data = await callGoogleApi(account.accessToken, `${C}/googleAds:mutate`, "POST", { mutateOperations: ops }, loginCustomerId) as any;
+        const res = data.mutateOperationResponses ?? [];
+        const campaignResource = res.find((r: any) => r.campaignResult)?.campaignResult?.resourceName as string | undefined;
+        const assetGroupResource = res.find((r: any) => r.assetGroupResult)?.assetGroupResult?.resourceName as string | undefined;
+        return { content: [{ type: "text" as const, text: JSON.stringify({
+          campaign_id: campaignResource?.split("/").pop(), campaign_resource_name: campaignResource,
+          asset_group_id: assetGroupResource?.split("/").pop(), status: "PAUSED",
+          message: `Performance Max campaign "${campaignName}" created PAUSED with ${headlines.length} headlines, ${longHeadlines.length} long headlines, ${descriptions.length} descriptions and ${landscapeImageAssets.length + squareImageAssets.length} images + ${logoAssets.length} logo.`,
+        }) }] };
       } catch (e: any) {
         return { content: [{ type: "text" as const, text: formatApiError("Google Ads", e) }], isError: true };
       }
@@ -1562,7 +1580,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         const agData = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:searchStream`, "POST", { query }, loginCustomerId) as any[];
         const assetGroupId = agData[0]?.results?.[0]?.assetGroup?.id;
         if (!assetGroupId) throw new Error("No asset group found for this PMax campaign");
-        const ops = themes.map(text => ({ create: { assetGroup: `customers/${cleanId}/assetGroups/${assetGroupId}`, text } }));
+        const ops = themes.map(text => ({ create: { assetGroup: `customers/${cleanId}/assetGroups/${assetGroupId}`, searchTheme: { text } } }));
         await callGoogleApi(account.accessToken, `customers/${cleanId}/assetGroupSignals:mutate`, "POST", { operations: ops }, loginCustomerId);
         return { content: [{ type: "text" as const, text: `Added ${themes.length} search theme(s) to PMax campaign ${campaignId}.` }] };
       } catch (e: any) {
@@ -1827,7 +1845,12 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         const assetGroupQuery = `SELECT asset_group.id, asset_group.name FROM asset_group WHERE campaign.id = ${campaignId} LIMIT 20`;
         const agData = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:search`, "POST", { query: assetGroupQuery }, loginCustomerId) as any;
         const assetGroups = (agData.results ?? []).map((r: any) => ({ id: r.assetGroup?.id, name: r.assetGroup?.name }));
-        return { content: [{ type: "text" as const, text: JSON.stringify({ campaign_id: campaignId, search_term_insights: themes, asset_groups: assetGroups }, null, 2) }] };
+        // The search themes actually set on the asset groups (signals), not just Google's search-term categories.
+        const sigData = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:search`, "POST", {
+          query: `SELECT asset_group.id, campaign.id, asset_group_signal.search_theme.text FROM asset_group_signal WHERE campaign.id = ${campaignId} LIMIT 500`,
+        }, loginCustomerId).catch(() => ({ results: [] })) as any;
+        const searchThemes = (sigData.results ?? []).map((r: any) => ({ assetGroupId: r.assetGroup?.id, theme: r.assetGroupSignal?.searchTheme?.text })).filter((x: any) => x.theme);
+        return { content: [{ type: "text" as const, text: JSON.stringify({ campaign_id: campaignId, search_themes: searchThemes, search_term_insights: themes, asset_groups: assetGroups }, null, 2) }] };
       } catch (e: any) {
         return { content: [{ type: "text" as const, text: formatApiError("Google Ads", e) }], isError: true };
       }
@@ -1851,12 +1874,16 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         const cleanId = activeId.replace(/-/g, "");
         if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
-        const query = `SELECT asset_group_signal.resource_name FROM asset_group_signal WHERE asset_group.id = ${assetGroupId} AND campaign.id = ${campaignId} LIMIT 100`;
+        // Only remove the search themes that were named (never audience signals or other themes).
+        const query = `SELECT asset_group.id, campaign.id, asset_group_signal.resource_name, asset_group_signal.search_theme.text FROM asset_group_signal WHERE asset_group.id = ${assetGroupId} AND campaign.id = ${campaignId} LIMIT 200`;
         const signalData = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:search`, "POST", { query }, loginCustomerId) as any;
-        const resourceNames = (signalData.results ?? []).map((r: any) => r.assetGroupSignal?.resourceName).filter(Boolean);
-        if (resourceNames.length === 0) return { content: [{ type: "text" as const, text: JSON.stringify({ message: "No search themes found for this asset group to remove.", themes_requested: themes }) }] };
+        const wanted = new Set(themes.map((x: string) => x.trim().toLowerCase()));
+        const resourceNames = (signalData.results ?? [])
+          .filter((r: any) => wanted.has(String(r.assetGroupSignal?.searchTheme?.text ?? "").trim().toLowerCase()))
+          .map((r: any) => r.assetGroupSignal?.resourceName).filter(Boolean);
+        if (resourceNames.length === 0) return { content: [{ type: "text" as const, text: JSON.stringify({ message: "None of these search themes are on this asset group.", themes_requested: themes }) }] };
         const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/assetGroupSignals:mutate`, "POST", {
-          operations: resourceNames.slice(0, themes.length).map((rn: string) => ({ remove: rn }))
+          operations: resourceNames.map((rn: string) => ({ remove: rn }))
         }, loginCustomerId) as any;
         return { content: [{ type: "text" as const, text: JSON.stringify({ removed: data.results?.length ?? 0, message: `Removed ${data.results?.length ?? 0} search theme signals from asset group ${assetGroupId}.` }) }] };
       } catch (e: any) {
@@ -1885,13 +1912,20 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const operations = [];
         if (audienceResourceName) {
-          operations.push({ create: { assetGroup: assetGroupResourceName, signal: { audience: { audience: audienceResourceName } } } });
+          operations.push({ create: { assetGroup: assetGroupResourceName, audience: { audience: audienceResourceName } } });
         }
         if (useCustomerMatchList) {
           const listQuery = `SELECT user_list.resource_name, user_list.name FROM user_list WHERE user_list.type = 'WEBSITE_VISITORS' LIMIT 1`;
           const listData = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:search`, "POST", { query: listQuery }, loginCustomerId) as any;
           const listRN = listData.results?.[0]?.userList?.resourceName;
-          if (listRN) operations.push({ create: { assetGroup: assetGroupResourceName, signal: { audience: { userLists: [listRN] } } } });
+          if (listRN) {
+            // PMax signals take an Audience resource; wrap the user list in one.
+            const aud = await callGoogleApi(account.accessToken, `customers/${cleanId}/audiences:mutate`, "POST", {
+              operations: [{ create: { name: `Signal ${listData.results?.[0]?.userList?.name ?? "list"} ${Date.now()}`, dimensions: [{ audienceSegments: { segments: [{ userList: { userList: listRN } }] } }] } }],
+            }, loginCustomerId) as any;
+            const audRN = aud.results?.[0]?.resourceName;
+            if (audRN) operations.push({ create: { assetGroup: assetGroupResourceName, audience: { audience: audRN } } });
+          }
         }
         if (!operations.length) return { content: [{ type: "text" as const, text: "Please provide at least one of: audienceResourceName, useCustomerMatchList=true, or interestCategories." }], isError: true };
         const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/assetGroupSignals:mutate`, "POST", { operations }, loginCustomerId) as any;

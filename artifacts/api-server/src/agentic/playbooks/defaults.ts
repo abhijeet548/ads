@@ -183,30 +183,33 @@ const googleSearch: PlaybookDefinition = {
 };
 
 const googlePmax: PlaybookDefinition = {
-  description: "Performance Max: asset group with headlines/descriptions, geo targeting and search themes.",
+  description: "Performance Max: images uploaded, then campaign + complete asset group (text, images, logo) in one atomic request, geo targeting and search themes.",
   status: "stable",
   specKind: "google_pmax",
-  requiredBriefFields: ["adAccountId", "businessName", "product", "landingPageUrl", "dailyBudget", "locations"],
+  requiredBriefFields: ["adAccountId", "businessName", "product", "landingPageUrl", "dailyBudget", "locations", "imageUrls", "squareImageUrls", "logoUrl"],
   defaults: {},
-  rules: [...GOOGLE_RULES, "PMax: write 5+ headlines (≤30 chars) and 4+ descriptions (≤90 chars, first one ≤60). Search themes = high-intent phrases from research."],
+  rules: [...GOOGLE_RULES, "PMax: write 5+ headlines (≤30 chars), 1-5 long headlines (≤90 chars) and 4+ descriptions (≤90 chars, first one ≤60). Search themes = high-intent phrases from research. Bidding is Maximize conversions (a conversion action must exist)."],
   research: { googleKeywords: true, googleGeo: true },
   validation: {
     textLimits: [
       { path: "headlines[]", max: 30 },
+      { path: "longHeadlines[]", max: 90 },
       { path: "descriptions[]", max: 90 },
       { path: "descriptions[0]", max: 60 },
     ],
-    counts: [{ path: "headlines", min: 5 }, { path: "descriptions", min: 4 }],
+    counts: [{ path: "headlines", min: 5 }, { path: "longHeadlines", min: 1 }, { path: "descriptions", min: 4 }],
     bannedPhrases: ["click here", "guaranteed results"],
     urlPaths: [],
   },
   buildSteps: [
+    ...googleImageUploads,
     {
-      id: "campaign", title: "Create Performance Max campaign", tool: "google_create_pmax_campaign",
+      id: "campaign", title: "Create Performance Max campaign + asset group", tool: "google_create_pmax_campaign",
       args: {
         customerId: G, campaignName: "{{spec.campaignName}}", dailyBudgetMicros: "{{derived.dailyBudgetMicros}}",
-        finalUrl: "{{brief.landingPageUrl}}", headlines: "{{spec.headlines}}", descriptions: "{{spec.descriptions}}",
-        businessName: "{{derived.businessName25}}",
+        finalUrl: "{{brief.landingPageUrl}}", headlines: "{{spec.headlines}}", longHeadlines: "{{spec.longHeadlines}}",
+        descriptions: "{{spec.descriptions}}", businessName: "{{derived.businessName25}}",
+        landscapeImageAssets: "{{entities.landscapeAssets}}", squareImageAssets: "{{entities.squareAssets}}", logoAssets: ["{{entities.logoAsset}}"],
       },
       save: { key: "campaignId", from: "campaign_id" },
     },

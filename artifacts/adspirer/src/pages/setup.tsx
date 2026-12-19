@@ -1,3 +1,4 @@
+import { isComingSoon } from "@/lib/coming-soon";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -252,7 +253,7 @@ export default function SetupPage() {
   });
   const toolCount = toolLib?.totalTools ?? 0;
   // Platform names come from the live tool list (never hard-coded).
-  const platformNames = (toolLib?.platforms ?? []).filter((x) => x.tools.length && x.platform !== "utilities")
+  const platformNames = (toolLib?.platforms ?? []).filter((x) => x.tools.length && x.platform !== "utilities" && !isComingSoon(x.platform))
     .map((x) => x.platform.replace(/_ads$/, "").replace(/^chatgpt$/, "ChatGPT").replace(/^tiktok$/, "TikTok").replace(/^linkedin$/, "LinkedIn").replace(/^\w/, (c) => c.toUpperCase()));
 
   const { data: meData } = useQuery({

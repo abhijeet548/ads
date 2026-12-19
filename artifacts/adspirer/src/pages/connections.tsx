@@ -803,7 +803,7 @@ export default function ConnectionsPage() {
 
         <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
           <div className="flex items-center gap-1.5 p-1 bg-muted rounded-xl border border-border">
-            {PLATFORMS.map((p) => {
+            {PLATFORMS.filter((p) => !isComingSoon(p.id)).map((p) => {
               const isConn = workingPlatformIds.has(p.id);
               return (
                 <div
@@ -848,7 +848,7 @@ export default function ConnectionsPage() {
           Array.from({ length: 4 }).map((_, i) => (
             <Card key={i} className="animate-pulse"><CardContent className="pt-6 h-32 bg-muted/30 rounded" /></Card>
           ))
-        ) : PLATFORMS.map((platform) => {
+        ) : PLATFORMS.filter((platform) => !isComingSoon(platform.id)).map((platform) => {
           const isConnected = connectedPlatformIds.has(platform.id);
           const account = data?.connectedAccounts?.find((a: any) => a.platform === platform.id);
           return (

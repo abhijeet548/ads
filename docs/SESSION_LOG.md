@@ -640,3 +640,4 @@ broad scopes) with a new classic token with only "repo".
   links to Team; old ?tab=users opens Overview); "Activity log" tab renamed "AI tool calls" (Team keeps the activity log).
   Command palette "Users" → Team; sign-up-closed message and CLAUDE.md point to the Team page. "Don't use it" button
   checked live (dummy test build e8adcb24 rejected through the page).
+- Unwanted bits (19 Dec): Setup and Ad accounts no longer show Coming-soon platforms (Amazon, Microsoft, ChatGPT ads are not live integrations); 2 website-style prompt examples replaced with real-estate ones.

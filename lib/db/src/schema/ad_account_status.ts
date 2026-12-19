@@ -42,3 +42,12 @@ export const perfAlerts = pgTable("perf_alerts", {
   detail: text("detail").notNull(),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (t) => [primaryKey({ columns: [t.workspaceId, t.platform, t.accountId, t.day, t.kind] })]);
+
+/** Extra accounts added to the Performance page by hand (perfWatch.ts); limit PERF_WATCH_LIMIT (default 25). */
+export const perfWatchAccounts = pgTable("perf_watch_accounts", {
+  workspaceId: varchar("workspace_id", { length: 36 }).notNull(),
+  platform: varchar("platform", { length: 30 }).notNull(),
+  accountId: varchar("account_id", { length: 40 }).notNull(),
+  addedBy: varchar("added_by", { length: 36 }),
+  addedAt: timestamp("added_at").notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.workspaceId, t.platform, t.accountId] })]);

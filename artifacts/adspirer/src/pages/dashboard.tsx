@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useLocation } from "wouter";
-import { useQuery } from "@tanstack/react-query";
-import { BarChart3, ChevronRight, Loader2, MessageSquare, MousePointerClick, RefreshCw, Users, Wallet, Link2, AlertTriangle } from "lucide-react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { Plus, X, BarChart3, ChevronRight, Loader2, MessageSquare, MousePointerClick, RefreshCw, Users, Wallet, Link2, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { money, PLATFORM_NAME } from "@/components/factory-plain";
@@ -13,6 +13,7 @@ interface PerfAccount {
   prev?: { spend: number; clicks: number; leads: number }; trend?: number[];
   month?: { spend: number; projected: number; daysLeft: number; label: string };
   watch?: { kind: string; text: string }[];
+  watched?: boolean;
 }
 interface CampRow { name: string; spend: number; clicks: number; impressions: number; leads: number }
 interface Perf { days: number; checkedAt: string; accounts: PerfAccount[] }
@@ -22,6 +23,49 @@ async function load(days: string, fresh: boolean): Promise<Perf> {
   const j = await r.json();
   if (!r.ok) throw new Error(j.error ?? "Could not load");
   return j;
+}
+
+async function call(path: string, method: string, body?: unknown) {
+  const r = await fetch(`/api/agentic${path}`, { method, credentials: "include", headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error ?? "Something went wrong");
+  return j;
+}
+const fmtId = (id: string) => id.replace(/^(\d{3})(\d{3})(\d{4})$/, "$1-$2-$3");
+
+/** Pick an active account (no campaigns in the panel) to follow here. Search reads the panel's own list: no Google call. */
+function AddAccount({ onDone }: { onDone: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const { data, isLoading } = useQuery<{ accounts: { platform: string; id: string; name: string | null }[]; watched: number; limit: number }>({
+    queryKey: ["watchable", q], queryFn: () => call(`/performance/watchable?q=${encodeURIComponent(q)}`, "GET"), enabled: open, staleTime: 60_000,
+  });
+  const add = useMutation({ mutationFn: (a: { platform: string; id: string }) => call("/performance/watch", "POST", { platform: a.platform, accountId: a.id }), onSuccess: () => { setOpen(false); setQ(""); onDone(); } });
+  if (!open) return <Button size="sm" variant="outline" onClick={() => setOpen(true)}><Plus className="mr-1 h-4 w-4" />Add account</Button>;
+  const full = data ? data.watched >= data.limit : false;
+  return (
+    <div className="w-full space-y-2 rounded-lg border bg-muted/30 p-3 sm:w-96">
+      <div className="flex items-center gap-2">
+        <input autoFocus className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm" placeholder="Search name or ID" value={q} onChange={(e) => setQ(e.target.value)} />
+        <Button size="sm" variant="ghost" onClick={() => setOpen(false)} aria-label="Close"><X className="h-4 w-4" /></Button>
+      </div>
+      <p className="text-[11px] text-muted-foreground">Active Google Ads accounts without campaigns in the panel. Only read, never changed. {data ? `${data.watched} of ${data.limit} added.` : ""}</p>
+      {full && <p className="text-xs text-amber-800 dark:text-amber-300">The list is full. Remove an added account first.</p>}
+      {add.error && <p className="text-xs text-red-700 dark:text-red-400">{(add.error as Error).message}</p>}
+      <div className="max-h-64 space-y-1 overflow-y-auto">
+        {isLoading && <div className="flex items-center gap-2 p-2 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" />Loading…</div>}
+        {data?.accounts.length === 0 && <p className="p-2 text-xs text-muted-foreground">No active account matches.</p>}
+        {data?.accounts.map((a) => (
+          <button key={a.id} disabled={full || add.isPending} onClick={() => add.mutate(a)}
+            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted disabled:opacity-50">
+            <span className="min-w-0 flex-1 truncate">{a.name ?? "No name"}</span>
+            <span className="font-mono text-xs text-muted-foreground">{fmtId(a.id)}</span>
+            <Plus className="h-3.5 w-3.5 text-primary" />
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 const num = (n?: number) => Math.round(n ?? 0).toLocaleString("en-IN");
@@ -104,10 +148,13 @@ export default function PerformancePage() {
   const looks = ok.flatMap((a) => (a.watch ?? []).map((w) => ({ a, w })));
   const monthLabel = ok.find((a) => a.month)?.month?.label;
   const ask = (q: string) => askAssistant(q, navigate);
+  const qc = useQueryClient();
+  const reload = () => { void qc.invalidateQueries({ queryKey: ["performance"] }); };
+  const remove = useMutation({ mutationFn: (a: PerfAccount) => call(`/performance/watch/${a.platform}/${a.id}`, "DELETE"), onSuccess: reload });
   const [open, setOpen] = useState<string | null>(null);
   const [showQuiet, setShowQuiet] = useState(false);
   const sorted = [...ok].sort((a, b) => (b.spend ?? 0) - (a.spend ?? 0));
-  const spending = sorted.filter((a) => (a.spend ?? 0) > 0 || (a.clicks ?? 0) > 0);
+  const spending = sorted.filter((a) => (a.spend ?? 0) > 0 || (a.clicks ?? 0) > 0 || a.watched);
   const quiet = sorted.filter((a) => !spending.includes(a));
   const range = days === "7" ? "last 7 days" : `last ${days} days`;
 
@@ -138,7 +185,8 @@ export default function PerformancePage() {
           <Link2 className="mx-auto h-8 w-8 text-muted-foreground" />
           <p className="font-medium">No campaigns in the panel yet</p>
           <p className="text-sm text-muted-foreground">Connect an ad account, then ask the assistant to make a campaign. Campaigns made outside the panel are brought in automatically.</p>
-          <div className="flex justify-center gap-2"><Link href="/connections"><Button variant="outline">Ad accounts</Button></Link><Link href="/chat"><Button>Open Ads Assistant</Button></Link></div>
+          <div className="flex flex-wrap justify-center gap-2"><Link href="/connections"><Button variant="outline">Ad accounts</Button></Link><Link href="/chat"><Button>Open Ads Assistant</Button></Link></div>
+          <div className="flex justify-center"><AddAccount onDone={reload} /></div>
         </CardContent></Card>
       )}
 
@@ -180,8 +228,11 @@ export default function PerformancePage() {
 
       {data && data.accounts.length > 0 && (
         <Card>
-          <CardHeader className="pb-3"><CardTitle className="text-base">By ad account</CardTitle>
-            <CardDescription>Accounts with campaigns in the panel, most spend first. Click one to see its campaigns. Checked {new Date(data.checkedAt).toLocaleString()}.</CardDescription></CardHeader>
+          <CardHeader className="flex flex-col gap-2 pb-3 sm:flex-row sm:items-start sm:justify-between sm:space-y-0">
+            <div className="space-y-1.5"><CardTitle className="text-base">By ad account</CardTitle>
+              <CardDescription>Accounts with campaigns in the panel, plus any you added. Most spend first; click one to see its campaigns. Checked {new Date(data.checkedAt).toLocaleString()}.</CardDescription></div>
+            <AddAccount onDone={reload} />
+          </CardHeader>
           <CardContent className="space-y-2">
             {spending.length === 0 && <p className="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">No account spent anything in the {range}.</p>}
             {[...spending, ...(showQuiet ? quiet : [])].map((a) => {
@@ -195,11 +246,13 @@ export default function PerformancePage() {
                         <ChevronRight className={`h-4 w-4 shrink-0 text-muted-foreground transition ${open === k ? "rotate-90" : ""}`} />
                         <span className="truncate font-medium">{label(a)}</span>
                         {a.accountStatus === "SUSPENDED" && <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-800 dark:bg-red-950/60 dark:text-red-300">Suspended</span>}
+                        {a.watched && a.campaigns === 0 && <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">Added</span>}
                         {noLeads && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900 dark:bg-amber-950/60 dark:text-amber-200">Spent, no leads</span>}
                       </div>
-                      <div className="pl-6 text-xs text-muted-foreground">{PLATFORM_NAME[a.platform] ?? a.platform} · {a.liveCampaigns} switched on · {a.campaigns} in the panel{open === k ? "" : " · click for campaigns"}</div>
+                      <div className="pl-6 text-xs text-muted-foreground">{PLATFORM_NAME[a.platform] ?? a.platform}{a.campaigns ? <> · {a.liveCampaigns} switched on · {a.campaigns} in the panel</> : null}{open === k ? "" : " · click for campaigns"}</div>
                       {a.month && <div className="pl-6 text-xs text-muted-foreground">{a.month.label}: {money(a.month.spend, a.currency)} so far · ≈ {money(a.month.projected, a.currency)} by month end</div>}
                     </button>
+                    {a.watched && <button className="self-start text-xs text-muted-foreground hover:text-red-700 sm:self-center" disabled={remove.isPending} onClick={() => remove.mutate(a)} title="Stop showing this account here">Remove</button>}
                     <div className="hidden lg:block"><Trend values={a.trend} /></div>
                     <div className="grid grid-cols-4 gap-3 text-right text-sm sm:w-[26rem]">
                       <div><div className="text-[11px] text-muted-foreground">Spent</div><b>{money(a.spend ?? 0, a.currency)}</b><div><Change now={a.spend ?? 0} before={a.prev?.spend} goodUp={null} /></div></div>

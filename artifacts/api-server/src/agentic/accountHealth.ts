@@ -167,7 +167,9 @@ async function checkHealth(workspaceId: string, activeIds: string[], seen: Map<s
 
 async function inUseIds(workspaceId: string): Promise<Set<string>> {
   const { rows } = await pool.query<{ a: string }>(
-    `SELECT DISTINCT regexp_replace(ad_account_id, '-', '', 'g') AS a FROM agent_runs WHERE user_id = $1 AND platform = 'google_ads' AND ad_account_id IS NOT NULL AND status <> 'discarded'`, [workspaceId]);
+    `SELECT DISTINCT regexp_replace(ad_account_id, '-', '', 'g') AS a FROM agent_runs WHERE user_id = $1 AND platform = 'google_ads' AND ad_account_id IS NOT NULL AND status <> 'discarded'
+     UNION SELECT account_id FROM perf_watch_accounts WHERE workspace_id = $1 AND platform = 'google_ads'`, [workspaceId]).catch(() => pool.query<{ a: string }>(
+    `SELECT DISTINCT regexp_replace(ad_account_id, '-', '', 'g') AS a FROM agent_runs WHERE user_id = $1 AND platform = 'google_ads' AND ad_account_id IS NOT NULL AND status <> 'discarded'`, [workspaceId]));
   return new Set(rows.map((r) => r.a));
 }
 

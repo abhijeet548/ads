@@ -99,6 +99,9 @@ export async function ensurePerfWatchTable() {
     workspace_id VARCHAR(36) NOT NULL, platform VARCHAR(30) NOT NULL, account_id VARCHAR(40) NOT NULL, day VARCHAR(10) NOT NULL,
     kind VARCHAR(30) NOT NULL, detail TEXT NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT NOW(),
     PRIMARY KEY (workspace_id, platform, account_id, day, kind))`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS perf_watch_accounts (
+    workspace_id VARCHAR(36) NOT NULL, platform VARCHAR(30) NOT NULL, account_id VARCHAR(40) NOT NULL,
+    added_by VARCHAR(36), added_at TIMESTAMP NOT NULL DEFAULT NOW(), PRIMARY KEY (workspace_id, platform, account_id))`);
 }
 
 export function startPerfWatch() {
@@ -123,8 +126,17 @@ async function dailyTick() {
 export async function inUseGoogleAccounts(workspaceId: string) {
   const { rows } = await pool.query<{ a: string }>(
     `SELECT DISTINCT regexp_replace(ad_account_id, '-', '', 'g') AS a FROM agent_runs WHERE user_id = $1 AND platform = 'google_ads'
-       AND ad_account_id IS NOT NULL AND kind IN ('create','recreate','import') AND status NOT IN ('cancelled','rejected','discarded')`, [workspaceId]);
+       AND ad_account_id IS NOT NULL AND kind IN ('create','recreate','import') AND status NOT IN ('cancelled','rejected','discarded')
+     UNION SELECT account_id FROM perf_watch_accounts WHERE workspace_id = $1 AND platform = 'google_ads'`, [workspaceId]);
   return rows.map((x) => x.a);
+}
+
+/** Extra accounts someone added to Performance (no campaigns in the panel). Kept small so Google sees light, normal use. */
+export const WATCH_LIMIT = Math.max(1, Math.min(200, Number(process.env.PERF_WATCH_LIMIT) || 25));
+export async function watchedAccounts(workspaceId: string) {
+  const { rows } = await pool.query<{ platform: string; account_id: string }>(
+    `SELECT platform, account_id FROM perf_watch_accounts WHERE workspace_id = $1 ORDER BY added_at`, [workspaceId]).catch(() => ({ rows: [] as { platform: string; account_id: string }[] }));
+  return rows;
 }
 
 async function runWatch(workspaceId: string, day: string) {

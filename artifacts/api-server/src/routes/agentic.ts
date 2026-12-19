@@ -9,7 +9,7 @@ import { processJob } from "../agentic/pipeline.js";
 import { ccIdentity, runBrainWork } from "../agentic/chat/claudeCode.js";
 import { autoBrainRuns, autoBrainStatus } from "../agentic/autoBrain.js";
 import { accountStatusFor, checkWorkspace } from "../agentic/accountHealth.js";
-import { accountSeries, periodSummary, watchItems } from "../agentic/perfWatch.js";
+import { accountSeries, periodSummary, watchItems, watchedAccounts, WATCH_LIMIT } from "../agentic/perfWatch.js";
 import { callTool } from "../agentic/toolBridge.js";
 import { listWorkspaceAccounts } from "../agentic/chat/scope.js";
 import express, { Router, type Request, type Response } from "express";
@@ -311,12 +311,18 @@ router.get("/performance", async (req, res) => {
        created_entities->'__snapshot'->'state'->'campaign'->>'status', created_entities->>'liveStatus', 'ENABLED')) IN ('ENABLED','ACTIVE'))::int AS live, COUNT(*)::int AS total
      FROM agent_runs WHERE user_id = $1 AND ad_account_id IS NOT NULL AND kind IN ('create','recreate','import')
        AND status NOT IN ('cancelled','rejected') GROUP BY 1, 2`, [user.id]);
+  // Accounts added by hand ("Add account"): same numbers, marked so they can be removed.
+  const watched = await watchedAccounts(user.id);
+  for (const w of watched) {
+    const r = rows.find((x: any) => x.platform === w.platform && String(x.ad_account_id).replace(/-/g, "") === w.account_id);
+    if (r) r.watched = true; else rows.push({ platform: w.platform, ad_account_id: w.account_id, live: 0, total: 0, watched: true });
+  }
   const known = await listWorkspaceAccounts(user.id).catch(() => []);
   const ctx = { userId: user.id, allowGoLive: false };
   const n = (v: unknown) => Number(String(v ?? "0").replace(/,/g, "")) || 0;
   const accounts = await Promise.all(rows.filter((r: any) => platformEnabled(r.platform) && accountAllowed(user.access, r.platform, r.ad_account_id)).map(async (r: any) => {
     const acc = known.find((k) => k.platform === r.platform && k.id === r.ad_account_id);
-    const base = { platform: r.platform, id: r.ad_account_id, name: acc?.name ?? null, currency: acc?.currency ?? null, liveCampaigns: r.live, campaigns: r.total };
+    const base = { platform: r.platform, id: r.ad_account_id, name: acc?.name ?? null, currency: acc?.currency ?? null, liveCampaigns: r.live, campaigns: r.total, watched: !!r.watched };
     try {
       if (r.platform === "google_ads") {
         const out = await callTool(ctx, "google_get_account_performance_summary", { customerId: r.ad_account_id, dateRange: PERF_RANGES[days].google });
@@ -349,6 +355,42 @@ router.get("/performance", async (req, res) => {
   const data = { days: Number(days), checkedAt: new Date().toISOString(), accounts, platformsOff: platformsOff() };
   perfCache.set(key, { at: Date.now(), data });
   res.json(data);
+});
+
+/** Active accounts that can be added to Performance (from the 6-hourly status list, so no extra Google call). */
+router.get("/performance/watchable", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const q = String(req.query.q ?? "").trim().toLowerCase().replace(/-/g, "");
+  const { rows } = await pool.query<{ platform: string; account_id: string; name: string | null }>(
+    `SELECT s.platform, s.account_id, s.name FROM ad_account_status s WHERE s.workspace_id = $1 AND s.status = 'ENABLED'
+       AND NOT EXISTS (SELECT 1 FROM perf_watch_accounts w WHERE w.workspace_id = s.workspace_id AND w.platform = s.platform AND w.account_id = s.account_id)
+       AND NOT EXISTS (SELECT 1 FROM agent_runs r WHERE r.user_id = s.workspace_id AND r.platform = s.platform AND regexp_replace(r.ad_account_id, '-', '', 'g') = s.account_id
+                         AND r.kind IN ('create','recreate','import') AND r.status NOT IN ('cancelled','rejected'))
+       AND ($2 = '' OR s.account_id LIKE '%' || $2 || '%' OR replace(lower(coalesce(s.name, '')), '-', '') LIKE '%' || $2 || '%')
+     ORDER BY (s.name IS NULL OR replace(s.name, '-', '') = s.account_id), s.name LIMIT 300`, [user.id, q]);
+  const list = rows.filter((r) => platformEnabled(r.platform) && accountAllowed(user.access, r.platform, r.account_id)).slice(0, 30);
+  const watched = (await watchedAccounts(user.id)).length;
+  res.json({ accounts: list.map((r) => ({ platform: r.platform, id: r.account_id, name: r.name && r.name.replace(/-/g, "") !== r.account_id ? r.name : null })), watched, limit: WATCH_LIMIT });
+});
+router.post("/performance/watch", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const platform = String(req.body?.platform ?? ""), id = String(req.body?.accountId ?? "").replace(/-/g, "");
+  if (platform !== "google_ads" || !/^\d{10}$/.test(id)) { res.status(400).json({ error: "Pick a Google Ads account." }); return; }
+  if (!accountAllowed(user.access, platform, id)) { res.status(403).json({ error: "You do not have access to this account." }); return; }
+  const { rows: st } = await pool.query(`SELECT status FROM ad_account_status WHERE workspace_id = $1 AND platform = $2 AND account_id = $3`, [user.id, platform, id]);
+  if (st[0]?.status !== "ENABLED") { res.status(400).json({ error: "Only active accounts can be added (this one is suspended, closed or not found)." }); return; }
+  if ((await watchedAccounts(user.id)).length >= WATCH_LIMIT) { res.status(400).json({ error: `Up to ${WATCH_LIMIT} added accounts. Remove one first.` }); return; }
+  await pool.query(`INSERT INTO perf_watch_accounts (workspace_id, platform, account_id, added_by) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`, [user.id, platform, id, user.actorId]);
+  for (const k of perfCache.keys()) if (k.startsWith(`${user.id}:`)) perfCache.delete(k);
+  res.json({ ok: true });
+});
+router.delete("/performance/watch/:platform/:accountId", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const platform = String(req.params.platform), id = String(req.params.accountId).replace(/-/g, "");
+  if (!accountAllowed(user.access, platform, id)) { res.status(403).json({ error: "You do not have access to this account." }); return; }
+  await pool.query(`DELETE FROM perf_watch_accounts WHERE workspace_id = $1 AND platform = $2 AND account_id = $3`, [user.id, platform, id]);
+  for (const k of perfCache.keys()) if (k.startsWith(`${user.id}:`)) perfCache.delete(k);
+  res.json({ ok: true });
 });
 
 /** Keyword Planner forecast for a built (or planned) Google Search campaign: what its budget can buy. Read only, cached 6 h. */

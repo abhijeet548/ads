@@ -331,7 +331,43 @@ router.get("/performance", async (req, res) => {
         leads: list.reduce((s, c) => s + (c.actions ?? []).filter((x: any) => LEAD_ACTIONS.has(x.action_type)).reduce((a: number, x: any) => a + n(x.value), 0), 0) };
     } catch (e) { return { ...base, error: (e as Error).message.slice(0, 300) }; }
   }));
+  // Account status (suspended / closed) from the 6-hourly check, so a suspended account is not read as "just quiet".
+  const { rows: st } = await pool.query<{ platform: string; account_id: string; status: string }>(
+    `SELECT platform, account_id, status FROM ad_account_status WHERE workspace_id = $1 AND status <> 'ENABLED'`, [user.id]).catch(() => ({ rows: [] as any[] }));
+  const stOf = new Map(st.map((x) => [`${x.platform}:${x.account_id}`, x.status]));
+  for (const a of accounts as any[]) { const v = stOf.get(`${a.platform}:${String(a.id).replace(/-/g, "")}`); if (v) a.accountStatus = v; }
   const data = { days: Number(days), checkedAt: new Date().toISOString(), accounts, platformsOff: platformsOff() };
+  perfCache.set(key, { at: Date.now(), data });
+  res.json(data);
+});
+
+/** One account's campaigns for the same period (opened on the Performance page). Read only; cached 30 min. */
+router.get("/performance/:platform/:accountId/campaigns", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const platform = String(req.params.platform), accountId = String(req.params.accountId);
+  const days = PERF_RANGES[String(req.query.days ?? "7")] ? String(req.query.days ?? "7") : "7";
+  if (!["google_ads", "meta_ads"].includes(platform) || !platformEnabled(platform) || !accountAllowed(user.access, platform, accountId)) {
+    res.status(403).json({ error: "Not available for this account." }); return;
+  }
+  const key = `camp:${user.id}:${platform}:${accountId}:${days}`;
+  const hit = perfCache.get(key);
+  if (hit && req.query.fresh !== "1" && Date.now() - hit.at < 30 * 60_000) { res.json(hit.data); return; }
+  const ctx = { userId: user.id, allowGoLive: false };
+  const n = (v: unknown) => Number(String(v ?? "0").replace(/[,%]/g, "")) || 0;
+  let campaigns: { name: string; spend: number; clicks: number; impressions: number; leads: number }[] = [];
+  if (platform === "google_ads") {
+    // Same window as the account totals (LAST_N_DAYS in the account's own time zone).
+    const out = await callTool(ctx, "google_get_performance", { customerId: accountId, dateRange: PERF_RANGES[days].google });
+    if (!out.ok || !Array.isArray(out.json)) { res.status(502).json({ error: out.text.slice(0, 300) }); return; }
+    campaigns = (out.json as any[]).map((c) => ({ name: String(c.campaign ?? "Campaign"), spend: n(c.spend ?? c.spendUsd), clicks: n(c.clicks), impressions: n(c.impressions), leads: n(c.conversions) }));
+  } else {
+    const out = await callTool(ctx, "meta_get_insights", { objectId: accountId, datePreset: PERF_RANGES[days].meta });
+    if (!out.ok || !Array.isArray(out.json)) { res.status(502).json({ error: out.text.slice(0, 300) }); return; }
+    campaigns = (out.json as any[]).map((c) => ({ name: String(c.campaign_name ?? "Campaign"), spend: n(c.spend), clicks: n(c.clicks), impressions: n(c.impressions),
+      leads: (c.actions ?? []).filter((x: any) => LEAD_ACTIONS.has(x.action_type)).reduce((a: number, x: any) => a + n(x.value), 0) }));
+  }
+  campaigns = campaigns.filter((c) => c.spend > 0 || c.clicks > 0 || c.impressions > 0).sort((a, b) => b.spend - a.spend);
+  const data = { days: Number(days), campaigns };
   perfCache.set(key, { at: Date.now(), data });
   res.json(data);
 });

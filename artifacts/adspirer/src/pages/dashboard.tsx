@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
-import { BarChart3, Loader2, MessageSquare, MousePointerClick, RefreshCw, Users, Wallet, Link2, AlertTriangle } from "lucide-react";
+import { BarChart3, ChevronRight, Loader2, MessageSquare, MousePointerClick, RefreshCw, Users, Wallet, Link2, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { money, PLATFORM_NAME } from "@/components/factory-plain";
@@ -9,8 +9,9 @@ import { askAssistant } from "@/lib/ask";
 
 interface PerfAccount {
   platform: string; id: string; name: string | null; currency: string | null; liveCampaigns: number; campaigns: number;
-  spend?: number; clicks?: number; impressions?: number; leads?: number; error?: string;
+  spend?: number; clicks?: number; impressions?: number; leads?: number; error?: string; accountStatus?: string;
 }
+interface CampRow { name: string; spend: number; clicks: number; impressions: number; leads: number }
 interface Perf { days: number; checkedAt: string; accounts: PerfAccount[] }
 
 async function load(days: string, fresh: boolean): Promise<Perf> {
@@ -21,6 +22,41 @@ async function load(days: string, fresh: boolean): Promise<Perf> {
 }
 
 const num = (n?: number) => Math.round(n ?? 0).toLocaleString("en-IN");
+const label = (a: PerfAccount) => (a.name && a.name.replace(/-/g, "") !== a.id.replace(/-/g, "") ? a.name : a.id.replace(/^(\d{3})(\d{3})(\d{4})$/, "$1-$2-$3"));
+
+/** The account's campaigns for the same days (loaded when the row is opened). */
+function Campaigns({ a, days }: { a: PerfAccount; days: string }) {
+  const { data, isLoading, error } = useQuery<{ campaigns: CampRow[] }>({
+    queryKey: ["performance-campaigns", a.platform, a.id, days],
+    queryFn: async () => { const r = await fetch(`/api/agentic/performance/${a.platform}/${encodeURIComponent(a.id)}/campaigns?days=${days}`, { credentials: "include" }); const j = await r.json(); if (!r.ok) throw new Error(j.error ?? "Could not load"); return j; },
+    staleTime: 5 * 60_000,
+  });
+  if (isLoading) return <div className="flex items-center gap-2 px-1 py-2 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Reading campaigns…</div>;
+  if (error) return <p className="px-1 py-2 text-xs text-muted-foreground">Could not read the campaigns right now.</p>;
+  const list = data?.campaigns ?? [];
+  if (!list.length) return <p className="px-1 py-2 text-xs text-muted-foreground">No campaign spent or was shown in this period.</p>;
+  return (
+    <div className="mt-2 overflow-x-auto rounded-lg border">
+      <table className="w-full min-w-[34rem] text-sm">
+        <thead className="bg-muted/50 text-[11px] text-muted-foreground"><tr>
+          <th className="px-3 py-1.5 text-left font-medium">Campaign</th><th className="px-2 text-right font-medium">Spent</th><th className="px-2 text-right font-medium">Clicks</th>
+          <th className="px-2 text-right font-medium">Leads</th><th className="px-3 text-right font-medium">Per lead</th></tr></thead>
+        <tbody>{list.map((c, i) => {
+          const noLeads = c.spend > 0 && c.leads === 0;
+          return (
+            <tr key={i} className="border-t">
+              <td className="max-w-[18rem] truncate px-3 py-1.5" title={c.name}>{c.name}</td>
+              <td className="px-2 text-right tabular-nums">{money(c.spend, a.currency)}</td>
+              <td className="px-2 text-right tabular-nums">{num(c.clicks)}</td>
+              <td className={`px-2 text-right tabular-nums ${noLeads ? "font-semibold text-amber-700 dark:text-amber-300" : ""}`}>{num(c.leads)}</td>
+              <td className="px-3 text-right tabular-nums">{c.leads ? money(c.spend / c.leads, a.currency) : "—"}</td>
+            </tr>
+          );
+        })}</tbody>
+      </table>
+    </div>
+  );
+}
 
 /** Performance: what the ad accounts managed here spent and got, in each account's own currency. Read only. */
 export default function PerformancePage() {
@@ -39,6 +75,11 @@ export default function PerformancePage() {
     t.spend += a.spend ?? 0; t.clicks += a.clicks ?? 0; t.leads += a.leads ?? 0; t.impressions += a.impressions ?? 0; totals.set(c, t);
   }
   const ask = (q: string) => askAssistant(q, navigate);
+  const [open, setOpen] = useState<string | null>(null);
+  const [showQuiet, setShowQuiet] = useState(false);
+  const sorted = [...ok].sort((a, b) => (b.spend ?? 0) - (a.spend ?? 0));
+  const spending = sorted.filter((a) => (a.spend ?? 0) > 0 || (a.clicks ?? 0) > 0);
+  const quiet = sorted.filter((a) => !spending.includes(a));
   const range = days === "7" ? "last 7 days" : `last ${days} days`;
 
   return (
@@ -92,29 +133,49 @@ export default function PerformancePage() {
       {data && data.accounts.length > 0 && (
         <Card>
           <CardHeader className="pb-3"><CardTitle className="text-base">By ad account</CardTitle>
-            <CardDescription>Only accounts that have campaigns in the panel. Checked {new Date(data.checkedAt).toLocaleString()}.</CardDescription></CardHeader>
+            <CardDescription>Accounts with campaigns in the panel, most spend first. Click one to see its campaigns. Checked {new Date(data.checkedAt).toLocaleString()}.</CardDescription></CardHeader>
           <CardContent className="space-y-2">
-            {[...ok].sort((a, b) => (b.spend ?? 0) - (a.spend ?? 0)).map((a) => (
-              <div key={a.platform + a.id} className="flex flex-col gap-2 rounded-lg border p-3 sm:flex-row sm:items-center">
-                <div className="min-w-0 flex-1">
-                  <div className="truncate font-medium">{a.name ?? a.id}</div>
-                  <div className="text-xs text-muted-foreground">{PLATFORM_NAME[a.platform] ?? a.platform} · {a.liveCampaigns} switched on · {a.campaigns} campaign{a.campaigns === 1 ? "" : "s"} in the panel</div>
+            {spending.length === 0 && <p className="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">No account spent anything in the {range}.</p>}
+            {[...spending, ...(showQuiet ? quiet : [])].map((a) => {
+              const k = a.platform + a.id;
+              const noLeads = (a.spend ?? 0) > 0 && !a.leads;
+              return (
+                <div key={k} className={`rounded-lg border p-3 ${noLeads ? "border-amber-300 dark:border-amber-900" : ""}`}>
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                    <button className="min-w-0 flex-1 text-left" onClick={() => setOpen(open === k ? null : k)}>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <ChevronRight className={`h-4 w-4 shrink-0 text-muted-foreground transition ${open === k ? "rotate-90" : ""}`} />
+                        <span className="truncate font-medium">{label(a)}</span>
+                        {a.accountStatus === "SUSPENDED" && <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-800 dark:bg-red-950/60 dark:text-red-300">Suspended</span>}
+                        {noLeads && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900 dark:bg-amber-950/60 dark:text-amber-200">Spent, no leads</span>}
+                      </div>
+                      <div className="pl-6 text-xs text-muted-foreground">{PLATFORM_NAME[a.platform] ?? a.platform} · {a.liveCampaigns} switched on · {a.campaigns} in the panel{open === k ? "" : " · click for campaigns"}</div>
+                    </button>
+                    <div className="grid grid-cols-4 gap-3 text-right text-sm sm:w-[26rem]">
+                      <div><div className="text-[11px] text-muted-foreground">Spent</div><b>{money(a.spend ?? 0, a.currency)}</b></div>
+                      <div><div className="text-[11px] text-muted-foreground">Clicks</div>{num(a.clicks)}</div>
+                      <div><div className="text-[11px] text-muted-foreground">Leads</div>{num(a.leads)}</div>
+                      <div><div className="text-[11px] text-muted-foreground">Per lead</div>{a.leads ? money((a.spend ?? 0) / a.leads, a.currency) : "—"}</div>
+                    </div>
+                    <Button size="sm" variant="ghost" className="self-start sm:self-center" onClick={() => ask(noLeads
+                      ? `The ad account "${label(a)}" (${PLATFORM_NAME[a.platform]}) spent ${money(a.spend ?? 0, a.currency)} in the ${range} but counted no leads. Is conversion tracking set up correctly, and which campaigns or search terms are wasting money?`
+                      : `How is the ad account "${label(a)}" (${PLATFORM_NAME[a.platform]}) doing in the ${range}? Which campaigns are good or bad, and what should I change?`)}>
+                      <MessageSquare className="mr-1 h-4 w-4" />Ask the AI
+                    </Button>
+                  </div>
+                  {open === k && <Campaigns a={a} days={days} />}
                 </div>
-                <div className="grid grid-cols-4 gap-3 text-right text-sm sm:w-[26rem]">
-                  <div><div className="text-[11px] text-muted-foreground">Spent</div><b>{money(a.spend ?? 0, a.currency)}</b></div>
-                  <div><div className="text-[11px] text-muted-foreground">Clicks</div>{num(a.clicks)}</div>
-                  <div><div className="text-[11px] text-muted-foreground">Leads</div>{num(a.leads)}</div>
-                  <div><div className="text-[11px] text-muted-foreground">Per lead</div>{a.leads ? money((a.spend ?? 0) / a.leads, a.currency) : "—"}</div>
-                </div>
-                <Button size="sm" variant="ghost" className="self-start sm:self-center" onClick={() => ask(`How is the ad account "${a.name ?? a.id}" (${PLATFORM_NAME[a.platform]}) doing in the ${range}? Which campaigns are good or bad, and what should I change?`)}>
-                  <MessageSquare className="mr-1 h-4 w-4" />Ask the AI
-                </Button>
-              </div>
-            ))}
+              );
+            })}
+            {quiet.length > 0 && (
+              <button className="w-full rounded-lg border border-dashed p-2 text-sm text-muted-foreground hover:bg-muted/40" onClick={() => setShowQuiet(!showQuiet)}>
+                {showQuiet ? "Hide" : "Show"} {quiet.length} account{quiet.length === 1 ? "" : "s"} with no spend in the {range}
+              </button>
+            )}
             {failed.map((a) => (
               <div key={a.platform + a.id} className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-900 dark:bg-amber-950/30">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-300" />
-                <div className="min-w-0"><b>{a.name ?? a.id}</b> ({PLATFORM_NAME[a.platform] ?? a.platform}): could not read the numbers right now.
+                <div className="min-w-0"><b>{label(a)}</b> ({PLATFORM_NAME[a.platform] ?? a.platform}): could not read the numbers right now.
                   <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Technical details</summary>{a.error}</details></div>
               </div>
             ))}

@@ -405,23 +405,25 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
 
   server.tool(
     "google_get_performance",
-    "Get performance metrics for Google Ads campaigns over a date range",
+    "Get performance metrics for Google Ads campaigns over a date range (startDate + endDate, or dateRange such as LAST_7_DAYS in the account's own time zone)",
     {
       customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
-      startDate: z.string().describe("Start date YYYY-MM-DD"),
-      endDate: z.string().describe("End date YYYY-MM-DD"),
+      startDate: z.string().optional().describe("Start date YYYY-MM-DD"),
+      endDate: z.string().optional().describe("End date YYYY-MM-DD"),
+      dateRange: z.enum(["LAST_7_DAYS", "LAST_14_DAYS", "LAST_30_DAYS", "THIS_MONTH", "LAST_MONTH"]).optional().describe("Instead of dates: same window as the account summary"),
     },
-    async ({ customerId, startDate, endDate }) => {
+    async ({ customerId, startDate, endDate, dateRange }) => {
       const account = await getGoogleAccount(auth.userId);
       if (!account) return noAccount();
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
         if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
+        if (!dateRange && !(startDate && endDate && /^\d{4}-\d{2}-\d{2}$/.test(startDate) && /^\d{4}-\d{2}-\d{2}$/.test(endDate))) return { content: [{ type: "text" as const, text: "Give startDate and endDate (YYYY-MM-DD), or a dateRange such as LAST_7_DAYS." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
-        const query = `SELECT campaign.name, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions, metrics.ctr, metrics.average_cpc FROM campaign WHERE segments.date BETWEEN '${startDate}' AND '${endDate}' ORDER BY metrics.cost_micros DESC`;
+        const query = `SELECT campaign.name, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions, metrics.ctr, metrics.average_cpc FROM campaign WHERE ${dateRange ? `segments.date DURING ${dateRange}` : `segments.date BETWEEN '${startDate}' AND '${endDate}'`} ORDER BY metrics.cost_micros DESC`;
         const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:searchStream`, "POST", { query }, loginCustomerId) as any[];
-        const results = (data[0]?.results ?? []).map((r: any) => ({
+        const results = (data ?? []).flatMap((b: any) => b?.results ?? []).map((r: any) => ({
           campaign: r.campaign.name,
           impressions: r.metrics.impressions,
           clicks: r.metrics.clicks,

@@ -126,9 +126,8 @@ function ClientAccountRow({ acct, isPrimary, onSelect, isPending }: { acct: any;
         "flex items-center justify-between rounded-xl px-2.5 py-1.5 text-xs border transition-all",
         isPrimary
           ? "bg-amber-50/70 dark:bg-amber-950/30 border-amber-300 dark:border-amber-800 shadow-2xs"
-          : "bg-card hover:bg-blue-50/60 dark:hover:bg-blue-950/30 hover:border-blue-200 dark:hover:border-blue-800 border-border cursor-pointer"
+          : "bg-card border-border"
       )}
-      onClick={() => !isPrimary && onSelect()}
     >
       <div className="flex items-center gap-1.5 min-w-0">
         {isPrimary && <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-400 shrink-0" />}
@@ -141,15 +140,6 @@ function ClientAccountRow({ acct, isPrimary, onSelect, isPending }: { acct: any;
       </div>
       <div className="flex items-center gap-2 shrink-0 ml-2">
         <span className="text-muted-foreground font-mono text-[10px]">{formatCustomerId(acct.id)}</span>
-        {isPrimary
-          ? <span className="text-[10px] text-amber-600 dark:text-amber-400 font-semibold">Active</span>
-          : (
-            <Button size="sm" variant="ghost" className="h-5 px-2 text-[10px] text-blue-600 dark:text-blue-400 hover:text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-950/50"
-              disabled={isPending} onClick={(e) => { e.stopPropagation(); onSelect(); }}>
-              Select
-            </Button>
-          )
-        }
       </div>
     </div>
   );
@@ -233,22 +223,8 @@ function GoogleAdsAccountPicker({ account }: { account: any }) {
     retry: false,
   });
 
-  const selectMutation = useMutation({
-    mutationFn: (customerId: string) =>
-      fetch("/api/oauth/google/customer-accounts/select", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ customerId }),
-      }).then((r) => r.json()),
-    onSuccess: (_, customerId) => {
-      const found = allFlat.find((a: any) => a.id === customerId);
-      toast({ title: "Default account set", description: `"${found?.name ?? formatCustomerId(customerId)}" is used when a request names no account.` });
-      queryClient.invalidateQueries({ queryKey: ["me"] });
-      queryClient.invalidateQueries({ queryKey: ["google-customer-accounts"] });
-      refetch();
-    },
-  });
+  // View only: there is no default account. Each chat / campaign picks its own account.
+  const selectMutation = { mutate: (_id: string) => {}, isPending: false };
 
   const handleFetch = async () => {
     setPanelOpen(true);
@@ -257,7 +233,7 @@ function GoogleAdsAccountPicker({ account }: { account: any }) {
     }
   };
 
-  const primaryId = accountsData?.primaryCustomerId ?? account?.googleCustomerId;
+  const primaryId: string | null = null;
   const topAccounts: any[] = accountsData?.accounts ?? (account?.metadata?.customerAccounts ?? []);
   const allFlat: any[] = useMemo(() => topAccounts.flatMap(a =>
     a.isManager ? [a, ...(a.children ?? [])] : [a]
@@ -288,19 +264,7 @@ function GoogleAdsAccountPicker({ account }: { account: any }) {
           {isFetching ? "Loading…" : "Refresh"}
         </Button>
       </div>
-      {primaryId && (
-        <p className="text-[11px] text-muted-foreground">Default account: used only when a request names no account (e.g. from your own Claude). Chats and campaigns always use the account picked in them.</p>
-      )}
-      {primaryId && (
-        <div className="flex items-center gap-1.5 text-xs bg-yellow-50 border border-yellow-200 rounded px-2 py-1.5 dark:bg-yellow-950/40 dark:border-yellow-900/60">
-          <Star className="w-3 h-3 text-yellow-600 fill-yellow-400 shrink-0 dark:text-yellow-300" />
-          <div className="min-w-0 flex-1">
-            <span className="font-medium text-yellow-800 dark:text-yellow-300">{activeName ?? formatCustomerId(primaryId)}</span>
-            <span className="text-yellow-600 ml-1.5 font-mono text-[10px] dark:text-yellow-300">{formatCustomerId(primaryId)}</span>
-          </div>
-          <span className="text-yellow-600 text-[10px] shrink-0 dark:text-yellow-300">default</span>
-        </div>
-      )}
+      <p className="text-[11px] text-muted-foreground">All accounts this Google login can reach. There is no default account: each new chat asks which account to work on.</p>
       {!primaryId && topAccounts.length === 0 && (
         <p className="text-xs text-muted-foreground">
           {account?.metadata?.customerAccounts === undefined
@@ -317,7 +281,6 @@ function GoogleAdsAccountPicker({ account }: { account: any }) {
             {panelOpen ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
             <span>{panelOpen ? "Hide" : "Show"} all accounts</span>
             <span className="ml-1 text-[10px] text-muted-foreground">({totalAccounts} client account{totalAccounts !== 1 ? "s" : ""})</span>
-            {!primaryId && <span className="ml-auto text-[10px] text-blue-600 font-medium dark:text-blue-300">Select one to use with Claude →</span>}
           </button>
           {panelOpen && (
             <div className="space-y-2">
@@ -371,7 +334,7 @@ function GoogleAdsAccountPicker({ account }: { account: any }) {
                 )}
               </div>
               <p className="text-[10px] text-muted-foreground pt-0.5">
-                MCC accounts are manager accounts — select a client account underneath. You can also tell Claude to "switch to [account name]".
+                MCC = manager account: campaigns run in the client accounts under it.
               </p>
             </div>
           )}
@@ -674,21 +637,6 @@ function PlatformCard({ platform, isConnected, account, onConnect, onDisconnect,
           )}
         </div>
 
-        {/* Dedicated Looker Studio Action for Google Ads */}
-        {isConnected && platform.id === "google_ads" && (account?.googleCustomerId || account?.metadata?.customerAccounts?.[0]?.id) && (
-          <div className="mt-4 pt-3 border-t border-border flex items-center justify-between">
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <BarChart3 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-300" />
-              <span>Executive Reporting:</span>
-            </div>
-            <LookerStudioButton
-              platform="google_ads"
-              accountId={account.googleCustomerId ?? account.metadata.customerAccounts[0].id}
-              accountName={account.accountName}
-              label="Open in Looker Studio Hub"
-            />
-          </div>
-        )}
       </CardContent>
     </Card>
   );

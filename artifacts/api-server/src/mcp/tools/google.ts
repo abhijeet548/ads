@@ -23,7 +23,8 @@ async function getGoogleAccount(userId: string) {
   // Refresh the ~1h access token when needed (otherwise every call fails with 401 an hour after connecting).
   const fresh = await getFreshGoogleAccessToken(account);
   const dec = decryptAccountTokens(account);
-  return { ...dec, accessToken: fresh ?? dec.accessToken };
+  // No default ad account: every call names its account (the person picks it in each chat). The saved id is never used.
+  return { ...dec, accessToken: fresh ?? dec.accessToken, googleCustomerId: null as string | null };
 }
 
 /**
@@ -188,7 +189,7 @@ async function getAccountStatus(
     const isManager: boolean = customer.manager === true;
     // Manager (MCC) accounts cannot have campaigns created directly in them
     if (isManager) {
-      return { status, canMutate: false, reason: `Account ${cleanId} is a MANAGER (MCC) account. Campaigns can only be created in CLIENT accounts, not manager accounts. Use google_list_accounts to see the list of client accounts under this MCC, then switch to a client account with google_switch_account before creating campaigns.` };
+      return { status, canMutate: false, reason: `Account ${cleanId} is a MANAGER (MCC) account. Campaigns can only be created in CLIENT accounts, not manager accounts. Use google_list_accounts and pass a client account's customerId.` };
     }
     // SUSPENDED and CANCELED accounts cannot have campaigns created via API
     if (status === "SUSPENDED") {
@@ -214,15 +215,13 @@ async function getAccountStatus(
 export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
   server.tool(
     "google_list_accounts",
-    "List all Google Ads accounts (MCC and client accounts) connected to this user, and show which one is currently active. Use this when the user wants to see their accounts or switch between them.",
+    "List all Google Ads accounts (MCC and client accounts) the connected Google login can reach, with their IDs. Use it to find the account the user means; every other Google tool needs that customerId (there is no default account).",
     {},
     async () => {
       const account = await getGoogleAccount(auth.userId);
       if (!account) return noAccount();
       const meta = (account.metadata as any) ?? {};
       const accounts: any[] = meta.customerAccounts ?? [];
-      const primaryId = account.googleCustomerId;
-
       const flatten = (list: any[]): any[] => list.flatMap(a =>
         a.isManager
           ? [{ ...a, children: undefined }, ...(a.children ?? []).map((c: any) => ({ ...c, parentName: a.name }))]
@@ -231,10 +230,9 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       const flat = flatten(accounts);
 
       const lines = flat.map((a: any) => {
-        const active = a.id === primaryId ? " ← ACTIVE (Claude uses this)" : "";
         const type = a.isManager ? "[MCC]" : "[Client]";
         const parent = a.parentName ? ` (under ${a.parentName})` : "";
-        return `${type} ${a.name} | ID: ${a.id}${parent}${active}`;
+        return `${type} ${a.name} | ID: ${a.id}${parent}`;
       });
 
       return {
@@ -242,7 +240,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
           type: "text" as const,
           text: accounts.length === 0
             ? "No accounts loaded. Ask the user to click Refresh on the Connections page first."
-            : `Google Ads Accounts:\n\n${lines.join("\n")}\n\nCurrently active: ${primaryId ?? "none selected"}\nTo switch, use the google_switch_account tool with the client account ID.`,
+            : `Google Ads Accounts:\n\n${lines.join("\n")}\n\nPass the client account ID as customerId in the next tool call (MCC manager accounts cannot run campaigns).`,
         }],
       };
     }
@@ -250,9 +248,9 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
 
   server.tool(
     "google_check_account_status",
-    "Check the status of a Google Ads account before performing operations. Returns account status (ENABLED, PAUSED, SUSPENDED, CANCELED), whether mutations are allowed, and actionable guidance if there is a problem. Call this first whenever a campaign creation fails or when targeting an account that isn't the default active account.",
+    "Check the status of a Google Ads account before performing operations. Returns account status (ENABLED, PAUSED, SUSPENDED, CANCELED), whether mutations are allowed, and actionable guidance if there is a problem. Call this first whenever a campaign creation fails or before working on an account for the first time.",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
     },
     async ({ customerId }) => {
       const account = await getGoogleAccount(auth.userId);
@@ -260,7 +258,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const query = `SELECT customer.id, customer.descriptive_name, customer.status, customer.currency_code, customer.time_zone, customer.manager FROM customer LIMIT 1`;
         const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:searchStream`, "POST", { query }, loginCustomerId) as any[];
@@ -281,52 +279,10 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
   );
 
   server.tool(
-    "google_switch_account",
-    "Switch the active Google Ads account that Claude uses for all operations. Only client accounts (not MCC manager accounts) can be selected. After switching, all subsequent Google Ads operations will use the new account.",
-    {
-      customerId: z.string().describe("The Google Ads customer/account ID to switch to (digits only or formatted like 123-456-7890)"),
-    },
-    async ({ customerId }) => {
-      const account = await getGoogleAccount(auth.userId);
-      if (!account) return noAccount();
-
-      const activeId = customerId ?? account.googleCustomerId ?? "";
-      const cleanId = activeId.replace(/-/g, "");
-      if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set. Use google_switch_account first, or pass a customer ID explicitly." }], isError: true };
-      const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
-
-      // Verify this account exists in the user's accessible accounts
-      const meta = (account.metadata as any) ?? {};
-      const allAccounts: any[] = meta.customerAccounts ?? [];
-      const flatten = (list: any[]): any[] => list.flatMap(a =>
-        a.isManager ? [a, ...(a.children ?? [])] : [a]
-      );
-      const flat = flatten(allAccounts);
-      const found = flat.find((a: any) => a.id === cleanId);
-
-      if (found?.isManager) {
-        return {
-          content: [{ type: "text" as const, text: `Cannot select MCC account "${found.name}" (${cleanId}) as active — MCCs are manager accounts and cannot run campaigns directly. Please select one of its client sub-accounts instead.` }],
-          isError: true,
-        };
-      }
-
-      await db.update(connectedAccounts)
-        .set({ googleCustomerId: cleanId, updatedAt: new Date() })
-        .where(and(eq(connectedAccounts.userId, auth.userId), eq(connectedAccounts.platform, "google_ads")));
-
-      const name = found?.name ?? cleanId;
-      return {
-        content: [{ type: "text" as const, text: `Switched active Google Ads account to "${name}" (ID: ${cleanId}). All subsequent operations will now target this account.` }],
-      };
-    }
-  );
-
-  server.tool(
     "google_list_campaigns",
     "List all Google Ads campaigns for a customer account with performance metrics",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       status: z.enum(["ENABLED", "PAUSED", "REMOVED"]).optional().describe("Filter by status"),
       nameEquals: z.array(z.string()).max(50).optional().describe("Only campaigns with exactly these names (not removed) — e.g. to check a name is free"),
       limit: z.number().int().min(1).max(2000).optional().describe("How many campaigns (default 50, biggest spend first; up to 2000 to see every campaign)"),
@@ -337,7 +293,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set. Use google_switch_account first, or pass a customer ID explicitly." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const conds: string[] = [];
         if (status) conds.push(`campaign.status = '${status}'`);
@@ -370,7 +326,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     "google_pause_campaign",
     "Pause a specific Google Ads campaign",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       campaignId: z.string().describe("Campaign ID to pause"),
     },
     async ({ customerId, campaignId }) => {
@@ -379,7 +335,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set. Use google_switch_account first, or pass a customer ID explicitly." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         await callGoogleApi(account.accessToken, `customers/${cleanId}/campaigns:mutate`, "POST", {
           operations: [{ update: { resourceName: `customers/${cleanId}/campaigns/${campaignId}`, status: "PAUSED" }, updateMask: "status" }]
@@ -395,7 +351,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     "google_enable_campaign",
     "Enable (unpause) a specific Google Ads campaign",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       campaignId: z.string().describe("Campaign ID to enable"),
     },
     async ({ customerId, campaignId }) => {
@@ -404,7 +360,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set. Use google_switch_account first, or pass a customer ID explicitly." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         await callGoogleApi(account.accessToken, `customers/${cleanId}/campaigns:mutate`, "POST", {
           operations: [{ update: { resourceName: `customers/${cleanId}/campaigns/${campaignId}`, status: "ENABLED" }, updateMask: "status" }]
@@ -420,7 +376,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     "google_update_budget",
     "Update the daily budget for a Google Ads campaign budget",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       budgetId: z.string().describe("Campaign budget resource ID"),
       dailyBudget: z.number().positive().optional().describe("New daily budget in the AD ACCOUNT's currency (e.g. 1500 = ₹1,500/day for an INR account). Never convert to USD."),
       dailyBudgetUsd: z.number().positive().optional().describe("Deprecated alias of dailyBudget (same meaning: account currency, not USD)"),
@@ -433,7 +389,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set. Use google_switch_account first, or pass a customer ID explicitly." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const micros = Math.round(dailyBudget * 1_000_000);
         await callGoogleApi(account.accessToken, `customers/${cleanId}/campaignBudgets:mutate`, "POST", {
@@ -451,7 +407,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     "google_get_performance",
     "Get performance metrics for Google Ads campaigns over a date range",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       startDate: z.string().describe("Start date YYYY-MM-DD"),
       endDate: z.string().describe("End date YYYY-MM-DD"),
     },
@@ -461,7 +417,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set. Use google_switch_account first, or pass a customer ID explicitly." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const query = `SELECT campaign.name, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions, metrics.ctr, metrics.average_cpc FROM campaign WHERE segments.date BETWEEN '${startDate}' AND '${endDate}' ORDER BY metrics.cost_micros DESC`;
         const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:searchStream`, "POST", { query }, loginCustomerId) as any[];
@@ -485,7 +441,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     "google_list_keywords",
     "List keywords for a Google Ads ad group with performance metrics",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       adGroupId: z.string().describe("Ad group ID"),
     },
     async ({ customerId, adGroupId }) => {
@@ -494,7 +450,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set. Use google_switch_account first, or pass a customer ID explicitly." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const query = `SELECT ad_group_criterion.keyword.text, ad_group_criterion.keyword.match_type, ad_group_criterion.status, ad_group_criterion.cpc_bid_micros, metrics.impressions, metrics.clicks, metrics.cost_micros FROM keyword_view WHERE ad_group.id = ${adGroupId} AND ad_group_criterion.status != 'REMOVED'`;
         const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:searchStream`, "POST", { query }, loginCustomerId) as any[];
@@ -518,7 +474,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     "google_create_search_campaign",
     "Creates a new Google Search campaign from scratch. Use this when the user wants to start running Google search ads for a product, service, or business. Requires account_id, campaign_name, daily_budget_micros, and bidding_strategy. Returns campaign_id to use in subsequent ad group and keyword creation.",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       campaignName: z.string().describe("Campaign name"),
       dailyBudgetMicros: z.number().describe("Daily budget in micros (e.g. 500000000 = $500)"),
       biddingStrategy: z.enum(["MAXIMIZE_CONVERSIONS", "TARGET_CPA", "MANUAL_CPC", "TARGET_ROAS", "MAXIMIZE_CLICKS"]).describe("Bidding strategy"),
@@ -540,7 +496,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set. Use google_switch_account first, or pass a customer ID explicitly." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
 
         // Check account status BEFORE attempting any mutations
@@ -640,7 +596,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     "google_create_display_campaign",
     "Creates a new Google Display Network campaign. Use for brand awareness or retargeting with image/banner ads. Returns campaign_id.",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       campaignName: z.string().describe("Campaign name"),
       dailyBudgetMicros: z.number().describe("Daily budget in micros"),
       biddingStrategy: z.enum(["MAXIMIZE_CONVERSIONS", "TARGET_CPA", "MANUAL_CPM", "MAXIMIZE_CLICKS"]).describe("Bidding strategy"),
@@ -652,7 +608,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set. Use google_switch_account first, or pass a customer ID explicitly." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const budgetData = await callGoogleApi(account.accessToken, `customers/${cleanId}/campaignBudgets:mutate`, "POST", {
           operations: [{ create: { name: `${campaignName} Budget ${Date.now()}`, amountMicros: dailyBudgetMicros, deliveryMethod: "STANDARD", explicitlyShared: false } }]
@@ -678,7 +634,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     "google_create_pmax_campaign",
     "Create a PAUSED Performance Max campaign with a complete asset group in one atomic request (nothing is left behind if Google rejects it). Needs 3-15 headlines (≤30), 1-5 long headlines (≤90), 2-5 descriptions (≤90, one ≤60), a business name (≤25), and image assets from google_upload_asset: at least 1 landscape 1.91:1, 1 square 1:1 and 1 square logo.",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       campaignName: z.string().describe("Campaign name"),
       dailyBudgetMicros: z.number().describe("Daily budget in micros"),
       targetCpaMicros: z.number().optional().describe("Optional target CPA in micros (Maximize conversions with a target)"),
@@ -698,7 +654,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set. Use google_switch_account first, or pass a customer ID explicitly." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const C = `customers/${cleanId}`;
         const budgetRN = `${C}/campaignBudgets/-1`, campaignRN = `${C}/campaigns/-2`, agRN = `${C}/assetGroups/-3`;
@@ -748,7 +704,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     "google_create_ad_group",
     "Create an ad group inside an existing Google Ads campaign. Returns ad_group_id to use with google_create_rsa and google_add_keywords.",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       campaignId: z.string().describe("Campaign ID"),
       adGroupName: z.string().describe("Ad group name"),
       cpcBidMicros: z.number().describe("Default max CPC bid in micros (e.g. 1000000 = $1)"),
@@ -760,7 +716,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set. Use google_switch_account first, or pass a customer ID explicitly." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/adGroups:mutate`, "POST", {
           operations: [{ create: { name: adGroupName, campaign: `customers/${cleanId}/campaigns/${campaignId}`, status: "ENABLED", type: adGroupType, cpcBidMicros } }]
@@ -777,7 +733,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     "google_create_rsa",
     "Creates a Responsive Search Ad inside an ad group. Use AFTER creating a campaign and ad group. Requires 3–15 headlines and 2–4 descriptions. Claude should auto-generate these from the user's landing page URL and business description.",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       adGroupId: z.string().describe("Ad group ID"),
       finalUrl: z.string().describe("Landing page URL"),
       headlines: z.array(z.string()).min(3).max(15).describe("Array of 3–15 headlines (max 30 chars each)"),
@@ -793,7 +749,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set. Use google_switch_account first, or pass a customer ID explicitly." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const ad: Record<string, any> = {
           adGroup: `customers/${cleanId}/adGroups/${adGroupId}`,
@@ -822,7 +778,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     "google_add_keywords",
     "Add keywords to a Google Ads ad group. Supports bulk add in a single call. Match type defaults to BROAD if not specified.",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       adGroupId: z.string().describe("Ad group ID"),
       keywords: z.array(z.object({
         text: z.string().describe("Keyword text"),
@@ -836,7 +792,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set. Use google_switch_account first, or pass a customer ID explicitly." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const operations = keywords.map((kw: any) => ({
           create: {
@@ -859,7 +815,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     "google_upload_asset",
     "Upload an image asset to a Google Ads account for use in Display or Performance Max campaigns. Downloads image from URL and uploads it as an asset.",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       imageUrl: z.string().describe("Public URL of the image to upload"),
       assetName: z.string().describe("Internal name for the asset"),
       type: z.enum(["IMAGE", "LOGO"]).default("IMAGE"),
@@ -870,7 +826,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set. Use google_switch_account first, or pass a customer ID explicitly." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const imgRes = await fetch(imageUrl);
         if (!imgRes.ok) throw new Error(`Failed to download image: ${imgRes.status}`);
@@ -895,7 +851,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     "google_create_audience",
     "Create a remarketing audience (user list) in Google Ads for retargeting website visitors.",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       audienceName: z.string().describe("Audience name"),
       description: z.string().optional().describe("Audience description"),
       membershipLifeSpan: z.number().default(30).describe("Days to keep users in the list (1–540)"),
@@ -906,7 +862,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set. Use google_switch_account first, or pass a customer ID explicitly." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/userLists:mutate`, "POST", {
           operations: [{ create: { name: audienceName, description: description ?? "", membershipLifeSpan, ruleBasedUserList: { prepopulationStatus: "REQUESTED", flexibleRuleUserList: { inclusiveRuleOperator: "AND", inclusiveOperands: [] } } } }]
@@ -923,7 +879,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     "google_set_location_targeting",
     "Add geo targets to a Google Ads campaign. Common IDs: India=2356, US=2840, UAE=2784, Dubai=9075362, UK=2826.",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       campaignId: z.string().describe("Campaign ID"),
       locations: z.array(z.number()).describe("Array of location criterion IDs (India=2356, US=2840, UAE=2784)"),
       type: z.enum(["LOCATION", "LOCATION_EXCLUSION"]).default("LOCATION"),
@@ -934,7 +890,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set. Use google_switch_account first, or pass a customer ID explicitly." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const operations = locations.map((locId: number) => ({
           create: {
@@ -956,7 +912,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     "google_add_radius_targets",
     "Target a radius around each PIN / postal code (Google finds the spot from the code), e.g. 5 km around 122002. Use it for PIN codes, which Google Ads cannot target as places.",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       campaignId: z.string().describe("Campaign ID"),
       postalCodes: z.array(z.string().regex(/^[A-Za-z0-9 -]{3,10}$/)).min(1).max(100).describe("PIN / postal codes, e.g. ['122002', '122018']"),
       countryCode: z.string().length(2).default("IN"),
@@ -966,7 +922,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       const account = await getGoogleAccount(auth.userId);
       if (!account) return noAccount();
       const cleanId = (customerId ?? account.googleCustomerId ?? "").replace(/-/g, "");
-      if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set. Use google_switch_account first, or pass a customer ID explicitly." }], isError: true };
+      if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
       const login = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
       const done: string[] = []; const failed: string[] = [];
       for (const code of [...new Set(postalCodes.map((c) => c.trim()))]) {
@@ -986,7 +942,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     "google_set_device_bids",
     "Set device bid adjustments for a Google Ads campaign, in percent: +5 raises bids 5%, -90 lowers them 90% (-100 = never show on that device).",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       campaignId: z.string().describe("Campaign ID"),
       mobilePercent: z.number().min(-100).max(900).optional().describe("Mobile adjustment in percent, e.g. 10 = +10%"),
       tabletPercent: z.number().min(-100).max(900).optional().describe("Tablet adjustment in percent, e.g. -90 = -90%"),
@@ -997,7 +953,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       if (!account) return noAccount();
       const activeId = customerId ?? account.googleCustomerId ?? "";
       const cleanId = activeId.replace(/-/g, "");
-      if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set. Use google_switch_account first, or pass a customer ID explicitly." }], isError: true };
+      if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
       const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
       const asked = ([["MOBILE", mobilePercent], ["TABLET", tabletPercent], ["DESKTOP", desktopPercent]] as [Device, number | undefined][]).filter(([, v]) => v !== undefined) as [Device, number][];
       if (!asked.length) return { content: [{ type: "text" as const, text: "No device adjustments given." }] };
@@ -1015,7 +971,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     "google_keyword_suggestions",
     "Gets keyword ideas from Google Keyword Planner based on a topic or URL. Always use this BEFORE creating a Search campaign to help the user choose the right keywords. Returns search volume and competition data.",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       seedKeywords: z.array(z.string()).optional().describe("Starting keywords to generate ideas from"),
       seedUrl: z.string().optional().describe("Website URL to generate keyword ideas from"),
       languageId: z.number().default(1000).describe("Language ID: 1000=English, 1017=Hindi"),
@@ -1027,7 +983,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set. Use google_switch_account first, or pass a customer ID explicitly." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const body: Record<string, any> = {
           language: `languageConstants/${languageId}`,
@@ -1072,7 +1028,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     "google_list_ad_groups",
     "List all ad groups under a Google Ads campaign. Needed so Claude can reference existing ad groups without the user having to remember IDs.",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       campaignId: z.string().optional().describe("Campaign ID to filter by — lists all if omitted"),
     },
     async ({ customerId, campaignId }) => {
@@ -1081,7 +1037,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set. Use google_switch_account first, or pass a customer ID explicitly." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const whereClause = campaignId ? ` WHERE campaign.id = ${campaignId}` : "";
         const query = `SELECT ad_group.id, ad_group.name, ad_group.status, ad_group.cpc_bid_micros, campaign.id, campaign.name FROM ad_group${whereClause} ORDER BY ad_group.name LIMIT 100`;
@@ -1105,7 +1061,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     "google_update_campaign",
     "Update a Google Ads campaign's name, status, budget, or bid strategy. Only provided fields are changed.",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       campaignId: z.string().describe("Campaign ID"),
       name: z.string().optional().describe("New campaign name"),
       status: z.enum(["ENABLED", "PAUSED"]).optional(),
@@ -1117,7 +1073,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set. Use google_switch_account first, or pass a customer ID explicitly." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const updates: Record<string, any> = { resourceName: `customers/${cleanId}/campaigns/${campaignId}` };
         const masks: string[] = [];
@@ -1150,7 +1106,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     "google_duplicate_campaign",
     "Duplicate an existing Google Ads campaign — copies the campaign structure with a new name. Reuses asset references.",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       sourceCampaignId: z.string().describe("Campaign ID to copy from"),
       newName: z.string().describe("Name for the duplicated campaign"),
       newBudgetMicros: z.number().optional().describe("Optional budget override for the copy in micros"),
@@ -1161,7 +1117,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set. Use google_switch_account first, or pass a customer ID explicitly." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const query = `SELECT campaign.id, campaign.name, campaign.status, campaign.advertising_channel_type, campaign.bidding_strategy_type, campaign_budget.amount_micros FROM campaign WHERE campaign.id = ${sourceCampaignId}`;
         const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:searchStream`, "POST", { query }, loginCustomerId) as any[];
@@ -1194,7 +1150,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     "google_analyze_wasted_spend",
     "Find keywords burning budget with zero or near-zero conversions over the last 30 days. Returns a ranked list of highest-cost underperformers with recommended actions.",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       minSpendMicros: z.number().optional().describe("Minimum spend threshold in micros to include (default 5000000 = $5)"),
     },
     async ({ customerId, minSpendMicros = 5_000_000 }) => {
@@ -1203,7 +1159,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set. Use google_switch_account first, or pass a customer ID explicitly." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const query = `SELECT campaign.name, ad_group.name, ad_group_criterion.keyword.text, ad_group_criterion.keyword.match_type, metrics.cost_micros, metrics.conversions, metrics.clicks, metrics.impressions, metrics.ctr FROM keyword_view WHERE metrics.cost_micros > ${minSpendMicros} AND metrics.conversions < 0.5 AND segments.date DURING LAST_30_DAYS ORDER BY metrics.cost_micros DESC LIMIT 50`;
         const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:searchStream`, "POST", { query }, loginCustomerId) as any[];
@@ -1230,7 +1186,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     "google_analyze_search_terms",
     "Analyse the search terms report to find what queries triggered your ads. Identifies converting terms to add as keywords and irrelevant terms to add as negatives.",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       campaignId: z.string().optional().describe("Filter by specific campaign ID"),
       lookbackDays: z.number().optional().describe("Days to look back (default 30)"),
     },
@@ -1240,7 +1196,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const campaignFilter = campaignId ? ` AND campaign.id = ${campaignId}` : "";
         const period = lookbackDays === 7 ? "LAST_7_DAYS" : lookbackDays === 14 ? "LAST_14_DAYS" : "LAST_30_DAYS";
@@ -1271,7 +1227,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     "google_get_campaign_structure",
     "Get the full structure of a campaign: ad groups, keywords, and ads. Use this for auditing or before making bulk changes.",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       campaignId: z.string().describe("Campaign ID to inspect"),
     },
     async ({ customerId, campaignId }) => {
@@ -1280,7 +1236,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const agQuery = `SELECT ad_group.id, ad_group.name, ad_group.status FROM ad_group WHERE campaign.id = ${campaignId}`;
         const kwQuery = `SELECT ad_group.id, ad_group_criterion.criterion_id, ad_group_criterion.keyword.text, ad_group_criterion.keyword.match_type, ad_group_criterion.status, ad_group_criterion.cpc_bid_micros FROM ad_group_criterion WHERE campaign.id = ${campaignId} AND ad_group_criterion.type = 'KEYWORD' AND ad_group_criterion.negative = false`;
@@ -1307,7 +1263,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     "google_update_bid_strategy",
     "Change the bidding strategy on an existing campaign (e.g. switch from MANUAL_CPC to MAXIMIZE_CONVERSIONS).",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       campaignId: z.string().describe("Campaign ID to update"),
       biddingStrategy: z.enum(["MAXIMIZE_CONVERSIONS", "MAXIMIZE_CLICKS", "TARGET_CPA", "TARGET_ROAS", "MANUAL_CPC"]).describe("New bidding strategy"),
       targetCpaMicros: z.number().optional().describe("Target CPA in micros — required if strategy is TARGET_CPA"),
@@ -1319,7 +1275,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const bidFields: Record<string, any> = {};
         const masks: string[] = [];
@@ -1342,7 +1298,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     "google_add_negative_keywords",
     "Add negative keywords to a campaign or ad group to stop ads showing for irrelevant searches.",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       campaignId: z.string().describe("Campaign ID to add negatives to"),
       adGroupId: z.string().optional().describe("Ad group ID — if provided, negatives are added at ad group level, otherwise campaign level"),
       keywords: z.array(z.string()).describe("List of negative keyword texts"),
@@ -1354,7 +1310,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         if (adGroupId) {
           const ops = keywords.map(kw => ({ create: { adGroup: `customers/${cleanId}/adGroups/${adGroupId}`, type: "KEYWORD", negative: true, keyword: { text: kw, matchType } } }));
@@ -1374,7 +1330,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     "google_remove_keywords",
     "Remove (delete) keywords from an ad group.",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       adGroupId: z.string().describe("Ad group ID containing the keywords"),
       criterionIds: z.array(z.string()).describe("Criterion IDs of keywords to remove (from google_list_keywords or google_get_campaign_structure)"),
     },
@@ -1384,7 +1340,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const ops = criterionIds.map(id => ({ remove: `customers/${cleanId}/adGroupCriteria/${adGroupId}~${id}` }));
         await callGoogleApi(account.accessToken, `customers/${cleanId}/adGroupCriteria:mutate`, "POST", { operations: ops }, loginCustomerId);
@@ -1399,7 +1355,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     "google_update_keyword",
     "Update a keyword — change its bid, match type, or status (ENABLED/PAUSED).",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       adGroupId: z.string().describe("Ad group ID containing the keyword"),
       criterionId: z.string().describe("Criterion ID of the keyword to update"),
       cpcBidMicros: z.number().optional().describe("New CPC bid in micros"),
@@ -1411,7 +1367,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const updates: Record<string, any> = { resourceName: `customers/${cleanId}/adGroupCriteria/${adGroupId}~${criterionId}` };
         const masks: string[] = [];
@@ -1431,7 +1387,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     "google_add_sitelinks",
     "Add sitelink extensions to a campaign to show additional links below the ad.",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       campaignId: z.string().describe("Campaign ID to add sitelinks to"),
       sitelinks: z.array(z.object({
         linkText: z.string().describe("Sitelink text (25 chars max)"),
@@ -1446,7 +1402,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const assetOps = sitelinks.map(sl => ({
           create: {
@@ -1492,7 +1448,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const campaign = `customers/${cleanId}/campaigns/${campaignId}`;
         const done: string[] = [];
@@ -1527,7 +1483,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     "google_add_callout_extensions",
     "Add callout extensions to a campaign — short highlights shown below the ad (e.g. 'Free Shipping', '24/7 Support').",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       campaignId: z.string().describe("Campaign ID"),
       callouts: z.array(z.string()).describe("Callout texts (25 chars max each)"),
     },
@@ -1537,7 +1493,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const assetOps = callouts.map(text => ({ create: { name: `Callout: ${text}`, calloutAsset: { calloutText: text } } }));
         const assetData = await callGoogleApi(account.accessToken, `customers/${cleanId}/assets:mutate`, "POST", { operations: assetOps }, loginCustomerId) as any;
@@ -1555,7 +1511,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     "google_add_call_extension",
     "Add a call extension (phone number) to a Google Ads campaign so your phone number appears below the ad.",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       campaignId: z.string().describe("Campaign ID to add the call extension to"),
       phoneNumber: z.string().describe("Phone number, e.g. 9326939713 (a +91 / country code is taken off; the country goes in countryCode)"),
       countryCode: z.string().default("IN").describe("Two-letter country code e.g. IN, US, AE"),
@@ -1568,7 +1524,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set. Use google_switch_account first." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const assetData = await callGoogleApi(account.accessToken, `customers/${cleanId}/assets:mutate`, "POST", {
           operations: [{ create: { name: `Call: ${phoneNumber}`, type: "CALL", callAsset: { countryCode, phoneNumber } } }]
@@ -1589,7 +1545,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     "google_add_message_extension",
     "Add a message asset to a Google Ads campaign so people can tap to message you on WhatsApp (default) or by SMS, with a pre-filled first message.",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       campaignId: z.string().describe("Campaign ID to add the message extension to"),
       phoneNumber: z.string().describe("Phone number to receive messages e.g. +919326939713"),
       countryCode: z.string().default("IN").describe("Two-letter country code e.g. IN, US"),
@@ -1603,7 +1559,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set. Use google_switch_account first." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const digits = nationalPhone(phoneNumber, countryCode);
         const info = { countryCode, phoneNumber: digits };
@@ -1632,7 +1588,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     "google_add_structured_snippets",
     "Add structured snippet extensions to a Google Ads campaign. Shows a list of features under a header (e.g. 'Amenities: Pool, Gym, Parking').",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       campaignId: z.string().describe("Campaign ID to add structured snippets to"),
       header: z.string().describe("Snippet header — must be a Google-approved value like 'Amenities', 'Services', 'Types', 'Brands', 'Destinations', 'Featured Hotels', 'Courses', 'Degree Programs', 'Insurance Coverage', 'Models', 'Neighborhoods', 'Service Catalog', 'Shows', 'Styles'"),
       values: z.array(z.string()).min(3).max(10).describe("3–10 snippet values (max 25 chars each) e.g. ['Pool', 'Gym', 'Rooftop']"),
@@ -1643,7 +1599,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set. Use google_switch_account first." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const assetData = await callGoogleApi(account.accessToken, `customers/${cleanId}/assets:mutate`, "POST", {
           operations: [{ create: { name: `Snippet: ${header}`, type: "STRUCTURED_SNIPPET", structuredSnippetAsset: { header, values } } }]
@@ -1664,7 +1620,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     "google_list_campaign_extensions",
     "List all extensions (sitelinks, callouts, call, message, structured snippets) attached to a campaign.",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       campaignId: z.string().describe("Campaign ID to inspect"),
     },
     async ({ customerId, campaignId }) => {
@@ -1673,7 +1629,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const query = `SELECT campaign.id, campaign_asset.asset, campaign_asset.field_type, campaign_asset.status, asset.name, asset.type, asset.sitelink_asset.link_text, asset.callout_asset.callout_text FROM campaign_asset WHERE campaign.id = ${campaignId}`;
         const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:searchStream`, "POST", { query }, loginCustomerId) as any[];
@@ -1732,7 +1688,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     "google_search_audiences",
     "Search for Google Ads in-market and affinity audiences to use in ad group targeting.",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       query: z.string().describe("Search term e.g. 'real estate', 'travel', 'fitness'"),
       type: z.enum(["IN_MARKET", "AFFINITY", "BOTH"]).default("BOTH").describe("Audience type"),
     },
@@ -1742,7 +1698,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const typeFilter = type === "IN_MARKET" ? "AND user_interest.taxonomy_type = 'IN_MARKET'" : type === "AFFINITY" ? "AND user_interest.taxonomy_type = 'AFFINITY'" : "";
         const gaqlQuery = `SELECT user_interest.user_interest_id, user_interest.name, user_interest.taxonomy_type FROM user_interest WHERE user_interest.name LIKE '%${query}%' ${typeFilter} LIMIT 30`;
@@ -1764,7 +1720,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     "google_add_pmax_search_themes",
     "Add search themes to a Performance Max campaign to guide Google towards relevant searches.",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       campaignId: z.string().describe("PMax campaign ID"),
       themes: z.array(z.string()).describe("Search theme phrases e.g. ['buy running shoes online', 'best sports footwear']"),
     },
@@ -1774,7 +1730,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const query = `SELECT asset_group.id FROM asset_group WHERE campaign.id = ${campaignId} LIMIT 1`;
         const agData = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:searchStream`, "POST", { query }, loginCustomerId) as any[];
@@ -1793,7 +1749,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     "google_create_demandgen_campaign",
     "Create a Demand Gen campaign on Google (formerly Discovery) — shown on YouTube, Gmail, and Discover feed.",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       campaignName: z.string().describe("Campaign name"),
       dailyBudgetMicros: z.number().describe("Daily budget in micros"),
       targetCpaMicros: z.number().optional().describe("Target CPA in micros"),
@@ -1805,7 +1761,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const budgetData = await callGoogleApi(account.accessToken, `customers/${cleanId}/campaignBudgets:mutate`, "POST", {
           operations: [{ create: { name: `${campaignName} Budget ${Date.now()}`, amountMicros: dailyBudgetMicros, deliveryMethod: "STANDARD", explicitlyShared: false } }]
@@ -1838,7 +1794,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       if (!account) return noAccount();
       try {
         const cleanId = (customerId ?? account.googleCustomerId ?? "").replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const ag = await callGoogleApi(account.accessToken, `customers/${cleanId}/adGroups:mutate`, "POST", {
           operations: [{ create: { name: adGroupName, campaign: `customers/${cleanId}/campaigns/${campaignId}`, status: "ENABLED" } }],
@@ -1881,7 +1837,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
           return { content: [{ type: "text" as const, text: "Demand Gen image ads need at least one landscape or square image." }], isError: true };
         }
         const cleanId = (customerId ?? account.googleCustomerId ?? "").replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const ad: Record<string, any> = {
           name: adName,
@@ -1930,7 +1886,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       if (bad.length) return { content: [{ type: "text" as const, text: `Not a YouTube video URL or ID: ${bad.join(", ")}` }], isError: true };
       try {
         const cleanId = (customerId ?? account.googleCustomerId ?? "").replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const vids = await callGoogleApi(account.accessToken, `customers/${cleanId}/assets:mutate`, "POST", {
           operations: ids.map((v) => ({ create: { name: `${adName} video ${v} ${Date.now()}`, youtubeVideoAsset: { youtubeVideoId: v } } })),
@@ -1963,7 +1919,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     "google_list_ads",
     "List all ads (responsive search ads, display ads, etc.) in a Google Ads campaign or ad group. Shows ad copy, status, approval status, and performance metrics.",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       campaignId: z.string().optional().describe("Filter ads to a specific campaign"),
       adGroupId: z.string().optional().describe("Filter ads to a specific ad group"),
       includeMetrics: z.boolean().optional().describe("Include performance metrics (impressions, clicks, CTR) — default true"),
@@ -1974,7 +1930,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const metricsFields = includeMetrics ? `, metrics.impressions, metrics.clicks, metrics.ctr, metrics.average_cpc, metrics.conversions, metrics.cost_micros` : "";
         let whereClause = "WHERE ad_group_ad.status != 'REMOVED'";
@@ -2015,7 +1971,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     "google_create_youtube_campaign",
     "RETIRED: Google merged Video Action campaigns into Demand Gen and no longer lets the API create them. For YouTube video ads use google_create_demandgen_campaign → google_create_demandgen_ad_group → google_create_demandgen_video_ad (or the Campaign Factory video playbook).",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       campaignName: z.string().describe("Campaign name"),
       dailyBudgetMicros: z.number().describe("Daily budget in micros (e.g. 5000000 = $5)"),
       youtubeVideoUrl: z.string().describe("YouTube video URL (e.g. https://www.youtube.com/watch?v=...)"),
@@ -2034,7 +1990,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     "google_get_pmax_search_themes",
     "Get the current search themes for a Performance Max campaign. Search themes guide the campaign's AI toward your target topics.",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       campaignId: z.string().describe("Performance Max campaign ID"),
     },
     async ({ customerId, campaignId }) => {
@@ -2043,7 +1999,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const query = `SELECT campaign_search_term_insight.category_label, metrics.clicks, metrics.impressions FROM campaign_search_term_insight WHERE campaign_search_term_insight.campaign_id = ${campaignId} AND segments.date DURING LAST_30_DAYS LIMIT 100`;
         const themeData = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:search`, "POST", { query }, loginCustomerId) as any;
@@ -2071,7 +2027,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     "google_remove_pmax_search_themes",
     "Remove search themes from a Performance Max campaign asset group. Use google_add_pmax_search_themes to add new ones.",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       assetGroupId: z.string().describe("Asset group resource name or ID (get from google_get_pmax_search_themes)"),
       campaignId: z.string().describe("Performance Max campaign ID"),
       themes: z.array(z.string()).describe("Search theme text values to remove"),
@@ -2082,7 +2038,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         // Only remove the search themes that were named (never audience signals or other themes).
         const query = `SELECT asset_group.id, campaign.id, asset_group_signal.resource_name, asset_group_signal.search_theme.text FROM asset_group_signal WHERE asset_group.id = ${assetGroupId} AND campaign.id = ${campaignId} LIMIT 200`;
@@ -2106,7 +2062,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     "google_add_pmax_audience_signal",
     "Add an audience signal to a Performance Max campaign asset group. Audience signals help the AI focus on your ideal customers.",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       assetGroupResourceName: z.string().describe("Asset group resource name e.g. customers/123/assetGroups/456"),
       audienceResourceName: z.string().optional().describe("Existing audience resource name — use google_search_audiences to find one"),
       useCustomerMatchList: z.boolean().optional().describe("Add all site visitors as a signal (uses user list)"),
@@ -2118,7 +2074,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const operations = [];
         if (audienceResourceName) {
@@ -2150,7 +2106,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     "google_search_user_lists",
     "Find Google Ads remarketing / Customer Match / Combined Audience user lists by name. Returns resource names you can attach with google_attach_audience.",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       query: z.string().optional().describe("Substring to match against user_list.name (case-insensitive). Omit to list all."),
       limit: z.number().min(1).max(200).default(50),
     },
@@ -2160,7 +2116,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const where = query ? `WHERE user_list.name LIKE '%${query.replace(/'/g, "''")}%'` : "";
         const gaql = `SELECT user_list.resource_name, user_list.id, user_list.name, user_list.type, user_list.size_for_display, user_list.size_for_search, user_list.membership_status FROM user_list ${where} ORDER BY user_list.name LIMIT ${limit}`;
@@ -2185,7 +2141,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     "google_attach_audience",
     "Attach a remarketing user list, Customer Match list, combined audience, or in-market segment to a Search / Display / Demand Gen / Video campaign or ad group. Use mode='observation' for Search bidding-only, 'targeting' to restrict reach, or 'exclusion' to keep converters out.",
     {
-      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your active account"),
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       level: z.enum(["campaign", "ad_group"]).describe("Where to attach: 'campaign' (one rule for all ad groups) or 'ad_group' (per ad group)"),
       campaignId: z.string().optional().describe("Required if level='campaign'. Numeric ID or full resource name."),
       adGroupId: z.string().optional().describe("Required if level='ad_group'. Numeric ID or full resource name."),
@@ -2200,7 +2156,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const provided = [audienceResourceName, userListResourceName, userInterestId].filter(Boolean).length;
         if (provided !== 1) return { content: [{ type: "text" as const, text: "Provide exactly one of: audienceResourceName, userListResourceName, userInterestId." }], isError: true };
@@ -2263,7 +2219,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const agRn = adGroupId.startsWith("customers/") ? adGroupId : `customers/${cleanId}/adGroups/${adGroupId}`;
         const bidOnly = mode === "observation";
@@ -2295,7 +2251,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         if (!campaignId && !adGroupId) return { content: [{ type: "text" as const, text: "Provide either campaignId or adGroupId." }], isError: true };
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         let gaql: string;
         if (campaignId) {
@@ -2327,14 +2283,14 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
   server.tool(
     "google_get_account_info",
     "Get account-level information including currency, timezone, optimization score, and manager account hierarchy for the active Google Ads account.",
-    { customerId: z.string().optional().describe("Google Ads customer ID — defaults to your active account") },
+    { customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default.") },
     async ({ customerId }) => {
       const account = await getGoogleAccount(auth.userId);
       if (!account) return noAccount();
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:search`, "POST", {
           query: `SELECT customer.id, customer.descriptive_name, customer.currency_code, customer.time_zone, customer.optimization_score, customer.status, customer.manager FROM customer LIMIT 1`
@@ -2361,7 +2317,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/adGroups:mutate`, "POST", {
           operations: [{ update: { resourceName: `customers/${cleanId}/adGroups/${adGroupId}`, status: "PAUSED" }, updateMask: "status" }]
@@ -2387,7 +2343,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/adGroups:mutate`, "POST", {
           operations: [{ update: { resourceName: `customers/${cleanId}/adGroups/${adGroupId}`, status: "ENABLED" }, updateMask: "status" }]
@@ -2413,7 +2369,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/adGroupAds:mutate`, "POST", {
           operations: [{ update: { resourceName: `customers/${cleanId}/adGroupAds/${adGroupId}~${adId}`, status: "PAUSED" }, updateMask: "status" }]
@@ -2439,7 +2395,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/adGroupAds:mutate`, "POST", {
           operations: [{ update: { resourceName: `customers/${cleanId}/adGroupAds/${adGroupId}~${adId}`, status: "ENABLED" }, updateMask: "status" }]
@@ -2468,7 +2424,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const updateFields: any = { resourceName: `customers/${cleanId}/adGroupAds/${adGroupId}~${adId}` };
         const mask: string[] = [];
@@ -2503,7 +2459,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const budgetData = await callGoogleApi(account.accessToken, `customers/${cleanId}/campaignBudgets:mutate`, "POST", {
           operations: [{ create: { name: `${campaignName} Budget`, amountMicros: dailyBudgetMicros, deliveryMethod: "STANDARD", explicitlyShared: false } }]
@@ -2534,7 +2490,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:search`, "POST", {
           query: `SELECT asset_group.id, asset_group.resource_name, asset_group.name, asset_group.status, asset_group.ad_strength, campaign.id FROM asset_group WHERE campaign.id = ${campaignId}`
@@ -2572,7 +2528,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const assetOps = [
           ...headlines.map((t: string) => ({ create: { textAsset: { text: t }, type: "HEADLINE" } })),
@@ -2602,7 +2558,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       if (!account) return noAccount();
       try {
         const cleanId = (customerId ?? account.googleCustomerId ?? "").replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const [actions, perf] = await Promise.all([
           callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:search`, "POST", {
@@ -2638,7 +2594,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       if (!account) return noAccount();
       try {
         const cleanId = (customerId ?? account.googleCustomerId ?? "").replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:search`, "POST", {
           query: `SELECT asset.id, asset.name, asset.image_asset.full_size.url, asset.image_asset.full_size.width_pixels, asset.image_asset.full_size.height_pixels FROM asset WHERE asset.type = 'IMAGE' ORDER BY asset.id DESC LIMIT ${limit ?? 200}`,
@@ -2664,7 +2620,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:search`, "POST", {
           query: `SELECT conversion_action.id, conversion_action.name, conversion_action.type, conversion_action.status, conversion_action.category, conversion_action.value_settings.default_value, conversion_action.counting_type FROM conversion_action WHERE conversion_action.status != 'REMOVED' ORDER BY conversion_action.name LIMIT 50`
@@ -2703,7 +2659,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const convData = await callGoogleApi(account.accessToken, `customers/${cleanId}/conversionActions:mutate`, "POST", {
           operations: [{
@@ -2741,7 +2697,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const operations = schedules.map((s) => ({
           create: {
@@ -2804,7 +2760,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const operations = criteriaIds.map((id) => ({
           create: {
@@ -2843,7 +2799,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       const account = await getGoogleAccount(auth.userId);
       if (!account) return noAccount();
       const cleanId = (a.customerId ?? account.googleCustomerId ?? "").replace(/-/g, "");
-      if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+      if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
       const login = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
       const camp = `customers/${cleanId}/campaigns/${a.campaignId}`;
       const done: string[] = [];
@@ -2910,7 +2866,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         // GAQL has no OR / parentheses: use IN.
         const campaignFilter = `campaign.id IN (${campaignIds.map((id) => id.replace(/\D/g, "")).join(", ")})`;
@@ -2964,7 +2920,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:search`, "POST", {
           query: `SELECT landing_page_view.unexpanded_final_url, metrics.clicks, metrics.impressions, metrics.conversions, metrics.average_cost, metrics.mobile_friendly_clicks_percentage FROM landing_page_view WHERE segments.date DURING ${dateRange} ORDER BY metrics.clicks DESC LIMIT 50`
@@ -2998,7 +2954,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const typeFilter = resourceTypes?.length ? ` AND change_event.change_resource_type IN (${resourceTypes.join(",")})` : "";
         const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:search`, "POST", {
@@ -3028,7 +2984,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:search`, "POST", {
           query: `SELECT label.id, label.resource_name, label.name, label.status FROM label WHERE label.status = 'ENABLED' ORDER BY label.name`
@@ -3055,7 +3011,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/labels:mutate`, "POST", {
           operations: [{ create: { name, status: "ENABLED", ...(description ? { description } : {}) } }]
@@ -3082,7 +3038,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const endpointMap: Record<string, string> = { CAMPAIGN: "campaignLabels", AD_GROUP: "adGroupLabels", KEYWORD: "adGroupCriterionLabels" };
         const entityKey = entityType === "CAMPAIGN" ? "campaign" : entityType === "AD_GROUP" ? "adGroup" : "adGroupCriterion";
@@ -3113,7 +3069,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const typeFilter = types?.length ? ` AND recommendation.type IN (${types.join(",")})` : "";
         const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:search`, "POST", {
@@ -3146,7 +3102,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const operations = recommendationResourceNames.map((rn) => ({ resourceName: rn, applyParameters: {} }));
         const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/recommendations:apply`, "POST", { operations }, loginCustomerId) as any;
@@ -3171,7 +3127,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:search`, "POST", {
           query: `SELECT campaign.id, campaign_audience_view.resource_name, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions, metrics.conversions_value FROM campaign_audience_view WHERE campaign.id = ${campaignId} AND segments.date DURING ${dateRange} ORDER BY metrics.cost_micros DESC LIMIT 50`
@@ -3220,7 +3176,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const budgetData = await callGoogleApi(account.accessToken, `customers/${cleanId}/campaignBudgets:mutate`, "POST", {
           operations: [{ create: { name: `${campaignName} Budget`, amountMicros: dailyBudgetMicros, deliveryMethod: "STANDARD", explicitlyShared: false } }]
@@ -3261,7 +3217,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const campFilter = campaignId ? ` AND campaign.id = ${campaignId}` : "";
         const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:search`, "POST", {
@@ -3306,7 +3262,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const listData = await callGoogleApi(account.accessToken, `customers/${cleanId}/userLists:mutate`, "POST", {
           operations: [{
@@ -3346,7 +3302,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const id = adGroupId.startsWith("customers/") ? adGroupId : `customers/${cleanId}/adGroups/${adGroupId}`;
         const update: Record<string, any> = { resourceName: id };
@@ -3385,7 +3341,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const agId = adGroupId.startsWith("customers/") ? adGroupId : `customers/${cleanId}/adGroups/${adGroupId}`;
         const ad: Record<string, any> = {
@@ -3426,7 +3382,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const agId = adGroupId.startsWith("customers/") ? adGroupId : `customers/${cleanId}/adGroups/${adGroupId}`;
         const query = `SELECT ad_group_criterion.keyword.text, ad_group_criterion.keyword.match_type, ad_group_criterion.quality_info.quality_score, ad_group_criterion.quality_info.search_predicted_ctr, ad_group_criterion.quality_info.creative_quality_score, ad_group_criterion.quality_info.post_click_quality_score FROM ad_group_criterion WHERE ad_group_criterion.type = 'KEYWORD' AND ad_group_criterion.status != 'REMOVED' AND ad_group.resource_name = '${agId}'`;
@@ -3467,7 +3423,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const agId = adGroupId.startsWith("customers/") ? adGroupId : `customers/${cleanId}/adGroups/${adGroupId}`;
         const result = await callGoogleApi(account.accessToken, `customers/${cleanId}/adGroupAds:mutate`, "POST", {
@@ -3516,7 +3472,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       if (!account) return noAccount();
       try {
         const cleanId = (customerId ?? account.googleCustomerId ?? "").replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const currency = currencyIn ?? (await accountCurrency(auth.userId, "google_ads", cleanId)) ?? "INR";
         const login = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const campId = campaignId.startsWith("customers/") ? campaignId : `customers/${cleanId}/campaigns/${campaignId}`;
@@ -3562,7 +3518,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       if (!account) return noAccount();
       try {
         const cleanId = (customerId ?? account.googleCustomerId ?? "").replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const currency = currencyIn ?? (await accountCurrency(auth.userId, "google_ads", cleanId)) ?? "INR";
         const login = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const campId = campaignId.startsWith("customers/") ? campaignId : `customers/${cleanId}/campaigns/${campaignId}`;
@@ -3597,7 +3553,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const agId = adGroupId.startsWith("customers/") ? adGroupId : `customers/${cleanId}/adGroups/${adGroupId}`;
         const agNum = agId.split("/").pop();
@@ -3637,7 +3593,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const imageRes = await fetch(imageUrl);
         if (!imageRes.ok) return { content: [{ type: "text" as const, text: `Failed to fetch image from URL: HTTP ${imageRes.status}` }], isError: true };
@@ -3673,7 +3629,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const agId = adGroupId.startsWith("customers/") ? adGroupId : `customers/${cleanId}/adGroups/${adGroupId}`;
         const typeFilter = criterionType !== "ALL" ? ` AND ad_group_criterion.type = '${criterionType}'` : "";
@@ -3711,7 +3667,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const typeFilter = campaignType !== "ALL" ? ` AND campaign.advertising_channel_type = '${campaignType}'` : "";
         const query = `SELECT campaign.id, campaign.name, campaign.advertising_channel_type, metrics.cost_micros, metrics.search_impression_share, metrics.search_budget_lost_impression_share, metrics.search_rank_lost_impression_share, metrics.search_absolute_top_impression_share, metrics.content_impression_share, metrics.content_budget_lost_impression_share, metrics.content_rank_lost_impression_share FROM campaign WHERE campaign.status = 'ENABLED' AND segments.date DURING ${dateRange}${typeFilter} ORDER BY metrics.cost_micros DESC LIMIT 50`;
@@ -3748,7 +3704,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const result = await callGoogleApi(account.accessToken, `customers/${cleanId}/campaignBudgets:mutate`, "POST", {
           operations: [{ create: { name: budgetName, amountMicros: String(dailyBudgetMicros), deliveryMethod, explicitlyShared: true } }]
@@ -3772,7 +3728,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const query = `SELECT campaign_budget.id, campaign_budget.name, campaign_budget.amount_micros, campaign_budget.delivery_method, campaign_budget.reference_count, campaign_budget.status FROM campaign_budget WHERE campaign_budget.explicitly_shared = true AND campaign_budget.status != 'REMOVED'`;
         const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:search`, "POST", { query }, loginCustomerId) as any;
@@ -3810,7 +3766,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const budgetResult = await callGoogleApi(account.accessToken, `customers/${cleanId}/campaignBudgets:mutate`, "POST", {
           operations: [{ create: { name: `${campaignName} Budget`, amountMicros: String(dailyBudgetMicros), deliveryMethod: "STANDARD", explicitlyShared: false } }]
@@ -3849,7 +3805,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const query = `SELECT metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions, metrics.conversions_value, metrics.ctr, metrics.average_cpc, metrics.conversions_from_interactions_rate FROM customer WHERE segments.date DURING ${dateRange}`;
         const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:search`, "POST", { query }, loginCustomerId) as any;

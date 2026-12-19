@@ -689,20 +689,18 @@ export function registerUtilityTools(server: McpServer, auth: AuthContext) {
         const ownedAccounts = flattenCustomerAccounts(
           (conn.metadata as { customerAccounts?: Array<{ id: string; name?: string; isManager?: boolean; children?: unknown[] }> } | null)?.customerAccounts as never
         );
-        const primaryGoogleId = (conn as { googleCustomerId?: string | null }).googleCustomerId?.replace(/-/g, "") ?? "";
 
         let resolvedAccountId = account_id?.trim().replace(/-/g, "") || "";
         let resolvedName: string;
 
         if (platform === "google_ads") {
-          if (!resolvedAccountId) resolvedAccountId = primaryGoogleId;
           if (!resolvedAccountId) {
             return {
-              content: [{ type: "text" as const, text: "No account_id was provided and no primary Google Ads account is selected. Set a primary account at https://digitalrubix.co/connections or pass account_id explicitly." }],
+              content: [{ type: "text" as const, text: "Which Google Ads account? Pass account_id (10 digits). There is no default account: ask the user which account to use." }],
               isError: true,
             };
           }
-          if (!ownedAccounts.has(resolvedAccountId) && resolvedAccountId !== primaryGoogleId) {
+          if (!ownedAccounts.has(resolvedAccountId)) {
             return {
               content: [{ type: "text" as const, text: `Account ${resolvedAccountId} is not in your connected Google Ads account list. Use get_connections_status or check https://digitalrubix.co/connections to see which accounts are available.` }],
               isError: true,

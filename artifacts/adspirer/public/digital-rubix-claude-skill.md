@@ -47,7 +47,7 @@ If no business profile exists, prompt the user to set one:
 | Research before new campaign | Campaign Research | `WebSearch`, `WebFetch` + `google_get_performance` |
 | Create a campaign | Campaign Creation | Campaign Research first, then platform-specific flow |
 | Reduce wasted spend | Budget Optimization | `google_analyze_wasted_spend`, `meta_analyze_wasted_spend` |
-| Switch accounts | Account Management | `google_switch_account`, `google_list_accounts` |
+| See accounts | Account Management | `google_list_accounts` |
 | Compare platforms | Cross-Platform | All performance tools side-by-side |
 | Check ad fatigue | Creative Management | `meta_detect_creative_fatigue`, `linkedin_analyze_creative_performance` |
 | Manage keywords | Keyword Management | `google_add_keywords`, `google_remove_keywords`, `google_update_keyword`, `google_add_negative_keywords` |
@@ -376,7 +376,6 @@ Workflow:
 
 **Account Management:**
 - `google_list_accounts` — list all Google Ads accounts accessible via your token
-- `google_switch_account` — set the active account for all subsequent tools
 
 **Campaign Management:**
 - `google_list_campaigns` — list campaigns with status and budget
@@ -604,7 +603,7 @@ If one platform fails but others work (e.g., Google tools work but Meta fails):
 ### Other Issues
 
 - **Auth errors on Google Ads:** Developer token may need Basic Access for certain accounts. The tool error message will explain.
-- **Wrong account active:** Use `google_switch_account` to change active account. Use `google_list_accounts` to see available accounts.
+- **Which account?** There is no default account: ask the user, then pass `customerId` on every Google tool. `google_list_accounts` lists them.
 - **Meta currency confusion:** Always call `meta_get_account_info` first. Indian accounts use INR denominated in paise (₹1 = 100 paise), not cents.
 - **LinkedIn analytics empty:** Some LinkedIn accounts require a minimum campaign spend before analytics are available.
 - **Quota exhausted:** Call `get_usage_status` to check remaining tool calls. Upgrade plan at https://digitalrubix.co/pricing.

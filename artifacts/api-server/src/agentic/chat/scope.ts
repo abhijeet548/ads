@@ -100,7 +100,7 @@ export function scopePrompt(scope: ChatScope | null): string {
   const lines = scope.accounts.map((a) => `- ${a.platform === "google_ads" ? "Google Ads" : "Meta Ads"} ${a.id}${a.name ? ` "${a.name}"` : ""}${a.currency ? ` (${a.currency})` : ""}`);
   return `\n\nACCOUNTS OF THIS CHAT (chosen by the user; the server blocks every other account):
 ${lines.join("\n")}
-- Always pass the account explicitly: Google tools customerId (10 digits), Meta tools accountId (act_…), and adAccountId in every create brief. Never use google_switch_account.
+- Always pass the account explicitly: Google tools customerId (10 digits), Meta tools accountId (act_…), and adAccountId in every create brief..
 - Work only on these accounts. If the user asks about another account, tell them to change the chat's accounts (Accounts button at the top).
 - Before proposing a new campaign, list the account's existing campaigns (google_list_campaigns / meta_list_campaigns) and check Campaign Factory runs: if a similar campaign already exists (same project/product, type and location), say so and propose an edit or optimize of it instead. Only create a second one when the user clearly confirms; then set brief.allowDuplicate=true.
 - Every campaign in these accounts is managed, however it was made (by hand in Google/Meta, another agency tool, or this panel): they are imported into Campaign Factory automatically (factory runs with kind "import"). To change or optimise one of them, find its runId with factory_runs / factory_list_runs and draft an edit or optimize — never build a new copy.
@@ -108,7 +108,6 @@ ${lines.join("\n")}
 }
 
 const GOOGLE_ACCOUNT_FREE = new Set(["google_list_accounts"]);
-const SWITCH_TOOLS = new Set(["google_switch_account"]);
 const META_ACCOUNT_ARGS = ["accountId", "adAccountId", "ad_account_id"];
 
 /**
@@ -122,7 +121,6 @@ export async function checkToolScope(userId: string, scope: ChatScope | null | u
   const list = (ids: string[]) => ids.slice(0, 12).join(", ") + (ids.length > 12 ? ` … (${ids.length})` : "");
   const next = { ...args };
 
-  if (SWITCH_TOOLS.has(tool)) return { error: "Not needed in this chat: pass customerId on each Google tool instead (accounts of this chat: " + list(g) + ")." };
 
   if (tool.startsWith("google_") && !GOOGLE_ACCOUNT_FREE.has(tool)) {
     if (!g.length) return { error: "This chat has no Google Ads account. Add one with the Accounts button at the top of the chat." };

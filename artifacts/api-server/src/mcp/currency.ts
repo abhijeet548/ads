@@ -38,7 +38,7 @@ export async function accountCurrency(userId: string, platform: Platform, accoun
       .where(and(eq(connectedAccounts.userId, userId), eq(connectedAccounts.platform, platform))).limit(1);
     if (acc) {
       const meta = (acc.metadata ?? {}) as Record<string, unknown>;
-      const active = String(accountId ?? acc.googleCustomerId ?? acc.metaAccountId ?? acc.tiktokAdvertiserId ?? acc.linkedinAccountUrn ?? "")
+      const active = String(accountId ?? acc.metaAccountId ?? acc.tiktokAdvertiserId ?? acc.linkedinAccountUrn ?? "")
         .replace(/-/g, "").replace(/^act_/, "");
       const lists = [meta.customerAccounts, meta.adAccounts, meta.accounts, meta.advertisers].filter(Array.isArray) as unknown[][];
       for (const l of lists) {

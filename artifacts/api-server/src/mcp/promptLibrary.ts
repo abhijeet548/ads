@@ -5,7 +5,6 @@ export interface LibraryPrompt { tool: string; category: string; text: string }
 
 export const PROMPT_LIBRARY: LibraryPrompt[] = [
   { tool: "google_list_accounts", category: "Account", text: "List all Google Ads accounts I have access to with their IDs and names" },
-  { tool: "google_switch_account", category: "Account", text: "Switch to my Google Ads account ID 123-456-7890" },
   { tool: "google_get_account_info", category: "Account", text: "Show my current Google Ads account info — currency, time zone, and account ID" },
   { tool: "google_get_account_performance_summary", category: "Account", text: "Give me an account-level performance summary: total spend, ROAS, CTR, and conversion rate for the last 30 days" },
   { tool: "google_list_campaigns", category: "Campaigns", text: "List all campaigns with spend, impressions, CTR, conversions, and ROAS for the last 14 days" },

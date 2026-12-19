@@ -97,7 +97,7 @@ const ACCOUNT_ARGS: Record<string, string[]> = {
   meta_ads: ["accountId", "adAccountId", "ad_account_id"],
 };
 /** Account-wide listing tools: blocked when the person is limited to some accounts (they would show all of them). */
-const LIST_ALL = new Set(["google_list_accounts", "google_switch_account", "meta_list_ad_accounts"]);
+const LIST_ALL = new Set(["google_list_accounts", "meta_list_ad_accounts"]);
 
 /**
  * Checks one tool call. Returns a plain refusal the AI can repeat to the person, or null when allowed.

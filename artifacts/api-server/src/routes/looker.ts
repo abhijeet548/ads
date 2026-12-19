@@ -245,15 +245,13 @@ router.get("/link", requireSession, async (req, res) => {
     const ownedAccounts = flattenCustomerAccounts(
       (conn.metadata as { customerAccounts?: CustomerAccountNode[] } | null)?.customerAccounts
     );
-    const primaryId = (conn as { googleCustomerId?: string | null }).googleCustomerId?.replace(/-/g, "") ?? "";
-
-    if (!ownedAccounts.has(cleanAccountId) && cleanAccountId !== primaryId) {
+    if (!ownedAccounts.has(cleanAccountId)) {
       res.status(403).json({
         error: `Account ${accountId} is not in your connected Google Ads account list. Refresh accounts on the Connections page or pass an account_id you own.`,
       });
       return;
     }
-    accountName = ownedAccounts.get(cleanAccountId) ?? (cleanAccountId === primaryId ? conn.accountName ?? accountName : accountName);
+    accountName = ownedAccounts.get(cleanAccountId) ?? accountName;
   } else {
     const ownedGA4 = flattenGA4Properties(
       (conn.metadata as { ga4Properties?: GA4PropertyEntry[] } | null)?.ga4Properties

@@ -7,6 +7,7 @@ import { explainError, looksTechnical } from "../utils/plainError.js";
 import { actorOf } from "../lib/team.js";
 import { processJob } from "../agentic/pipeline.js";
 import { ccIdentity, runBrainWork } from "../agentic/chat/claudeCode.js";
+import { autoBrainStatus } from "../agentic/autoBrain.js";
 import { callTool } from "../agentic/toolBridge.js";
 import { listWorkspaceAccounts } from "../agentic/chat/scope.js";
 import express, { Router, type Request, type Response } from "express";
@@ -345,7 +346,7 @@ async function pendingBrain(workspaceId: string): Promise<number> {
 router.get("/brain/status", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
   const cc = await ccIdentity({ actorId: user.actorId, email: user.email });
-  res.json({ pending: await pendingBrain(user.id), canRun: !!cc, job: brainJobs.get(user.id) ?? null });
+  res.json({ pending: await pendingBrain(user.id), canRun: !!cc, job: brainJobs.get(user.id) ?? null, auto: autoBrainStatus(user.actorId) });
 });
 
 router.post("/brain/work", async (req, res) => {

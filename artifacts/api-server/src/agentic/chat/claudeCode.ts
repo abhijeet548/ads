@@ -251,12 +251,13 @@ export async function runClaudeCodeTurn(opts: { userId: string; sessionId: strin
 
 const BRAIN_TOOLS = ["mcp__drx__factory_next_brain_tasks", "mcp__drx__factory_submit_brain_result"];
 
-export async function runBrainWork(cc: CcIdentity, onProgress: (step: string) => void): Promise<{ submitted: number; accepted: number; text: string }> {
+export async function runBrainWork(cc: CcIdentity, onProgress: (step: string) => void, only?: { runId: string }): Promise<{ submitted: number; accepted: number; text: string }> {
   const mcp = await turnMcpKey(cc.actorId, null);
   const env = await childEnv(cc, mcp.raw);
   const prompt = [
-    "Work every waiting Campaign Factory brain task, then stop.",
-    "Loop: call factory_next_brain_tasks (limit 3). For each task, follow its instructions exactly as your system prompt for that task,",
+    only ? `Work every waiting Campaign Factory brain task of campaign run ${only.runId} (and only that run), then stop.` : "Work every waiting Campaign Factory brain task, then stop.",
+    only ? `Loop: call factory_next_brain_tasks with runId "${only.runId}" (limit 3). For each task, follow its instructions exactly as your system prompt for that task,`
+      : "Loop: call factory_next_brain_tasks (limit 3). For each task, follow its instructions exactly as your system prompt for that task,",
     "use only facts in its input, produce the JSON it asks for, and submit it with factory_submit_brain_result.",
     "If a result comes back rejected, fix every listed error and submit the full corrected JSON again.",
     "When factory_next_brain_tasks returns no tasks, reply with one short line: how many tasks you finished.",

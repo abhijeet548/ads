@@ -603,3 +603,10 @@ broad scopes) with a new classic token with only "repo".
   promotionAsset → steps price / promotion (optional). New brief field typologyPrices (form textarea split by line, CSV column, chat guide).
   Dummy test: 3 price items + ₹2 Lakh promotion read back from Google, made-up "Penthouse ₹3 Cr" dropped, test campaign removed.
   Cocoa: no per-BHK prices on cocoacounty.site or countygroup.in (price on request) → needs typologyPrices in the brief.
+- Auto brain, parallel agents (19 Dec): agentic/autoBrain.ts. When a build step waits for the AI (AGENTIC_BRAIN=claude, no API key),
+  the server starts headless Claude Code by itself, one agent per campaign run (runBrainWork with a runId filter), up to
+  AGENTIC_AUTO_BRAIN_PARALLEL (default 3) at once per Claude account. A member's builds run on that member's own linked Claude
+  (chat_sessions.user_id), else on the owner's plan. Optimiser / learner tasks stay manual ("Do it now"). On a plan limit or an
+  expired login it pauses that person for 15 min. AGENTIC_AUTO_BRAIN=off switches it off. Strategize now reads landing-page
+  photos at the same time as the AI plan when the playbook needs no pictures to plan. Search playbook content unchanged (v7).
+  Dummy test: 2 campaigns built side by side, no click, about 1 min 50 s each to PAUSED; both removed afterwards.

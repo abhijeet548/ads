@@ -1,3 +1,4 @@
+import { kickAutoBrain, startAutoBrain } from "./autoBrain.js";
 import { hostname } from "os";
 import { pool, db, agentRuns } from "@workspace/db";
 import { eq } from "drizzle-orm";
@@ -36,6 +37,7 @@ async function handle(job: Job) {
       if (job.stage !== "optimize") await db.update(agentRuns).set({ status: "awaiting_brain", stage: job.stage, error: null, updatedAt: new Date() })
         .where(eq(agentRuns.id, job.run_id)).catch(() => {});
       await logEvent(job.run_id, job.stage, "info", `${e.message} (brain task #${e.taskId})`).catch(() => {});
+      kickAutoBrain();
       return;
     }
     const err = e as Error;
@@ -148,6 +150,7 @@ export function startWorkers(concurrency = CONCURRENCY) {
   void maintenance();
   setInterval(maintenance, 5 * 60_000).unref();
   logger.info({ concurrency, worker: base }, "Agentic workers started");
+  startAutoBrain();
 }
 
 export function stopWorkers() { running = false; }

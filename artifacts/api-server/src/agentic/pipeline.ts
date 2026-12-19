@@ -125,21 +125,28 @@ export async function processJob(job: Job): Promise<void> {
         await updateRun(run.id, { brief: b, validation: { ...((run.validation as object) ?? {}), ...carry } });
       }
       // Trainer doc 19 Dec 2026: photos and logo may come from the project's own landing page when none were uploaded.
-      if (run.platform === "google_ads" && b.landingPageUrl && (!b.imageUrls?.length || !b.squareImageUrls?.length || !b.logoUrl)) {
-        const media = await findLandingMedia(b.landingPageUrl, { userId: run.userId, project: b.projectName || b.product }).catch((e) => { void log("info", `Could not read photos from the landing page: ${(e as Error).message}`); return null; });
-        if (media) {
-          const took: string[] = [];
-          if (!b.imageUrls?.length && media.landscape.length) { b = { ...b, imageUrls: media.landscape.slice(0, 5) }; took.push(`${b.imageUrls!.length} landscape`); }
-          if (!b.squareImageUrls?.length && media.square.length) { b = { ...b, squareImageUrls: media.square.slice(0, 5) }; took.push(`${b.squareImageUrls!.length} square`); }
-          if (!b.logoUrl && media.logo) { b = { ...b, logoUrl: media.logo }; took.push("the logo"); }
-          const note = took.length
-            ? `Took ${took.join(", ")} from the landing page (checked ${media.checked} pictures${media.cropped ? `, ${media.cropped} cropped to Google's shapes and saved in the Library` : ""}). Check at review: this project's own photos, no text on them, and the RERA QR where the state needs it.`
-            : `The landing page has no photo or logo in Google's shapes (landscape 1.91:1, square 1:1, logo 1:1; checked ${media.checked}). Upload cropped ones in the Library for this project.`;
-          carry.landingMedia = note;
-          await log("info", note);
-          await updateRun(run.id, { brief: b, validation: { ...((run.validation as object) ?? {}), ...carry } });
-        }
-      }
+      // When the playbook does not need pictures to plan (Search), this runs AT THE SAME TIME as the AI plan below.
+      const addLandingMedia = async (cur: Brief): Promise<Brief> => {
+        if (!(run.platform === "google_ads" && cur.landingPageUrl && (!cur.imageUrls?.length || !cur.squareImageUrls?.length || !cur.logoUrl))) return cur;
+        const media = await findLandingMedia(cur.landingPageUrl, { userId: run.userId, project: cur.projectName || cur.product }).catch((e) => { void log("info", `Could not read photos from the landing page: ${(e as Error).message}`); return null; });
+        if (!media) return cur;
+        let nb = cur;
+        const took: string[] = [];
+        if (!nb.imageUrls?.length && media.landscape.length) { nb = { ...nb, imageUrls: media.landscape.slice(0, 5) }; took.push(`${nb.imageUrls!.length} landscape`); }
+        if (!nb.squareImageUrls?.length && media.square.length) { nb = { ...nb, squareImageUrls: media.square.slice(0, 5) }; took.push(`${nb.squareImageUrls!.length} square`); }
+        if (!nb.logoUrl && media.logo) { nb = { ...nb, logoUrl: media.logo }; took.push("the logo"); }
+        const note = took.length
+          ? `Took ${took.join(", ")} from the landing page (checked ${media.checked} pictures${media.cropped ? `, ${media.cropped} cropped to Google's shapes and saved in the Library` : ""}). Check at review: this project's own photos, no text on them, and the RERA QR where the state needs it.`
+          : `The landing page has no photo or logo in Google's shapes (landscape 1.91:1, square 1:1, logo 1:1; checked ${media.checked}). Upload cropped ones in the Library for this project.`;
+        carry.landingMedia = note;
+        await log("info", note);
+        const fresh = await loadRun(run.id);
+        await updateRun(run.id, { brief: { ...(fresh.brief as object), imageUrls: nb.imageUrls, squareImageUrls: nb.squareImageUrls, logoUrl: nb.logoUrl } as never, validation: { ...((fresh.validation as object) ?? {}), ...carry } });
+        return nb;
+      };
+      const needsPicturesToPlan = def.requiredBriefFields.some(isAssetField);
+      let mediaTask: Promise<Brief> | null = null;
+      if (needsPicturesToPlan) b = await addLandingMedia(b); else mediaTask = addLandingMedia(b);
       const missing = missingBriefFields(b, def.requiredBriefFields);
       if (missing.length && missing.every(isAssetField)) {
         const msg = `Missing ${missing.join(", ")} for ${playbook.name}, and no images named for "${b.product}" were found in the ad account. Add them to the brief and submit again.`;
@@ -154,7 +161,14 @@ export async function processJob(job: Job): Promise<void> {
         await log("info", msg);
         return;
       }
-      const { strategy, usage } = await runStrategist(run.userId, b, def, playbook.name, await knowledge(), run.id);
+      let planned: Awaited<ReturnType<typeof runStrategist>>;
+      try {
+        planned = await runStrategist(run.userId, b, def, playbook.name, await knowledge(), run.id);
+      } finally {
+        // The plan waiting for the AI (or failing) must not lose the pictures found meanwhile.
+        if (mediaTask) await mediaTask;
+      }
+      const { strategy, usage } = planned;
       await addLlmCost(run.id, usage);
       await updateRun(run.id, { strategy });
       await log("agent_output", "Strategist produced a plan", strategy);

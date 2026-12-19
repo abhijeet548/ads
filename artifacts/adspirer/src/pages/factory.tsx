@@ -18,7 +18,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useToast } from "@/hooks/use-toast";
 import { Link, useSearch } from "wouter";
 import { Bot, CheckCircle2, XCircle, RotateCcw, Upload, KeyRound, BookOpen, Rocket, ListChecks, Factory, MessageSquare, FileText, Library, Megaphone, Download, Settings2, Sparkles, Loader2 } from "lucide-react";
-import { CHANGE, PLATFORM_NAME, CampaignRow, PlainProposal, PlainSpec, PlainTimeline, StatusPill, SummaryCards, accountLabel, campaignTitle, groupOf, plainStatus, typeName, useAccountMap, useCampaignFilters, type Group, type PlainAccount, type PlainRun } from "@/components/factory-plain";
+import { BuildProgress, CHANGE, PLATFORM_NAME, CampaignRow, PlainProposal, PlainSpec, PlainTimeline, StatusPill, SummaryCards, accountLabel, campaignTitle, groupOf, plainStatus, typeName, useAccountMap, useCampaignFilters, type Group, type PlainAccount, type PlainRun } from "@/components/factory-plain";
 
 // ───────────── API ─────────────
 
@@ -122,7 +122,9 @@ export default function FactoryPage() {
   const [tab, setTab] = useState(() => { const t = new URLSearchParams(window.location.search).get("tab"); return t && ["home", "new", "campaigns", "settings"].includes(t) ? t : "home"; });
   const [listGroup, setListGroup] = useState<Group | "all">("all");
   const { data: stats } = useQuery({ queryKey: ["agentic-stats"], queryFn: () => api("/stats"), refetchInterval: 60000 });
-  const { data: runsData } = useQuery<{ runs: PlainRun[] }>({ queryKey: ["agentic-runs", "plain"], queryFn: () => api("/runs?limit=1000"), refetchInterval: 60000 });
+  const { data: runsData } = useQuery<{ runs: PlainRun[] }>({ queryKey: ["agentic-runs", "plain"], queryFn: () => api("/runs?limit=1000"),
+    // Something building: refresh every 10 s so its progress bar moves; otherwise once a minute.
+    refetchInterval: (q) => ((q.state.data as { runs: PlainRun[] } | undefined)?.runs.some((r) => r.progress && r.progress.percent < 100) ? 10000 : 60000) });
   const { data: pb } = useQuery<{ playbooks: Playbook[] }>({ queryKey: ["playbooks"], queryFn: () => api("/playbooks") });
   const { map: accounts } = useAccountMap();
   const runs = runsData?.runs ?? [];
@@ -591,7 +593,8 @@ function RunSheet({ runId, onClose, onOpen, runs, accounts, playbooks }: {
   const [notes, setNotes] = useState("");
   const [change, setChange] = useState("");
   const { data } = useQuery<any>({
-    queryKey: ["agentic-run", runId], queryFn: () => api(`/runs/${runId}`), enabled: !!runId, refetchInterval: 60000,
+    queryKey: ["agentic-run", runId], queryFn: () => api(`/runs/${runId}`), enabled: !!runId,
+    refetchInterval: (q) => (((q.state.data as any)?.run?.progress?.percent ?? 100) < 100 ? 5000 : 60000),
   });
   const run = data?.run;
 
@@ -630,7 +633,8 @@ function RunSheet({ runId, onClose, onOpen, runs, accounts, playbooks }: {
             {/* What happens next, in one sentence */}
             <div className={`flex gap-3 rounded-xl border p-3 text-sm ${plain.tone === "red" ? "border-red-300 bg-red-50 dark:border-red-900 dark:bg-red-950/30" : plain.tone === "amber" ? "border-amber-300 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30" : plain.tone === "green" ? "border-emerald-200 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/30" : "bg-muted/40"}`}>
               <div className="pt-0.5">{plain.icon}</div>
-              <div className="min-w-0"><div className="font-medium">What happens next</div><div>{plain.next}</div>
+              <div className="min-w-0 flex-1"><div className="font-medium">What happens next</div><div>{plain.next}</div>
+                {run.progress && <div className="mt-2"><BuildProgress p={run.progress} /></div>}
                 {run.error && <div className="mt-2"><FriendlyError text={run.error} plain={run.errorPlain} /></div>}
                 {parent && <button className="mt-1 text-xs underline" onClick={() => onOpen(parent.id)}>{isChange ? "Open the campaign this change is for" : "Open the earlier version"}</button>}
               </div>

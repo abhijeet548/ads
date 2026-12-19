@@ -13,6 +13,34 @@ export interface PlainRun {
   id: string; kind: string; platform: string; campaignType: string; status: string; stage: string; error: string | null;
   brief: any; sourceCampaignId: string | null; createdAt: string; updatedAt: string; campaignName?: string | null;
   adAccountId?: string | null; importedName?: string | null; platformStatus?: string | null; driftAt?: string | null; errorPlain?: any;
+  progress?: RunProgress | null;
+}
+export interface RunProgress { percent: number; step: string; etaSec: number | null; elapsedSec: number; builtSec: number | null; waiting: "ai" | "input" | null }
+
+/** "45 sec", "3 min", "1 hr 5 min". */
+export function dur(sec: number): string {
+  if (sec < 60) return `${Math.max(1, Math.round(sec))} sec`;
+  const m = Math.round(sec / 60);
+  if (m < 60) return `${m} min`;
+  return `${Math.floor(m / 60)} hr${m % 60 ? ` ${m % 60} min` : ""}`;
+}
+
+/** Build progress: a bar with the current step and time left while building; "Built in X" when done. */
+export function BuildProgress({ p, compact }: { p?: RunProgress | null; compact?: boolean }) {
+  if (!p) return null;
+  if (p.percent >= 100) return p.builtSec ? <span className="inline-flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-400"><Clock className="h-3 w-3" />Built in {dur(p.builtSec)}</span> : null;
+  const left = p.waiting === "input" ? "waiting for your answer" : p.waiting === "ai" ? "waiting for the AI" : p.etaSec ? `about ${dur(p.etaSec)} left` : "";
+  return (
+    <div className={compact ? "w-full space-y-1" : "w-full space-y-1.5"} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={p.percent} aria-label="Build progress">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 text-xs">
+        <span className="min-w-0 truncate font-medium">{p.step}</span>
+        <span className="shrink-0 text-muted-foreground">{p.percent}%{left ? ` · ${left}` : ""} · {dur(p.elapsedSec)} so far</span>
+      </div>
+      <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+        <div className={`h-full rounded-full transition-all duration-700 ${p.waiting === "input" ? "bg-amber-500" : "bg-primary"}`} style={{ width: `${p.percent}%` }} />
+      </div>
+    </div>
+  );
 }
 export interface PlainAccount { platform: string; id: string; name?: string; currency?: string; managerName?: string }
 
@@ -175,6 +203,7 @@ export function CampaignRow({ run, accounts, playbooks, pendingChanges, onOpen }
           <div className={`mt-1 text-xs ${s.tone === "red" ? "text-red-700 dark:text-red-400" : s.tone === "amber" ? "text-amber-800 dark:text-amber-300" : "text-muted-foreground"}`}>
             {run.status === "needs_input" || run.status === "failed" ? (run.errorPlain?.plain ?? run.error?.slice(0, 160) ?? s.next) : s.next}
           </div>
+          {run.progress && <div className="mt-1.5"><BuildProgress p={run.progress} compact /></div>}
         </div>
         <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-muted-foreground" />
       </button>

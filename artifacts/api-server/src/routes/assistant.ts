@@ -1,5 +1,5 @@
 import express, { Router, type Request, type Response } from "express";
-import { builtOfChat, discardChatWork, linkRunsToChat, unfinishedOfChat } from "../agentic/discard.js";
+import { builtOfChat, buildsOfChat, discardChatWork, linkRunsToChat, unfinishedOfChat } from "../agentic/discard.js";
 /** Typed alone in a chat: discard its unfinished campaign work. */
 const DISCARD_WORDS = /^\s*(discard|discard (it|all|this|karo|kar do|kardo|kr do)|build discard (karo|kar do)|cancel (the )?build|stop (the )?build)\s*[.!]*\s*$/i;
 import { ACCESS_PLATFORMS, PLATFORM_LABEL, accessOf, accessSummary, accountAllowed, platformAllowed, runAllowed, checkOperationsAccess, cleanAccess, forgetAccess } from "../lib/access.js";
@@ -169,7 +169,7 @@ router.get("/sessions/:id/unfinished", async (req, res) => {
   const a = await actorOr401(req, res); if (!a) return;
   const s = await ownSession(a.actorId, req.params.id);
   if (!s) { res.status(404).json({ error: "Chat not found" }); return; }
-  res.json({ runs: await unfinishedOfChat(a.workspaceId, s.id), built: await builtOfChat(a.workspaceId, s.id) });
+  res.json({ runs: await unfinishedOfChat(a.workspaceId, s.id), built: await builtOfChat(a.workspaceId, s.id), builds: await buildsOfChat(a.workspaceId, s.id) });
 });
 
 router.post("/sessions/:id/discard", async (req, res) => {

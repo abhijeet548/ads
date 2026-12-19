@@ -1,3 +1,4 @@
+import { progressFor, type RunProgress } from "../agentic/progress.js";
 import { platformEnabled, platformsOff } from "../lib/platformKeys.js";
 import { UNFINISHED, discardRuns } from "../agentic/discard.js";
 import { accessOf, accountAllowed, checkOperationsAccess, platformAllowed, runAllowed, type Access } from "../lib/access.js";
@@ -210,7 +211,9 @@ router.get("/runs", async (req, res) => {
     importedName: sql<string | null>`${agentRuns.createdEntities}->>'importedName'`,
     platformStatus: sql<string | null>`coalesce(${agentRuns.createdEntities}->'__snapshot'->'state'->'campaign'->>'effective_status', ${agentRuns.createdEntities}->'__snapshot'->'state'->'campaign'->>'status', ${agentRuns.createdEntities}->>'liveStatus')`,
   }).from(agentRuns).where(and(...conds)).orderBy(desc(agentRuns.updatedAt)).limit(limit);
-  res.json({ runs: runs.filter((r) => runAllowed(user.access, r)).map((r) => ({ ...r, errorPlain: r.error ? explainError(r.error) : null })) });
+  const visible = runs.filter((r) => runAllowed(user.access, r));
+  const progress = await progressFor(visible).catch(() => ({} as Record<string, RunProgress>));
+  res.json({ runs: visible.map((r) => ({ ...r, errorPlain: r.error ? explainError(r.error) : null, progress: progress[r.id] ?? null })) });
 });
 
 router.get("/runs/:id", async (req, res) => {
@@ -226,6 +229,7 @@ router.get("/runs/:id", async (req, res) => {
       ...run,
       errorPlain: run.error ? explainError(run.error) : null,
       warningsPlain: warnings.map((w) => (looksTechnical(w) ? explainError(w) : null)),
+      progress: (await progressFor([run]).catch(() => ({} as Record<string, RunProgress>)))[run.id] ?? null,
     },
     events: events.map((e) => ({ ...e, plain: e.type === "error" || looksTechnical(e.message) ? explainError(e.message) : null })),
     approvals,

@@ -563,3 +563,9 @@ broad scopes) with a new classic token with only "repo".
   errors, no overflow). The short form and both CSV templates now carry startingPrice, typology, amenities, nearbyPlaces, whatsappPhone
   and market (+ campaignFocus in the form); the sheet parser maps them. The sample audience text no longer says "homes".
 - Library cards (19 Dec): a full-width Preview button opens the large preview (with details, copy link, open full size). Link / Project / Delete sit below it; on phones they show text only, so they fit. Tested on phone and desktop; the test file was removed.
+- Fix (19 Dec): a starting price with no number ("On Request") made the D1 rule ask for a ₹ amount. The AI failed 7 times on the Vaibhavlaxmi
+  Queens Royale build. Now D1 needs ₹ only when the price has a number; H3/H6 use price-intent text otherwise. Its last spec passes; the build moved on.
+- Chat time + build progress (19 Dec): every chat message shows its time (date on other days, full time on hover). AI replies show
+  "replied in X", and while the AI works it counts the seconds. New agentic/progress.ts: percent, step in words, rough time left (median of each
+  step over the last 90 days of builds), "waiting for the AI / your answer", and "Built in X" once built. Shown in the chat (a "Campaigns from this
+  chat" card with bars), the Campaigns list rows and the campaign detail. Refresh is faster while something builds. Read-only, no run changes.

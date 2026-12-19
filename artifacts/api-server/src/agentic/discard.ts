@@ -1,3 +1,4 @@
+import { progressFor } from "./progress.js";
 import { pool } from "@workspace/db";
 import { cancelRunJobs } from "./queue.js";
 
@@ -42,4 +43,15 @@ export async function discardRuns(userId: string, runIds: string[], reason: stri
 export async function discardChatWork(userId: string, sessionId: string, reason: string): Promise<number> {
   const runs = await unfinishedOfChat(userId, sessionId);
   return discardRuns(userId, runs.map((r) => r.id), reason);
+}
+
+/** Every campaign started from this chat with its build progress (unfinished first, then the built ones of the last 7 days). */
+export async function buildsOfChat(userId: string, sessionId: string) {
+  const { rows } = await pool.query(
+    `SELECT id, status, stage, kind, created_at AS "createdAt",
+       COALESCE(spec->>'campaignName', brief->>'projectName', brief->>'product', brief->>'businessName', 'Campaign') AS name
+     FROM agent_runs WHERE user_id = $1 AND chat_session_id = $2 AND status <> 'discarded'
+       AND (status = ANY($3) OR updated_at > NOW() - INTERVAL '7 days') ORDER BY created_at DESC LIMIT 20`, [userId, sessionId, UNFINISHED]);
+  const p = await progressFor(rows);
+  return rows.map((r) => ({ id: r.id, name: r.name, status: r.status, progress: p[r.id] ?? null }));
 }

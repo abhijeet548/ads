@@ -17,6 +17,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { BulkPanel, ScopeBar, ScopePicker, type ChatScope } from "@/components/chat-scope";
 import { CHAT_ACCEPT, MediaThumb, ProjectBadge, fileProblem, isMedia, isVideo, setFileProject, uploadFile, useRecentProjects } from "@/components/media-files";
 import { Input } from "@/components/ui/input";
+import { BuildProgress, dur, type RunProgress } from "@/components/factory-plain";
 
 // ───────────── API ─────────────
 async function api<T = any>(url: string, options?: RequestInit): Promise<T> {
@@ -287,7 +288,8 @@ function Conversation({ sessionId, initialText }: { sessionId: string; initialTe
               <Button variant="outline" size="sm" className="text-xs" onClick={() => setMsgLimit((n) => n + 150)}>Show earlier messages</Button>
             </div>
           )}
-          {messages.map((m) => <MessageView key={m.id} m={m} sessionId={sessionId} latestDraftId={latestDraftId} />)}
+          {messages.map((m, i) => <MessageView key={m.id} m={m} prev={messages[i - 1]} sessionId={sessionId} latestDraftId={latestDraftId} />)}
+          <ChatBuildProgress sessionId={sessionId} />
           {!busy && messages.length > 0 && messages[messages.length - 1].role === "assistant" && messages[messages.length - 1].meta?.error && (
             <div className="flex flex-wrap items-center gap-2 pl-10">
               <Button size="sm" onClick={() => cont.mutate()} disabled={cont.isPending}>
@@ -297,7 +299,7 @@ function Conversation({ sessionId, initialText }: { sessionId: string; initialTe
             </div>
           )}
           {busy && (
-            <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> {step ?? "Working…"}</div>
+            <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> {step ?? "Working…"}<ThinkingFor since={messages[messages.length - 1]?.role === "user" ? messages[messages.length - 1].createdAt : undefined} /></div>
           )}
           <div ref={bottom} />
         </div>
@@ -362,8 +364,52 @@ function Conversation({ sessionId, initialText }: { sessionId: string; initialTe
   );
 }
 
-function MessageView({ m, sessionId, latestDraftId }: { m: Message; sessionId: string; latestDraftId: number }) {
+/** "10:42 am" today; "18 Dec, 10:42 am" on other days. Full date and time on hover. */
+/** "· 25 sec" counter while the AI is answering. */
+function ThinkingFor({ since }: { since?: string }) {
+  const [, tick] = useState(0);
+  useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(t); }, []);
+  if (!since) return null;
+  const sec = (Date.now() - new Date(since).getTime()) / 1000;
+  return sec >= 2 ? <span className="tabular-nums">· {dur(sec)}</span> : null;
+}
+
+/** Campaigns sent from this chat: a progress bar while each builds, then "Built in X" and a link to check it. */
+function ChatBuildProgress({ sessionId }: { sessionId: string }) {
+  const { data } = useQuery({
+    queryKey: ["chat-unfinished", sessionId],
+    queryFn: () => api<{ runs: { id: string }[]; builds?: { id: string; name: string; status: string; progress: RunProgress | null }[] }>(`/sessions/${sessionId}/unfinished`),
+    refetchInterval: (q) => ((q.state.data?.runs?.length ?? 0) > 0 ? 8000 : 30000),
+  });
+  const builds = (data?.builds ?? []).filter((b) => b.progress);
+  if (!builds.length) return null;
+  return (
+    <div className="ml-10 space-y-2 rounded-xl border bg-card p-3">
+      <div className="text-xs font-medium text-muted-foreground">Campaigns from this chat (built PAUSED)</div>
+      {builds.map((b) => (
+        <div key={b.id} className="space-y-1">
+          <div className="flex min-w-0 items-center justify-between gap-2 text-sm">
+            <span className="min-w-0 truncate font-medium" title={b.name}>{b.name}</span>
+            <Link href={`/factory?run=${b.id}`} className="shrink-0 text-xs text-primary underline">{b.progress!.percent >= 100 ? "Check it" : "Open"}</Link>
+          </div>
+          <BuildProgress p={b.progress} compact />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function msgTime(iso: string): { short: string; full: string } {
+  const d = new Date(iso); const today = new Date().toDateString() === d.toDateString();
+  const t = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  return { short: today ? t : `${d.toLocaleDateString(undefined, { day: "numeric", month: "short" })}, ${t}`, full: d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" }) };
+}
+
+function MessageView({ m, sessionId, latestDraftId, prev }: { m: Message; sessionId: string; latestDraftId: number; prev?: Message }) {
   const [preview, setPreview] = useState<Attachment | null>(null);
+  const tm = msgTime(m.createdAt);
+  // How long the AI took: from the question just before this reply.
+  const took = m.role === "assistant" && prev?.role === "user" ? (new Date(m.createdAt).getTime() - new Date(prev.createdAt).getTime()) / 1000 : null;
   if (m.role === "user") {
     return (
       <div className="flex flex-col items-end gap-1">
@@ -389,6 +435,7 @@ function MessageView({ m, sessionId, latestDraftId }: { m: Message; sessionId: s
           </div>
         )}
         {m.text && <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-primary px-4 py-2 text-sm text-primary-foreground shadow-sm">{m.text}</div>}
+        <time dateTime={m.createdAt} title={`Sent ${tm.full}`} className="text-[11px] text-muted-foreground">You · {tm.short}</time>
       </div>
     );
   }
@@ -406,7 +453,11 @@ function MessageView({ m, sessionId, latestDraftId }: { m: Message; sessionId: s
             </ul>
           </details>
         )}
-        {meta.provider && <div className="text-[11px] text-muted-foreground">Answered by {meta.provider === "gemini" ? "Gemini (backup)" : meta.provider === "claude-code" ? (meta.via === "team-key" ? "Claude Code (team key)" : "Claude Code (your Claude plan)") : "Claude"}</div>}
+        <div className="flex flex-wrap gap-x-1 text-[11px] text-muted-foreground">
+          <time dateTime={m.createdAt} title={`Replied ${tm.full}`}>{tm.short}</time>
+          {took !== null && took >= 1 && <span title="Time from your message to this reply">· replied in {dur(took)}</span>}
+          {meta.provider && <span>· {meta.provider === "gemini" ? "Gemini (backup)" : meta.provider === "claude-code" ? (meta.via === "team-key" ? "Claude Code (team key)" : "Claude Code (your Claude plan)") : "Claude"}</span>}
+        </div>
         <div className={`prose prose-sm max-w-none dark:prose-invert text-foreground prose-p:text-foreground prose-li:text-foreground prose-strong:text-foreground prose-headings:text-foreground prose-a:text-primary prose-code:text-foreground ${meta.error ? "text-red-700 dark:text-red-300" : ""}`}>
           <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: (p) => <a {...p} target="_blank" rel="noreferrer" /> }}>{m.text}</ReactMarkdown>
         </div>

@@ -81,12 +81,12 @@ const NUMBER_FIELDS = new Set(["dailyBudget", "monthlyBudget", "maxCpc"]); // th
 
 // CSV / Excel rows are read and checked on the server (POST /api/agentic/sheet/check), same as the chat's bulk sheet.
 
-const CSV_TEMPLATE = `operation,runId,instruction,campaignType,adAccountId,businessName,product,landingPageUrl,dailyBudget,currency,locations,vertical,reraNumber,reraWebsite,builderName,projectName,sublocation,propertyType,maxCpc,audience,usps,offers,phone,imageUrls,squareImageUrls,logoUrl,metaPageId,leadFormId,pixelId,notes
-create,,,google_search,1234567890,Acme Realty,3BHK apartments in Baner Pune,https://acme.example/baner,2000,INR,Pune,real_estate,P52100012345,https://maharera.maharashtra.gov.in,Acme,Baner Heights,Baner,residential,63,Families upgrading homes,Near metro|Clubhouse,Zero brokerage,+919800000000,,,,,,,
-create,,,google_demandgen,1234567890,Acme Realty,3BHK apartments in Baner Pune,https://acme.example/baner,1500,INR,Pune,real_estate,P52100012345,https://maharera.maharashtra.gov.in,Acme,Baner Heights,Baner,residential,,Young families,Near metro,,,https://acme.example/wide.jpg,https://acme.example/square.jpg,https://acme.example/logo.png,,,,
-create,,,meta_leads,act_1234567890,Acme Realty,3BHK apartments in Baner Pune,https://acme.example/baner,1500,INR,India,real_estate,P52100012345,https://maharera.maharashtra.gov.in,Acme,Baner Heights,Baner,residential,,Families 28-50,Near metro,Site visit offer,,https://acme.example/square.jpg,,,123456789,987654321,,
-edit,PUT-RUN-ID-HERE,Raise daily budget by 20% and add 5 negative keywords for rentals,,,,,,,,,,,,,,,,,,,,,,,,,,,
-optimize,PUT-RUN-ID-HERE,,,,,,,,,,,,,,,,,,,,,,,,,,,,`;
+const CSV_TEMPLATE = `operation,runId,instruction,campaignType,adAccountId,businessName,product,landingPageUrl,dailyBudget,currency,locations,vertical,reraNumber,reraWebsite,builderName,projectName,sublocation,propertyType,maxCpc,audience,usps,offers,phone,imageUrls,squareImageUrls,logoUrl,metaPageId,leadFormId,pixelId,notes,startingPrice,typology,amenities,nearbyPlaces,whatsappPhone,market
+create,,,google_search,1234567890,Acme Realty,3BHK apartments in Baner Pune,https://acme.example/baner,2000,INR,Pune,real_estate,P52100012345,https://maharera.maharashtra.gov.in,Acme,Baner Heights,Baner,residential,63,Families upgrading to bigger flats,Near metro|Clubhouse,Zero brokerage,+919800000000,,,,,,,,₹1.2 Cr*,3 BHK Apartments,Clubhouse|Pool|Gym,Near metro|Near IT park,+919800000000,india
+create,,,google_demandgen,1234567890,Acme Realty,3BHK apartments in Baner Pune,https://acme.example/baner,1500,INR,Pune,real_estate,P52100012345,https://maharera.maharashtra.gov.in,Acme,Baner Heights,Baner,residential,,Young families,Near metro,,,https://acme.example/wide.jpg,https://acme.example/square.jpg,https://acme.example/logo.png,,,,,₹1.2 Cr*,3 BHK Apartments,Clubhouse|Pool|Gym,Near metro|Near IT park,+919800000000,india
+create,,,meta_leads,act_1234567890,Acme Realty,3BHK apartments in Baner Pune,https://acme.example/baner,1500,INR,India,real_estate,P52100012345,https://maharera.maharashtra.gov.in,Acme,Baner Heights,Baner,residential,,Families 28-50,Near metro,Site visit offer,,https://acme.example/square.jpg,,,123456789,987654321,,,₹1.2 Cr*,3 BHK Apartments,Clubhouse|Pool|Gym,Near metro|Near IT park,+919800000000,india
+edit,PUT-RUN-ID-HERE,Raise daily budget by 20% and add 5 negative keywords for rentals,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+optimize,PUT-RUN-ID-HERE,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,`;
 
 // ───────────── Page ─────────────
 
@@ -960,11 +960,15 @@ const FIELD_LABELS: Record<string, [string, string?]> = {
   builderName: ["Builder name", "e.g. Bollineni (used in campaign and ad group names)"], projectName: ["Project name", "e.g. Zion"],
   sublocation: ["Sub-location", "e.g. Sholinganallur (area inside the city)"], propertyType: ["Property type", "residential / commercial / plots"],
   maxCpc: ["Max cost per click", "e.g. 63 (team default for Google Search)"],
+  startingPrice: ["Starting price", "Exactly as the client says, e.g. ₹1.25 Cr*"], typology: ["Typology", "e.g. 2 & 3 BHK Apartments"],
+  amenities: ["Amenities", "Comma separated, e.g. Clubhouse, Pool, Gym"], nearbyPlaces: ["Nearby places", "Comma separated, e.g. 5 min to metro, Near IT park"],
+  whatsappPhone: ["WhatsApp number", "For the WhatsApp button (defaults to the phone number)"], market: ["Market", "india (default) / nri / uae"],
+  campaignFocus: ["Campaign focus", "brand (default) / competitor (needs 15+ competitor projects)"],
   startDate: ["Start date", "YYYY-MM-DD"], endDate: ["End date", "YYYY-MM-DD"], notes: ["Anything else the AI should know"], language: ["Ad language", "e.g. en, hi"],
 };
 const BASIC_FIELDS = ["businessName", "product", "landingPageUrl", "dailyBudget", "locations"];
-const OPTIONAL_FIELDS = ["builderName", "projectName", "sublocation", "propertyType", "maxCpc", "vertical", "reraNumber", "reraWebsite", "reraQrOnImages", "audience", "usps", "offers", "phone", "competitors", "monthlyBudget", "language", "startDate", "endDate", "notes"];
-const LIST_FIELDS = new Set(["locations", "imageUrls", "squareImageUrls", "usps", "competitors", "videoUrls"]);
+const OPTIONAL_FIELDS = ["builderName", "projectName", "sublocation", "propertyType", "startingPrice", "typology", "amenities", "nearbyPlaces", "whatsappPhone", "market", "campaignFocus", "maxCpc", "vertical", "reraNumber", "reraWebsite", "reraQrOnImages", "audience", "usps", "offers", "phone", "competitors", "monthlyBudget", "language", "startDate", "endDate", "notes"];
+const LIST_FIELDS = new Set(["locations", "imageUrls", "squareImageUrls", "usps", "competitors", "videoUrls", "amenities", "nearbyPlaces"]);
 
 function BriefForm() {
   const { toast } = useToast();

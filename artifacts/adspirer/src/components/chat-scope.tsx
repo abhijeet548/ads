@@ -41,11 +41,11 @@ const realName = (a: ScopeAccount) => {
 };
 const platLabel = (p: string) => (p === "meta_ads" ? "Meta" : "Google");
 
-const TEMPLATE = `operation,runId,instruction,campaignType,adAccountId,businessName,product,landingPageUrl,dailyBudget,currency,locations,vertical,reraNumber,reraWebsite,builderName,projectName,sublocation,propertyType,maxCpc,audience,usps,offers,phone,imageUrls,squareImageUrls,logoUrl,metaPageId,leadFormId,allowDuplicate,notes
-create,,,google_search,1234567890,Acme Realty,3BHK apartments in Baner Pune,https://acme.example/baner,2000,INR,Pune,real_estate,P52100012345,https://maharera.maharashtra.gov.in,Acme,Baner Heights,Baner,residential,63,Families upgrading homes,Near metro|Clubhouse,Zero brokerage,+919800000000,,,,,,,
-create,,,meta_leads,act_1234567890,Acme Realty,3BHK apartments in Baner Pune,https://acme.example/baner,1500,INR,Pune|Pimpri,real_estate,P52100012345,https://maharera.maharashtra.gov.in,Acme,Baner Heights,Baner,residential,,Families 28-50,Near metro,Site visit offer,,,https://acme.example/square.jpg,,123456789,987654321,,
-edit,PUT-RUN-ID-HERE,Raise daily budget by 20% and add negative keywords for rentals,,,,,,,,,,,,,,,,,,,,,,,,,,,
-optimize,PUT-RUN-ID-HERE,,,,,,,,,,,,,,,,,,,,,,,,,,,,`;
+const TEMPLATE = `operation,runId,instruction,campaignType,adAccountId,businessName,product,landingPageUrl,dailyBudget,currency,locations,vertical,reraNumber,reraWebsite,builderName,projectName,sublocation,propertyType,maxCpc,audience,usps,offers,phone,imageUrls,squareImageUrls,logoUrl,metaPageId,leadFormId,allowDuplicate,notes,startingPrice,typology,amenities,nearbyPlaces,whatsappPhone,market
+create,,,google_search,1234567890,Acme Realty,3BHK apartments in Baner Pune,https://acme.example/baner,2000,INR,Pune,real_estate,P52100012345,https://maharera.maharashtra.gov.in,Acme,Baner Heights,Baner,residential,63,Families upgrading to bigger flats,Near metro|Clubhouse,Zero brokerage,+919800000000,,,,,,,,₹1.2 Cr*,3 BHK Apartments,Clubhouse|Pool|Gym,Near metro|Near IT park,+919800000000,india
+create,,,meta_leads,act_1234567890,Acme Realty,3BHK apartments in Baner Pune,https://acme.example/baner,1500,INR,Pune|Pimpri,real_estate,P52100012345,https://maharera.maharashtra.gov.in,Acme,Baner Heights,Baner,residential,,Families 28-50,Near metro,Site visit offer,,,https://acme.example/square.jpg,,123456789,987654321,,,₹1.2 Cr*,3 BHK Apartments,Clubhouse|Pool|Gym,Near metro|Near IT park,+919800000000,india
+edit,PUT-RUN-ID-HERE,Raise daily budget by 20% and add negative keywords for rentals,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+optimize,PUT-RUN-ID-HERE,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,`;
 
 function downloadTemplate(can: (p: string) => boolean) {
   // Sample rows only for the platforms this person may use.

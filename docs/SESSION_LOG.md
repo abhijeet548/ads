@@ -559,3 +559,6 @@ broad scopes) with a new classic token with only "repo".
   Landing-page photos and logo are centre-cropped with sharp and saved in the Library.
   New brief fields: startingPrice, typology, amenities, nearbyPlaces, market, campaignFocus, whatsappPhone. The chat AI briefs with them.
   All test campaigns on the dummy account were removed.
+- Full system re-check (19 Dec): health OK, no error logs, nothing stuck (0 pending AI steps). All 25 pages were clean on desktop and phone (no JS or API
+  errors, no overflow). The short form and both CSV templates now carry startingPrice, typology, amenities, nearbyPlaces, whatsappPhone
+  and market (+ campaignFocus in the form); the sheet parser maps them. The sample audience text no longer says "homes".

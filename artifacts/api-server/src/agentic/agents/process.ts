@@ -34,6 +34,12 @@ export interface ProcessConfig {
   locationPresets?: boolean;
   /** Put the RERA number in a callout when the brief has one (descriptions no longer must carry it). */
   reraCallout?: boolean;
+  /**
+   * Brand theming (trainer, 19 Dec 2026): keywords made only of builder / project / location words go to their own
+   * group: builder+project(+location) → core group, builder+location → {builder}_{location}, project+location →
+   * {project}_{location}. Keywords with any other word (amenities, 2 bhk, price …) stay where the AI put them.
+   */
+  themeSplit?: boolean;
   /** Name for competitor campaigns (brief.campaignFocus = competitor). */
   competitorCampaignName?: string;
 }
@@ -84,6 +90,11 @@ export function applyProcess(config: ProcessConfig | undefined, brief: Brief, sp
       g.keywords = g.keywords.filter((k: any) => { const key = String(k.text ?? "").toLowerCase().trim(); if (seen.has(key)) return false; seen.add(key); return true; });
     }
     if (changed) notes.push(`${changed} keyword(s) set to ${config.keywordMatchType} match (team rule)`);
+  }
+
+  if (config.themeSplit && builder && projectOnly && groups.length) {
+    const moved = themeSplitBrand(groups, brief, builder, projectOnly, base);
+    if (moved.length) notes.push(`Brand keywords re-grouped by theme (team rule T11): ${moved.slice(0, 12).join("; ")}${moved.length > 12 ? " …" : ""}`);
   }
 
   if (config.biddingStrategy && spec.biddingStrategy && spec.biddingStrategy !== config.biddingStrategy) {
@@ -158,4 +169,49 @@ export function applyProcess(config: ProcessConfig | undefined, brief: Brief, sp
   }
 
   return { spec, notes };
+}
+
+const FILLER = new Set(["in", "at", "by", "the", "of", "near", "new"]);
+const tok = (x: string) => slug(x).split("_").filter(Boolean);
+/** "royal" ≈ "royale", "queen" ≈ "queens": same word when one starts with the other (4+ letters). */
+const same = (a: string, b: string) => a === b || (a.length >= 4 && b.length >= 4 && (a.startsWith(b) || b.startsWith(a)));
+
+/** Moves brand-only keywords to their theme group (see ProcessConfig.themeSplit). Returns what moved, for the reviewer. */
+export function themeSplitBrand(groups: any[], brief: Brief, builder: string, projectOnly: string, base: string): string[] {
+  const bTok = builder.split("_"), pTok = projectOnly.split("_");
+  const places = [brief.sublocation, ...(brief.locations ?? [])].filter((x): x is string => !!x && !/^\d+$/.test(x.trim()))
+    .map((x) => x.split(",")[0]).map((x) => ({ name: slug(x), t: tok(x) })).filter((x) => x.t.length);
+  const moved: string[] = [];
+  const core = groups.find((g) => g.name === base) ?? groups[0];
+  const byName = new Map(groups.map((g) => [g.name, g]));
+  for (const g of [...groups]) {
+    if (!Array.isArray(g.keywords)) continue;
+    const keep: any[] = [];
+    for (const k of g.keywords) {
+      const words = tok(String(k?.text ?? ""));
+      const hasB = bTok.every((b) => words.some((w) => same(w, b)));
+      const hasP = pTok.every((p) => words.some((w) => same(w, p)));
+      const place = places.find((pl) => pl.t.every((t) => words.includes(t)));
+      const rest = words.filter((w) => !(bTok.some((b) => same(w, b)) || pTok.some((p) => same(w, p)) || place?.t.includes(w) || FILLER.has(w)));
+      let target: string | null = null;
+      if (!rest.length && (hasB || hasP)) {
+        if (hasB && hasP) target = core.name;
+        else if (hasB && place) target = `${builder}_${place.name}`;
+        else if (hasP && place) target = `${projectOnly}_${place.name}`;
+        else if (hasP) target = core.name;
+      }
+      if (!target || target === g.name) { keep.push(k); continue; }
+      let dest = byName.get(target);
+      if (!dest) {
+        dest = { ...structuredClone(g), name: target, keywords: [] };
+        groups.push(dest); byName.set(target, dest);
+      }
+      if (!dest.keywords.some((x: any) => String(x.text).toLowerCase() === String(k.text).toLowerCase())) dest.keywords.push(k);
+      moved.push(`"${k.text}" → ${target}`);
+    }
+    g.keywords = keep;
+  }
+  // A group left with no keywords (all were moved) is dropped.
+  for (let i = groups.length - 1; i >= 0; i--) if (Array.isArray(groups[i].keywords) && !groups[i].keywords.length) groups.splice(i, 1);
+  return moved;
 }

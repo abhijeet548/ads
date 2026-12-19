@@ -575,3 +575,9 @@ broad scopes) with a new classic token with only "repo".
   Checked on the dummy account (the same ad without the number passes; the test campaign was removed). Now: compliance errors on 8+ digits in a row in any ad text; the RERA
   callout says "RERA Registered Project" when the number is long; composer + chat guide say so; Google errors now name the policy and the
   flagged words. The failed run's saved plan has those 2 texts fixed (nothing changed in the ad account); the owner presses Try again.
+- Trainer note 2 (19 Dec): device bids +5/+10/-90 (the device tool bug fixed: it took percent as a multiplier); Search location = presence or interest;
+  T11 brand theming in process.ts themeSplitBrand (example reproduced exactly; real plan 18 → 20 groups, no errors); keywords per group min 1.
+  The builder drops only the lines Google refuses with named words (policy finding), retries once and notes it for the reviewer
+  (dropFlaggedText; never below Google's minimums). Live checks on 7104880929 read back from Google; the test campaign was removed.
+- Vaibhavlaxmi builds: both discarded at 10:14 when their chat was deleted. The first had already made a PAUSED campaign
+  BRAND_vaibhavlaxmi_queens_royale_search (15 of 18 ad groups) in 215-777-3788; left for the owner (live account).

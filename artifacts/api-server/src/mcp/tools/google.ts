@@ -31,6 +31,27 @@ async function getGoogleAccount(userId: string) {
  * When accessing a client account managed by an MCC, the Google Ads API requires
  * the login-customer-id header set to the MCC ID, not the client account ID.
  */
+type Device = "MOBILE" | "TABLET" | "DESKTOP";
+/** Google's fixed device criterion ids on every campaign. */
+const DEVICE_CRITERION: Record<Device, number> = { MOBILE: 30001, TABLET: 30002, DESKTOP: 30000 };
+/**
+ * Device bid adjustment in percent (+5, -90). Google wants a multiplier: 1.05, 0.10 (0 = never on that device).
+ * The device criteria already exist on a campaign, so they are updated; create is the fallback for older campaigns.
+ */
+async function setDeviceBid(token: string, customerId: string, campaignId: string, device: Device, pct: number, login?: string): Promise<true | string> {
+  const bidModifier = Math.round((1 + pct / 100) * 100) / 100;
+  const resourceName = `customers/${customerId}/campaignCriteria/${campaignId}~${DEVICE_CRITERION[device]}`;
+  try {
+    await callGoogleApi(token, `customers/${customerId}/campaignCriteria:mutate`, "POST", { operations: [{ update: { resourceName, bidModifier }, updateMask: "bid_modifier" }] }, login);
+    return true;
+  } catch (e1: any) {
+    try {
+      await callGoogleApi(token, `customers/${customerId}/campaignCriteria:mutate`, "POST", { operations: [{ create: { campaign: `customers/${customerId}/campaigns/${campaignId}`, device: { type: device }, bidModifier } }] }, login);
+      return true;
+    } catch (e2: any) { return String(e2?.message ?? e2 ?? e1); }
+  }
+}
+
 export function resolveLoginCustomerId(metadata: any, customerId: string): string | undefined {
   const accounts: any[] = metadata?.customerAccounts ?? [];
   const flatten = (list: any[]): any[] =>
@@ -496,11 +517,14 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       startDate: z.string().optional().describe("Start date YYYY-MM-DD — defaults to today"),
       endDate: z.string().optional().describe("End date YYYY-MM-DD — optional"),
       presenceOnly: z.boolean().optional().describe("Show ads only to people IN (or regularly in) the targeted places, not people searching about them from elsewhere"),
+      presenceOrInterest: z.boolean().optional().describe("Google's recommended option: people in, or who show interest in, the targeted places (excluded places: people in them)"),
+      deviceBids: z.object({ desktop: z.number().optional(), mobile: z.number().optional(), tablet: z.number().optional() }).optional()
+        .describe("Device bid adjustments in percent, e.g. { desktop: 5, mobile: 10, tablet: -90 }"),
       audienceObservation: z.boolean().optional().describe("Audience segments as Observation (bid only), never narrowing reach"),
       aiMax: z.boolean().optional().describe("false = AI Max for Search switched off"),
       leadFormGoal: z.boolean().optional().describe("Use only the 'Submit lead form' (website) conversion goal for this campaign"),
     },
-    async ({ customerId, campaignName, dailyBudgetMicros, biddingStrategy, targetCpaMicros, targetRoas, startDate, endDate, presenceOnly, audienceObservation, aiMax, leadFormGoal }) => {
+    async ({ customerId, campaignName, dailyBudgetMicros, biddingStrategy, targetCpaMicros, targetRoas, startDate, endDate, presenceOnly, presenceOrInterest, deviceBids, audienceObservation, aiMax, leadFormGoal }) => {
       const account = await getGoogleAccount(auth.userId);
       if (!account) return noAccount();
       try {
@@ -572,9 +596,15 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
             settings.push(`${label}: done`);
           } catch (err: any) { settings.push(`${label}: NOT set (${String(err?.message ?? err).slice(0, 160)}) - set it in Google Ads`); }
         };
-        if (campaignResourceName && presenceOnly) await apply("Location: people in or regularly in the places", { geoTargetTypeSetting: { positiveGeoTargetType: "PRESENCE", negativeGeoTargetType: "PRESENCE" } }, "geo_target_type_setting.positive_geo_target_type,geo_target_type_setting.negative_geo_target_type");
+        if (campaignResourceName && presenceOrInterest) await apply("Location: people in, or who show interest in, the places", { geoTargetTypeSetting: { positiveGeoTargetType: "PRESENCE_OR_INTEREST", negativeGeoTargetType: "PRESENCE" } }, "geo_target_type_setting.positive_geo_target_type,geo_target_type_setting.negative_geo_target_type");
+        else if (campaignResourceName && presenceOnly) await apply("Location: people in or regularly in the places", { geoTargetTypeSetting: { positiveGeoTargetType: "PRESENCE", negativeGeoTargetType: "PRESENCE" } }, "geo_target_type_setting.positive_geo_target_type,geo_target_type_setting.negative_geo_target_type");
         if (campaignResourceName && audienceObservation) await apply("Audience segments: Observation", { targetingSetting: { targetRestrictions: [{ targetingDimension: "AUDIENCE", bidOnly: true }] } }, "targeting_setting.target_restrictions");
         if (campaignResourceName && aiMax === false) await apply("AI Max: off", { aiMaxSetting: { enableAiMax: false } }, "ai_max_setting.enable_ai_max");
+        if (campaignResourceName && deviceBids) for (const [name, pct] of Object.entries(deviceBids)) {
+          if (typeof pct !== "number") continue;
+          const r = await setDeviceBid(account.accessToken, cleanId, campaignId!, name.toUpperCase() as Device, pct, loginCustomerId);
+          settings.push(`Device bid ${name} ${pct > 0 ? "+" : ""}${pct}%: ${r === true ? "done" : `NOT set (${r.slice(0, 160)}) - set it in Google Ads`}`);
+        }
         if (campaignResourceName && leadFormGoal) {
           try {
             const q = `SELECT campaign_conversion_goal.resource_name, campaign_conversion_goal.category, campaign_conversion_goal.origin, campaign_conversion_goal.biddable FROM campaign_conversion_goal WHERE campaign.id = ${campaignId}`;
@@ -914,42 +944,30 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
 
   server.tool(
     "google_set_device_bids",
-    "Set device bid adjustments for a Google Ads campaign. Positive values increase bids, negative decrease them.",
+    "Set device bid adjustments for a Google Ads campaign, in percent: +5 raises bids 5%, -90 lowers them 90% (-100 = never show on that device).",
     {
       customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
       campaignId: z.string().describe("Campaign ID"),
-      mobileBidModifier: z.number().optional().describe("Mobile bid modifier e.g. 0.3 = +30%, -0.5 = -50%"),
-      tabletBidModifier: z.number().optional().describe("Tablet bid modifier"),
-      desktopBidModifier: z.number().optional().describe("Desktop bid modifier"),
+      mobilePercent: z.number().min(-100).max(900).optional().describe("Mobile adjustment in percent, e.g. 10 = +10%"),
+      tabletPercent: z.number().min(-100).max(900).optional().describe("Tablet adjustment in percent, e.g. -90 = -90%"),
+      desktopPercent: z.number().min(-100).max(900).optional().describe("Desktop adjustment in percent, e.g. 5 = +5%"),
     },
-    async ({ customerId, campaignId, mobileBidModifier, tabletBidModifier, desktopBidModifier }) => {
+    async ({ customerId, campaignId, mobilePercent, tabletPercent, desktopPercent }) => {
       const account = await getGoogleAccount(auth.userId);
       if (!account) return noAccount();
-      try {
-        const activeId = customerId ?? account.googleCustomerId ?? "";
-        const cleanId = activeId.replace(/-/g, "");
-        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set. Use google_switch_account first, or pass a customer ID explicitly." }], isError: true };
-        const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
-        const deviceMap: Record<string, number | undefined> = {
-          MOBILE: mobileBidModifier,
-          TABLET: tabletBidModifier,
-          DESKTOP: desktopBidModifier,
-        };
-        const operations = Object.entries(deviceMap)
-          .filter(([, v]) => v !== undefined)
-          .map(([device, modifier]) => ({
-            create: {
-              campaign: `customers/${cleanId}/campaigns/${campaignId}`,
-              device: { type: device },
-              bidModifier: modifier,
-            }
-          }));
-        if (operations.length === 0) return { content: [{ type: "text" as const, text: "No bid modifiers provided." }] };
-        await callGoogleApi(account.accessToken, `customers/${cleanId}/campaignCriteria:mutate`, "POST", { operations }, loginCustomerId);
-        return { content: [{ type: "text" as const, text: `Device bid adjustments applied to campaign ${campaignId}.` }] };
-      } catch (e: any) {
-        return { content: [{ type: "text" as const, text: formatApiError("Google Ads", e) }], isError: true };
+      const activeId = customerId ?? account.googleCustomerId ?? "";
+      const cleanId = activeId.replace(/-/g, "");
+      if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set. Use google_switch_account first, or pass a customer ID explicitly." }], isError: true };
+      const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
+      const asked = ([["MOBILE", mobilePercent], ["TABLET", tabletPercent], ["DESKTOP", desktopPercent]] as [Device, number | undefined][]).filter(([, v]) => v !== undefined) as [Device, number][];
+      if (!asked.length) return { content: [{ type: "text" as const, text: "No device adjustments given." }] };
+      const done: string[] = []; const failed: string[] = [];
+      for (const [d, pct] of asked) {
+        const r = await setDeviceBid(account.accessToken, cleanId, campaignId, d, pct, loginCustomerId);
+        (r === true ? done : failed).push(r === true ? `${d.toLowerCase()} ${pct > 0 ? "+" : ""}${pct}%` : `${d.toLowerCase()}: ${r.slice(0, 200)}`);
       }
+      const out = { campaignId, done, failed };
+      return { content: [{ type: "text" as const, text: JSON.stringify(out, null, 2) }], ...(done.length ? {} : { isError: true }) };
     }
   );
 

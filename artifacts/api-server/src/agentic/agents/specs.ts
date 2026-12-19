@@ -23,7 +23,7 @@ export const SPEC_SCHEMAS = {
       name: z.string().min(2).max(100),
       cpcBidMicros: z.number().int().positive(),
       // Trainer doc 19 Dec 2026: no fixed cap on ad groups or keywords (Google's own limits are far higher).
-      keywords: z.array(z.object({ text: z.string().min(1).max(80), matchType })).min(3).max(150),
+      keywords: z.array(z.object({ text: z.string().min(1).max(80), matchType })).min(1).max(150),
       rsa: z.object({
         headlines: z.array(z.string()).min(3).max(15),
         descriptions: z.array(z.string()).min(2).max(4),

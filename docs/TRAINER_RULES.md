@@ -230,3 +230,12 @@ Applied in the engine: the rules are in `artifacts/api-server/src/agentic/playbo
 8. **Images from landing pages carry a risk.** Banner pictures often have text on them, and some states need the RERA QR code. Google limits text on images, so the reviewer checks every picture taken from a page.
 9. **Posh pin codes inside a city that is already targeted add no reach.** They are still useful for reports and bid changes, so they are added and named at review.
 10. **Not possible through Google's API, or needs your setup:** the lead form asset (accept Google's lead form terms in the account first) and the price asset (needs a price per typology). Add both in Google Ads. The "Submit lead form" goal needs a website lead-form conversion action in the account; if none exists, the reviewer is told.
+
+## Trainer update (19 Dec 2026, second note), Google Search
+| # | Trainer said | What the engine does now |
+|---|---|---|
+| 1 | Device bids: desktop +5%, mobile +10%, tablet -90% | Set at campaign creation (checked in Google: 1.05 / 1.10 / 0.10). Fixed a bug: the old device tool sent "+30%" as 0.3, which Google reads as -70%. |
+| 2 | Location option "People in, or who show interest in, your targeted locations" | Search now uses PRESENCE_OR_INTEREST (exclusions: people in them). This replaces the "people in only" rule from the first doc. Display stays "people in". |
+| 3 | AI Max disabled | Already set (checked in Google). |
+| 4 | Audience segments: Observation | Already set (checked in Google). |
+| 5 | Theme new keywords into new ad groups | New rule T11, checked by code after the AI writes the plan: builder+project(+location) → core group; builder+location → builder_location; project+location → project_location. The trainer's Vaibhavlaxmi example now comes out exactly as given. Brand groups may hold 1-2 keywords (the minimum per group went from 3 to 1). |

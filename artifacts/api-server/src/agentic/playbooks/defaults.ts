@@ -105,12 +105,13 @@ const noText = { textLimits: [], counts: [], bannedPhrases: [], urlPaths: [] };
 /** Team process for Google Search brand campaigns ("Google campaign creation step by step", trainer doc 18 Dec 2026), checked and corrected. */
 const SEARCH_PROCESS_RULES = [
   "T1 Structure: one brand Search campaign per project. One theme per ad group: core (builder + project), location / sub-location, each BHK typology, price, launch price, payment plan, floor plan, master plan, amenities, specifications, possession date, construction status, launch date, booking, site visit, best offers, RERA number, reviews. No fixed maximum of ad groups or keywords. If the user gave keywords or ad groups in the chat, follow them exactly. Keywords YOU add go into their own new ad group for their theme, never mixed into the user's groups, and every keyword sits in the group whose theme it matches (Quality Score). Name ad groups by theme only (e.g. \"amenities\"); the engine names them builder_project_theme.",
-  "T2 Keywords: 3+ per ad group, built from the project name + the theme, e.g. \"bollineni zion amenities\", \"zion amenities\", \"bollineni zion sholinganallur amenities\". All PHRASE match (the engine enforces it). Core group: \"builder project\", \"project\", \"project location\".",
+  "T2 Keywords: 3+ per theme ad group where the theme has them (brand groups from T11 may hold 1-2), built from the project name + the theme, e.g. \"bollineni zion amenities\", \"zion amenities\", \"bollineni zion sholinganallur amenities\". All PHRASE match (the engine enforces it). Core group: \"builder project\", \"project\", \"project location\".",
   "T3 Headlines, max 30 chars, in THIS order (the engine pins H1+H4 to position 1, H2+H5 to 2, H3+H6 to 3): H1 Developer + Project (\"Bollineni Zion\"); H2 Typology (\"Luxury 2 & 3 BHK Apartments\"); H3 Pricing (\"Starting Price ₹1.2 Cr*\"); H4 Project + Location as keyword insertion (\"{KeyWord:Zion Sholinganallur}\", default text ≤ 30; plain text in competitor campaigns and for trademark-listed builders); H5 Typology, another wording; H6 Pricing, another wording (\"Starting From ₹1.2 Cr*\"); H7 Developer + Project + Location; H8 Project + Typology; H9 Developer + Project (another wording); H10 Typology + Pricing; H11 Project type (\"Premium Gated Community\"); H12 Project + Location. Then up to 3 headlines for the ad group's theme or a CTA. Without a price in the brief, H3/H6/H10 use price-intent text with no number (\"Get the Price List\").",
   "T4 Descriptions (4, max 90 chars) in this order: D1 Developer + Project + Typology + Pricing + Location; D2 the project's amenities (brief.amenities / landing page); D3 the location details; D4 the surroundings (nearby schools, offices, metro, malls — brief.nearbyPlaces / landing page).",
   "T5 Sitelinks (at least 4, target 6) by property type. Residential: Pricing / Costing (Complete Cost, All Inclusive Prices / Detailed Breakup, Payment Plan), E-Brochure (Plans, Pricing, Amenities / Download Brochure), Floor Plans (Area Clarity, Room Sizes / Living Area Size), Project Overview (Plans, Elevations, Location Map / E-Book Download). Plots: Plot Layout. Commercial: Floor Spaces. The engine points them to the landing page sections #1, #2, #3 ….",
   "T6 Callouts: 10-12 (max 25 chars) for the property type, e.g. Premium Apartments, Prime Location, World Class Amenities, Spacious Rooms, Book a Site Visit, Easy Payment Plan. Only what is true for this project (rule P7). The engine adds the RERA number as a callout when the brief has it.",
-  "T7 Settings (engine): Search network only, Display off, only people in or regularly in the targeted places, audience segments as Observation, AI Max off, campaign goal = Submit lead form (website) only. Display paths site-visit / enquire-now.",
+  "T7 Settings (engine): Search network only, Display off, location option \"People in, or who show interest in, your targeted locations\" (Google's recommended), audience segments as Observation, AI Max off, campaign goal = Submit lead form (website) only, device bids desktop +5%, mobile +10%, tablet -90%. Display paths site-visit / enquire-now.",
+  "T11 Brand theming (engine re-checks it): keywords naming the builder AND the project (with or without the location) share the core group builder_project; builder + location (no project) is its own group builder_location; project + location (no builder) its own group project_location. Example: vaibhavlaxmi_queens_royale = \"vaibhavlaxmi queens royale\", \"vaibhavlaxmi queens royale chembur\"; vaibhavlaxmi_chembur = \"vaibhavlaxmi chembur\"; queens_royale_chembur = \"queens royale chembur\". Never put these 4 in one ad group.",
   "T8 Bidding (engine): Manual CPC only, max CPC ₹63 per ad group for INR accounts unless the brief gives maxCpc.",
   "T9 Brand assets (engine): business name (the builder; the project for trademark-listed builders), square logo and project photos WITHOUT text. Photos come from this project's panel uploads or, when none, from the project's own landing page (taken automatically; the reviewer checks no text and the RERA QR where needed). Never photos from elsewhere on the internet or from another project. Missing → say so in risks.",
   "T10 Not copied from the manual process on purpose: the 0.01 budget trick (campaigns are created PAUSED with the real budget and you switch them on in Google Ads), and BROAD match before switching to phrase (keywords are created as PHRASE directly).",
@@ -135,7 +136,7 @@ const googleSearch: PlaybookDefinition = {
       manualCpc: { amount: 63, currency: "INR" },
       displayPaths: ["site-visit", "enquire-now"],
       sitelinkAnchors: true,
-      headlinePins: [1, 2, 3, 1, 2, 3],
+      headlinePins: [1, 2, 3, 1, 2, 3], themeSplit: true,
       defaultNegatives: true,
       locationPresets: true,
       reraCallout: true,
@@ -158,7 +159,7 @@ const googleSearch: PlaybookDefinition = {
     counts: [
       { path: "adGroups[].rsa.headlines", min: 12 },
       { path: "adGroups[].rsa.descriptions", min: 4 },
-      { path: "adGroups[].keywords", min: 3 },
+      { path: "adGroups[].keywords", min: 1 },
       { path: "sitelinks", min: 4 },
       { path: "callouts", min: 10, max: 12 },
       { path: "structuredSnippet.values", min: 3 },
@@ -174,8 +175,10 @@ const googleSearch: PlaybookDefinition = {
         customerId: G, campaignName: "{{spec.campaignName}}", dailyBudgetMicros: "{{derived.dailyBudgetMicros}}",
         biddingStrategy: "{{spec.biddingStrategy}}", targetCpaMicros: "{{spec.targetCpaMicros}}",
         startDate: "{{brief.startDate}}", endDate: "{{brief.endDate}}",
-        // T7: people in the places, audiences as observation, AI Max off, goal = Submit lead form (website).
-        presenceOnly: true, audienceObservation: true, aiMax: false, leadFormGoal: true,
+        // T7: people in or interested in the places, audiences as observation, AI Max off, goal = Submit lead form (website),
+        // device bids desktop +5% / mobile +10% / tablet -90%.
+        presenceOrInterest: true, audienceObservation: true, aiMax: false, leadFormGoal: true,
+        deviceBids: { desktop: 5, mobile: 10, tablet: -90 },
       },
       save: { key: "campaignId", from: "campaign_id" },
     },

@@ -13,6 +13,39 @@ import type { Brief, BuildStep, Entities } from "../types.js";
 
 const ZERO_DECIMAL = new Set(["JPY", "KRW", "VND", "CLP", "ISK", "PYG", "UGX"]);
 
+/** Text fields a create call may carry, with the fewest items Google accepts. Parallel pin arrays follow their text. */
+const TEXT_LISTS: { key: string; min: number; pins?: string }[] = [
+  { key: "headlines", min: 3, pins: "headlinePins" }, { key: "descriptions", min: 2, pins: "descriptionPins" },
+  { key: "callouts", min: 1 }, { key: "values", min: 3 }, { key: "longHeadlines", min: 1 },
+];
+
+/**
+ * From a Google policy refusal ("[policy: TOPIC (PROHIBITED): "words", ...]"), remove the lines that hold the flagged
+ * words. Digits are compared without letters/spaces (Google flagged "18000250269" inside "RERA PM1180002502690").
+ * Returns null when nothing matches or a list would fall below Google's minimum: then the step fails as before.
+ */
+export function dropFlaggedText(args: Record<string, unknown>, errorText: string): { args: Record<string, unknown>; removed: string[]; policy: string } | null {
+  const m = /\[policy: ([^\]]+)\]/.exec(errorText);
+  if (!m || !/POLICY_FINDING|PROHIBITED|policy/i.test(errorText)) return null;
+  const policy = m[1].split(":")[0].trim();
+  const words = [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1].toLowerCase()).filter(Boolean);
+  if (!words.length) return null;
+  const hit = (t: string) => words.some((w) => t.toLowerCase().includes(w) || (/^\d{6,}$/.test(w) && t.replace(/\D/g, "").includes(w)));
+  const next: Record<string, unknown> = { ...args };
+  const removed: string[] = [];
+  for (const { key, min, pins } of TEXT_LISTS) {
+    const list = args[key];
+    if (!Array.isArray(list) || !list.every((x) => typeof x === "string")) continue;
+    const keep = list.map((t, idx) => ({ t: t as string, idx })).filter(({ t }) => !hit(t));
+    if (keep.length === list.length) continue;
+    if (keep.length < min) return null;
+    removed.push(...list.filter((t) => hit(t as string)) as string[]);
+    next[key] = keep.map((k) => k.t);
+    if (pins && Array.isArray(args[pins])) next[pins] = keep.map((k) => (args[pins] as unknown[])[k.idx] ?? null);
+  }
+  return removed.length ? { args: next, removed, policy } : null;
+}
+
 export function deriveValues(brief: Brief, spec: unknown): Record<string, unknown> {
   const factor = ZERO_DECIMAL.has((brief.currency ?? "").toUpperCase()) ? 1 : 100;
   const metaBudgetMinor = Math.round(brief.dailyBudget * factor);
@@ -82,6 +115,19 @@ export async function executeSteps(opts: {
       }
       await opts.log(step.id, `${step.title}${i >= 0 ? ` [${i}]` : ""}: ${result.ok ? "ok" : "FAILED"}`,
         { tool: step.tool, args, result: result.json ?? result.text.slice(0, 2000) }, !result.ok);
+
+      // Google refused the text for a policy and named the words (nothing was created): drop only those lines and
+      // send once more. Text is only removed, never written here, and the reviewer is told exactly what went.
+      if (!result.ok) {
+        const fix = dropFlaggedText(args, result.text);
+        if (fix) {
+          result = await callTool(opts.ctx, step.tool, fix.args);
+          await opts.log(step.id, `${step.title}${i >= 0 ? ` [${i}]` : ""}: Google refused ${fix.removed.map((r) => `"${r}"`).join(", ")} (${fix.policy}); sent again without ${fix.removed.length > 1 ? "them" : "it"}: ${result.ok ? "ok" : "FAILED"}`,
+            { tool: step.tool, args: fix.args, result: result.json ?? result.text.slice(0, 2000) }, !result.ok);
+          if (result.ok) entities.buildNotes = [...new Set([...((entities.buildNotes as string[] | undefined) ?? []),
+            `${step.title}${i >= 0 ? ` [${i + 1}]` : ""}: Google refused ${fix.removed.map((r) => `"${r}"`).join(", ")} (${fix.policy}), so ${fix.removed.length > 1 ? "they were" : "it was"} left out. Add a replacement in Google Ads if you want.`])];
+        }
+      }
 
       if (!result.ok) {
         if (step.optional) { await markDone(doneKey); continue; }

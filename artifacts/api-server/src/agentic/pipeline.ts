@@ -97,7 +97,8 @@ export async function processJob(job: Job): Promise<void> {
   // Approved knowledge + the team's AI rules & memory (business rules; the playbook still wins on process).
   const knowledge = async () => [await knowledgeFor(run.userId, run.platform, brief.vertical), await skillsBlock(run.userId, run.platform)].filter(Boolean).join("\n\n");
 
-  if (job.stage !== "sync") await updateRun(run.id, { status: "running", stage: job.stage, error: null });
+  // A live campaign stays "Live" while the optimiser looks at it (it may wait hours for the AI); everything else shows running.
+  if (job.stage !== "sync" && !(job.stage === "optimize" && run.status === "live")) await updateRun(run.id, { status: "running", stage: job.stage, error: null });
 
   switch (job.stage) {
     case "strategize": {

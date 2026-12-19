@@ -610,3 +610,6 @@ broad scopes) with a new classic token with only "repo".
   expired login it pauses that person for 15 min. AGENTIC_AUTO_BRAIN=off switches it off. Strategize now reads landing-page
   photos at the same time as the AI plan when the playbook needs no pictures to plan. Search playbook content unchanged (v7).
   Dummy test: 2 campaigns built side by side, no click, about 1 min 50 s each to PAUSED; both removed afterwards.
+- Health check (19 Dec): a live campaign showed "running" for hours while an optimiser check waited for the AI (Taj Sky View import
+  168bd3b6). pipeline.ts no longer sets a live run to running for an optimize job; 168bd3b6 is set back to live. No crashes in
+  the pm2 error log (the restarts are deploys).

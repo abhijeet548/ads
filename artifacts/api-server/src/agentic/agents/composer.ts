@@ -36,7 +36,8 @@ ${def.validation.bannedPhrases.length ? `- Never use: ${def.validation.bannedPhr
 - Money values ending in "Micros" are millionths of the account currency (₹50 = 50000000).
 ${opts.platform === "google_ads" ? "- Google editorial: no emoji, no ALL-CAPS words, no repeated punctuation, no '!' in headlines/callouts/sitelinks, no phone numbers in text." : "- Meta: emojis and line breaks are fine in primary text; no bold/HTML."}
 - No claims (#1, cheapest, guaranteed, % returns, better/cheaper than) unless the brief states them; never name competitors.
-${brief.reraNumber ? `- Every ${opts.platform === "google_ads" ? "description" : "primary text / ad body"} MUST contain the RERA number exactly: ${brief.reraNumber}` : ""}
+${brief.reraNumber && opts.platform !== "google_ads" ? `- Mention the RERA number ${brief.reraNumber} in the primary text where it fits.` : ""}
+- Never use the words home, homes, house or houses (team rule). Prices only from brief.startingPrice / offers, written exactly as given.
 ${opts.knowledge ? `\nAPPROVED KNOWLEDGE (trainer-approved datasets — follow it):\n${opts.knowledge}` : ""}`;
 
   const researchForPrompt = {
@@ -47,6 +48,7 @@ ${opts.knowledge ? `\nAPPROVED KNOWLEDGE (trainer-approved datasets — follow i
     warnings: research.warnings,
     // Real account conversion data: choose bidding from the approved table (B1/B2), never from instinct.
     accountTracking: research.tracking ?? null,
+    ...(research.locationPlan ? { locationPlan: `The engine targets ${research.locationPlan.include.length} team places and excludes ${research.locationPlan.exclude.length}: put any ids from geoTargets in locationIds, they are replaced by code.` } : {}),
   };
 
   const revision = opts.reviewerNotes

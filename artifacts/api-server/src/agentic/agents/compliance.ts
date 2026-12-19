@@ -1,5 +1,6 @@
 import type { Brief } from "../types.js";
 import { collect } from "./validator.js";
+import { builderKnown, restrictedBuilder } from "../playbooks/presets.js";
 
 /**
  * Deterministic policy + legal layer (trainer rules C2-C4, C8-C10, G12, M6, M11, R2-R8).
@@ -88,20 +89,61 @@ export function applyCompliance(platform: string, brief: Brief, specIn: unknown)
     }
   }
 
+  // ── Team copy rules (trainer doc 19 Dec 2026), every platform ──
+  const copy = textFields(spec, [
+    "adGroups[].rsa.headlines[]", "adGroups[].rsa.descriptions[]", "headlines[]", "longHeadlines[]", "longHeadline", "descriptions[]", "callouts[]",
+    "sitelinks[].linkText", "sitelinks[].description1", "sitelinks[].description2", "structuredSnippet.values[]",
+    "ads[].headline", "ads[].primaryText", "ads[].description", "adTitle", "adBody", "adTexts[]", "adGroups[].rsa.path1", "adGroups[].rsa.path2",
+  ]);
+  if (realEstate) for (const { at, value } of copy) {
+    const w = value.match(/\b(home|homes|house|houses)\b/i);
+    if (w) errors.push(`${at}: never use the word "${w[0]}" (team rule): say apartments, flats, residences, villas or plots instead`);
+  }
+  const blocked = restrictedBuilder(brief);
+  if (blocked) {
+    for (const { at, value } of copy) if (new RegExp(`\\b${blocked}\\b`, "i").test(value)) {
+      errors.push(`${at}: "${blocked}" is a trademark we may not use in ad text: name the project only (keywords may still use it)`);
+    }
+    warnings.push(`${blocked} is on the team's trademark list: ad text, the business name and keyword insertion use the project name only.`);
+  } else if (realEstate && (brief.builderName || brief.businessName) && !builderKnown(brief)) {
+    warnings.push(`Builder "${brief.builderName ?? brief.businessName}" is not on the team's allowed or not-allowed trademark lists: confirm the name may be used in ads.`);
+  }
+  if (brief.campaignFocus === "competitor" || blocked) {
+    for (const { at, value } of copy) if (/\{keyword:/i.test(value)) {
+      errors.push(`${at}: no keyword insertion {KeyWord:...} ${blocked ? `(it could print the trademark "${blocked}")` : "in competitor campaigns (it would print the competitor's name)"}: write the project + location as plain text`);
+    }
+  }
+  // P7: a price may appear only when the brief (client / landing page) gives it.
+  const priceProof = `${brief.startingPrice ?? ""} ${brief.offers ?? ""} ${(brief.usps ?? []).join(" ")} ${brief.notes ?? ""}`.toLowerCase().replace(/\s+/g, "");
+  for (const { at, value } of copy) {
+    for (const m of value.matchAll(/₹\s?[\d.,]+\s?(crores|crore|cr|lakhs|lakh|lacs|lac|l|k)?/gi)) {
+      const num = m[0].replace(/[^\d.]/g, "");
+      if (num && !priceProof.includes(num)) errors.push(`${at}: price "${m[0].trim()}" is not in the brief: use only the starting price given (${brief.startingPrice ?? "none given"})`);
+    }
+  }
+
+  // ── Google Search team template (H1..H6, D1) for real estate ──
+  if (platform === "google_ads" && realEstate && Array.isArray(spec.adGroups)) {
+    const projectWords = String(brief.projectName ?? brief.product ?? "").toLowerCase().split(/\s+/).filter((w) => w.length > 1 && !String(brief.builderName ?? brief.businessName ?? "").toLowerCase().split(/\s+/).includes(w));
+    (spec.adGroups as { rsa?: { headlines?: string[]; descriptions?: string[] } }[]).forEach((g, i) => {
+      const h = g.rsa?.headlines ?? [];
+      if (h.length && projectWords.length && !projectWords.some((w) => h[0].toLowerCase().includes(w))) errors.push(`adGroups[${i}].rsa.headlines[0] (H1, pinned 1st) must be developer + project name, e.g. "${blocked ? "" : `${brief.builderName ?? brief.businessName} `}${brief.projectName ?? brief.product}"`);
+      if (brief.startingPrice && h.length >= 6 && ![h[2], h[5]].every((x) => /₹|price|cost/i.test(x ?? ""))) errors.push(`adGroups[${i}].rsa: H3 and H6 (pinned 3rd) must be pricing headlines with ${brief.startingPrice}`);
+      if (brief.startingPrice && g.rsa?.descriptions?.[0] && !/₹/.test(g.rsa.descriptions[0])) errors.push(`adGroups[${i}].rsa.descriptions[0] (D1) must carry developer + project + typology + price ${brief.startingPrice} + location`);
+      const dki = h.filter((x) => /\{keyword:/i.test(x)).length;
+      if (dki > 1) errors.push(`adGroups[${i}].rsa.headlines: at most one {KeyWord:...} headline (H4)`);
+    });
+  }
+
   // ── Real estate ──
   if (realEstate) {
     const indiaAudience = metaCountries.size === 0 ? true : metaCountries.has("IN");
+    // Trainer doc 19 Dec 2026: the RERA number is no longer forced into every description (it goes in a callout).
+    // RERA Act s.11(2) still asks every advert of a registered project to show the number + RERA website: reviewer note.
     if (indiaAudience && !brief.reraNumber && !brief.reraExempt) {
-      errors.push("Real estate in India: reraNumber is required in the brief (RERA Act s.11(2)), or set reraExempt with a reason");
+      warnings.push("No RERA number in the brief. The RERA Act (s.11(2)) asks every advert of a registered project to show its RERA number and the RERA website: add it if the project is registered.");
     }
     if (brief.reraNumber) {
-      // Every long text that a user always sees must carry the registration number.
-      const mustCarry = platform === "google_ads"
-        ? textFields(spec, ["adGroups[].rsa.descriptions[]", "descriptions[]"])
-        : textFields(spec, ["ads[].primaryText", "adBody"]);
-      for (const { at, value } of mustCarry) {
-        if (!value.includes(brief.reraNumber)) errors.push(`${at}: must include the RERA number ${brief.reraNumber}`);
-      }
       warnings.push(`RERA website for this project: ${brief.reraWebsite ?? "(add reraWebsite to the brief)"}; images must carry the state RERA QR code (mandatory in Maharashtra and UP; our rule: everywhere it was issued) — confirmed at go-live.`);
     }
 

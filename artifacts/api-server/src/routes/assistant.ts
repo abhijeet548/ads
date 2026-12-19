@@ -82,7 +82,7 @@ router.get("/files", async (req, res) => {
       fileId: f.id, name: f.name, mime: f.mime, size: f.size, url: f.publicUrl ?? undefined, project: f.project ?? undefined, createdAt: f.createdAt,
       mine: f.userId === a.actorId, by: people.get(f.userId) ?? "Someone",
       // "chat" = uploaded in a chat; the title only for your own chats (others' chats stay private).
-      from: f.sessionId ? "chat" : "library", chatId: chat && chat.userId === a.actorId ? chat.id : undefined, chatTitle: chat && chat.userId === a.actorId ? chat.title : undefined,
+      from: f.sessionId ? "chat" : f.name.startsWith("Landing page · ") ? "landing" : "library", chatId: chat && chat.userId === a.actorId ? chat.id : undefined, chatTitle: chat && chat.userId === a.actorId ? chat.title : undefined,
       usedIn: f.publicUrl ? (used.get(f.publicUrl) ?? []).slice(0, 10) : [],
     };
   }) });

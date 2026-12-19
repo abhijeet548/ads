@@ -1,4 +1,6 @@
 import type { Brief } from "../types.js";
+import type { Research } from "./researcher.js";
+import { defaultNegatives } from "../playbooks/presets.js";
 
 /**
  * Trainer process layer: the team's fixed way of building a campaign, applied by CODE after the AI writes the spec
@@ -24,6 +26,16 @@ export interface ProcessConfig {
   displayPaths?: [string, string?];
   /** Sitelink i points to the landing page with "#i" (trainer: LP#1, LP#2 …). */
   sitelinkAnchors?: boolean;
+  /** Pin per headline position (H1..Hn), e.g. [1,2,3,1,2,3]: H1+H4 at position 1, H2+H5 at 2, H3+H6 at 3. */
+  headlinePins?: (1 | 2 | 3 | null)[];
+  /** Add the team's default negative list for the market (India / UAE), minus words this campaign's own searches use. */
+  defaultNegatives?: boolean;
+  /** Target the team location presets resolved in research (city sets, NRI list, Dubai include/exclude). */
+  locationPresets?: boolean;
+  /** Put the RERA number in a callout when the brief has one (descriptions no longer must carry it). */
+  reraCallout?: boolean;
+  /** Name for competitor campaigns (brief.campaignFocus = competitor). */
+  competitorCampaignName?: string;
 }
 
 export const slug = (s: string) =>
@@ -31,7 +43,7 @@ export const slug = (s: string) =>
 
 const vertical = (b: Brief) => (b.vertical ?? "").toLowerCase().replace(/[\s-]/g, "_");
 
-export function applyProcess(config: ProcessConfig | undefined, brief: Brief, specIn: unknown): { spec: unknown; notes: string[] } {
+export function applyProcess(config: ProcessConfig | undefined, brief: Brief, specIn: unknown, research?: Research | null): { spec: unknown; notes: string[] } {
   if (!config || !specIn || typeof specIn !== "object") return { spec: specIn, notes: [] };
   if (config.appliesTo && vertical(brief) !== config.appliesTo) return { spec: specIn, notes: [] };
   const spec = structuredClone(specIn) as Record<string, any>;
@@ -42,8 +54,9 @@ export function applyProcess(config: ProcessConfig | undefined, brief: Brief, sp
   const projectOnly = builder && project.startsWith(builder + "_") ? project.slice(builder.length + 1) : project;
   const base = [builder, projectOnly].filter(Boolean).join("_");
 
-  if (config.campaignName && builder && projectOnly) {
-    const name = config.campaignName.replace("{builder}", builder).replace("{project}", projectOnly);
+  const nameFormat = brief.campaignFocus === "competitor" ? (config.competitorCampaignName ?? config.campaignName) : config.campaignName;
+  if (nameFormat && builder && projectOnly) {
+    const name = nameFormat.replace("{builder}", builder).replace("{project}", projectOnly);
     if (spec.campaignName !== name) { spec.campaignName = name; notes.push(`Campaign named by the team format: ${name}`); }
   }
 
@@ -102,6 +115,43 @@ export function applyProcess(config: ProcessConfig | undefined, brief: Brief, sp
     const lp = brief.landingPageUrl.split("#")[0];
     spec.sitelinks.forEach((s: any, i: number) => { if (s) s.finalUrl = `${lp}#${i + 1}`; });
     if (spec.sitelinks.length) notes.push(`Sitelinks point to the landing page sections #1-#${spec.sitelinks.length}`);
+  }
+
+  if (config.headlinePins?.length) {
+    let pinned = 0;
+    for (const g of groups) if (Array.isArray(g.rsa?.headlines)) {
+      g.rsa.headlinePins = g.rsa.headlines.map((_: unknown, i: number) => config.headlinePins![i] ?? null);
+      pinned++;
+    }
+    if (pinned) notes.push(`Headlines pinned by the team template: H1 + H4 at position 1, H2 + H5 at 2, H3 + H6 at 3 (${pinned} ad group(s))`);
+  }
+
+  const plan = research?.locationPlan;
+  if (config.locationPresets && plan?.include.length) {
+    spec.locationIds = plan.include.map((l) => l.id);
+    spec.excludedLocationIds = plan.exclude.map((l) => l.id);
+    notes.push(`Locations: ${plan.include.length} place(s)${plan.presets.length ? ` from the team list for ${plan.presets.join(", ")}` : ""}${plan.exclude.length ? `, ${plan.exclude.length} excluded (${plan.exclude.slice(0, 6).map((l) => l.name.split(",")[0]).join(", ")}${plan.exclude.length > 6 ? " …" : ""})` : ""}; only people in or regularly in these places`);
+  }
+
+  if (config.defaultNegatives) {
+    const positives = groups.flatMap((g) => (g.keywords ?? []).map((k: any) => String(k?.text ?? "")));
+    const { add, skipped } = defaultNegatives(brief, positives);
+    const posText = positives.join(" ").toLowerCase();
+    const aiNeg: string[] = Array.isArray(spec.negativeKeywords) ? spec.negativeKeywords : [];
+    // A negative that is a word of our own keywords would block them: drop it (AI ones too).
+    const blocks = (n: string) => n.toLowerCase().split(/\s+/).every((w) => new RegExp(`(^|[^a-z0-9])${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^a-z0-9]|$)`).test(posText));
+    const keptAi = aiNeg.filter((n) => !blocks(n));
+    const merged = [...new Map([...keptAi, ...add].map((n) => [n.toLowerCase().trim(), n.trim()])).values()].filter(Boolean);
+    spec.negativeKeywords = merged;
+    notes.push(`Negatives: ${merged.length} (team default list + ${keptAi.length} from the AI). Not added because this campaign's own searches use them: ${[...skipped, ...aiNeg.filter(blocks)].slice(0, 20).join(", ")}${skipped.length > 20 ? " …" : ""}`);
+  }
+
+  if (config.reraCallout && brief.reraNumber && Array.isArray(spec.callouts)) {
+    const c = `RERA ${brief.reraNumber}`.slice(0, 25);
+    if (`RERA ${brief.reraNumber}`.length <= 25 && !spec.callouts.some((x: string) => String(x).includes(brief.reraNumber!))) {
+      if (spec.callouts.length >= 12) spec.callouts[spec.callouts.length - 1] = c; else spec.callouts.push(c);
+      notes.push(`RERA number added as a callout (${c})`);
+    }
   }
 
   return { spec, notes };

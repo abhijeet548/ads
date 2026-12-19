@@ -548,3 +548,14 @@ broad scopes) with a new classic token with only "repo".
     uploaded here, "In N campaigns" / "Not used yet"; click a file for a large preview with details, copy / open /
     change project / delete; delete warns with the campaigns that use it. GET /api/assistant/files adds by, from,
     chatId/chatTitle, usedIn (per team access). Verified in the browser; test files, run and chat removed.
+- Playbook changes from the trainer doc (19 Dec): see docs/TRAINER_RULES.md "Playbook changes". New presets.ts holds the lists:
+  default negatives (India/UAE), city/NRI/Dubai location sets, trademark builders, display placements. Process layer: pinned headlines
+  (H1+H4/H2+H5/H3+H6), team location plan, default negatives with a conflict guard, RERA callout, competitor naming.
+  Compliance: no home/house, trademark builders, no invented prices, H1/H3/H6/D1 template checks, no keyword insertion for
+  competitor/trademark campaigns.
+  Search tool: presence, audience observation, AI Max off and the lead-form goal (read back from Google on the dummy account).
+  RSA pins. WhatsApp message asset (BUSINESS_MESSAGE).
+  New google_set_display_targeting (11 parts, tested on 7104880929). The Display playbook uses it.
+  Landing-page photos and logo are centre-cropped with sharp and saved in the Library.
+  New brief fields: startingPrice, typology, amenities, nearbyPlaces, market, campaignFocus, whatsappPhone. The chat AI briefs with them.
+  All test campaigns on the dummy account were removed.

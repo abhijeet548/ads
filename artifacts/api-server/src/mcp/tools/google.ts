@@ -488,8 +488,12 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       targetRoas: z.number().optional().describe("Target ROAS — required if bidding_strategy = TARGET_ROAS"),
       startDate: z.string().optional().describe("Start date YYYY-MM-DD — defaults to today"),
       endDate: z.string().optional().describe("End date YYYY-MM-DD — optional"),
+      presenceOnly: z.boolean().optional().describe("Show ads only to people IN (or regularly in) the targeted places, not people searching about them from elsewhere"),
+      audienceObservation: z.boolean().optional().describe("Audience segments as Observation (bid only), never narrowing reach"),
+      aiMax: z.boolean().optional().describe("false = AI Max for Search switched off"),
+      leadFormGoal: z.boolean().optional().describe("Use only the 'Submit lead form' (website) conversion goal for this campaign"),
     },
-    async ({ customerId, campaignName, dailyBudgetMicros, biddingStrategy, targetCpaMicros, targetRoas, startDate, endDate }) => {
+    async ({ customerId, campaignName, dailyBudgetMicros, biddingStrategy, targetCpaMicros, targetRoas, startDate, endDate, presenceOnly, audienceObservation, aiMax, leadFormGoal }) => {
       const account = await getGoogleAccount(auth.userId);
       if (!account) return noAccount();
       try {
@@ -552,7 +556,33 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         }
         const campaignResourceName = campaignData.results?.[0]?.resourceName;
         const campaignId = campaignResourceName?.split("/").pop();
-        return { content: [{ type: "text" as const, text: JSON.stringify({ campaign_id: campaignId, resource_name: campaignResourceName, budget_resource_name: budgetResourceName, status: "PAUSED", message: `Search campaign "${campaignName}" created. Use google_create_ad_group next.` }) }] };
+        // Team settings, each applied on its own so one refused setting never blocks the campaign (reported back instead).
+        const settings: string[] = [];
+        const apply = async (label: string, fields: Record<string, unknown>, mask: string) => {
+          try {
+            await callGoogleApi(account.accessToken, `customers/${cleanId}/campaigns:mutate`, "POST",
+              { operations: [{ update: { resourceName: campaignResourceName, ...fields }, updateMask: mask }] }, loginCustomerId);
+            settings.push(`${label}: done`);
+          } catch (err: any) { settings.push(`${label}: NOT set (${String(err?.message ?? err).slice(0, 160)}) - set it in Google Ads`); }
+        };
+        if (campaignResourceName && presenceOnly) await apply("Location: people in or regularly in the places", { geoTargetTypeSetting: { positiveGeoTargetType: "PRESENCE", negativeGeoTargetType: "PRESENCE" } }, "geo_target_type_setting.positive_geo_target_type,geo_target_type_setting.negative_geo_target_type");
+        if (campaignResourceName && audienceObservation) await apply("Audience segments: Observation", { targetingSetting: { targetRestrictions: [{ targetingDimension: "AUDIENCE", bidOnly: true }] } }, "targeting_setting.target_restrictions");
+        if (campaignResourceName && aiMax === false) await apply("AI Max: off", { aiMaxSetting: { enableAiMax: false } }, "ai_max_setting.enable_ai_max");
+        if (campaignResourceName && leadFormGoal) {
+          try {
+            const q = `SELECT campaign_conversion_goal.resource_name, campaign_conversion_goal.category, campaign_conversion_goal.origin, campaign_conversion_goal.biddable FROM campaign_conversion_goal WHERE campaign.id = ${campaignId}`;
+            const rows = ((await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:searchStream`, "POST", { query: q }, loginCustomerId)) as any[])
+              .flatMap((b: any) => b.results ?? []).map((r: any) => r.campaignConversionGoal);
+            const isLead = (g: any) => g.category === "SUBMIT_LEAD_FORM" && g.origin === "WEBSITE";
+            if (!rows.some(isLead)) settings.push("Goal 'Submit lead form (website)': NOT set - this account has no website lead-form conversion action yet; create one, then pick it under the campaign's Goals");
+            else {
+              const operations = rows.filter((g: any) => Boolean(g.biddable) !== isLead(g)).map((g: any) => ({ update: { resourceName: g.resourceName, biddable: isLead(g) }, updateMask: "biddable" }));
+              if (operations.length) await callGoogleApi(account.accessToken, `customers/${cleanId}/campaignConversionGoals:mutate`, "POST", { operations }, loginCustomerId);
+              settings.push("Goal: campaign uses only 'Submit lead form (website)': done");
+            }
+          } catch (err: any) { settings.push(`Goal 'Submit lead form': NOT set (${String(err?.message ?? err).slice(0, 160)}) - set it in Google Ads`); }
+        }
+        return { content: [{ type: "text" as const, text: JSON.stringify({ campaign_id: campaignId, resource_name: campaignResourceName, budget_resource_name: budgetResourceName, status: "PAUSED", ...(settings.length ? { settings } : {}), message: `Search campaign "${campaignName}" created. Use google_create_ad_group next.` }) }] };
       } catch (e: any) {
         return { content: [{ type: "text" as const, text: formatApiError("Google Ads", e) }], isError: true };
       }
@@ -707,8 +737,10 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       descriptions: z.array(z.string()).min(2).max(4).describe("Array of 2–4 description strings (max 90 chars each)"),
       path1: z.string().optional().describe("Display URL path 1 — max 15 chars"),
       path2: z.string().optional().describe("Display URL path 2 — max 15 chars"),
+      headlinePins: z.array(z.union([z.number().int().min(1).max(3), z.null()])).optional().describe("Optional pin per headline, same order: 1, 2, 3 or null (not pinned)"),
+      descriptionPins: z.array(z.union([z.number().int().min(1).max(2), z.null()])).optional().describe("Optional pin per description: 1, 2 or null"),
     },
-    async ({ customerId, adGroupId, finalUrl, headlines, descriptions, path1, path2 }) => {
+    async ({ customerId, adGroupId, finalUrl, headlines, descriptions, path1, path2, headlinePins, descriptionPins }) => {
       const account = await getGoogleAccount(auth.userId);
       if (!account) return noAccount();
       try {
@@ -722,8 +754,9 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
           ad: {
             finalUrls: [finalUrl],
             responsiveSearchAd: {
-              headlines: headlines.map((text: string) => ({ text: text.slice(0, 30) })),
-              descriptions: descriptions.map((text: string) => ({ text: text.slice(0, 90) })),
+              // Keyword insertion ({KeyWord:Default}) is counted by its default text, so those are never cut.
+              headlines: headlines.map((text: string, i: number) => ({ text: text.includes("{") ? text : text.slice(0, 30), ...(headlinePins?.[i] ? { pinnedField: `HEADLINE_${headlinePins[i]}` } : {}) })),
+              descriptions: descriptions.map((text: string, i: number) => ({ text: text.includes("{") ? text : text.slice(0, 90), ...(descriptionPins?.[i] ? { pinnedField: `DESCRIPTION_${descriptionPins[i]}` } : {}) })),
               ...(path1 ? { path1: path1.slice(0, 15) } : {}),
               ...(path2 ? { path2: path2.slice(0, 15) } : {}),
             }
@@ -1484,16 +1517,17 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
 
   server.tool(
     "google_add_message_extension",
-    "Add a message (SMS) extension to a Google Ads campaign so users can tap to send a pre-filled SMS.",
+    "Add a message asset to a Google Ads campaign so people can tap to message you on WhatsApp (default) or by SMS, with a pre-filled first message.",
     {
       customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
       campaignId: z.string().describe("Campaign ID to add the message extension to"),
       phoneNumber: z.string().describe("Phone number to receive messages e.g. +919326939713"),
       countryCode: z.string().default("IN").describe("Two-letter country code e.g. IN, US"),
       messageText: z.string().default("I'm interested, please contact me").describe("Pre-filled SMS message text (max 100 chars)"),
-      extensionText: z.string().default("Send message").describe("Call-to-action text shown on the extension (max 25 chars)"),
+      extensionText: z.string().default("Message us on WhatsApp").describe("Call-to-action text shown on the asset (max 30 chars)"),
+      provider: z.enum(["WHATSAPP", "SMS"]).default("WHATSAPP").describe("WHATSAPP (default) or SMS"),
     },
-    async ({ customerId, campaignId, phoneNumber, countryCode, messageText, extensionText }) => {
+    async ({ customerId, campaignId, phoneNumber, countryCode, messageText, extensionText, provider }) => {
       const account = await getGoogleAccount(auth.userId);
       if (!account) return noAccount();
       try {
@@ -1501,15 +1535,23 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         const cleanId = activeId.replace(/-/g, "");
         if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set. Use google_switch_account first." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
-        const assetData = await callGoogleApi(account.accessToken, `customers/${cleanId}/assets:mutate`, "POST", {
-          operations: [{ create: { name: `Message: ${phoneNumber}`, type: "MESSAGE", messageAsset: { countryCode, phoneNumber, text: extensionText, messageText } } }]
-        }, loginCustomerId) as any;
+        const digits = phoneNumber.replace(/[^\d]/g, "").replace(countryCode === "IN" ? /^91(?=\d{10}$)/ : /^$/, "");
+        const info = { countryCode, phoneNumber: digits };
+        const create = (withCta: boolean) => ({ name: `${provider === "WHATSAPP" ? "WhatsApp" : "SMS"}: ${digits} ${Date.now()}`, type: "BUSINESS_MESSAGE",
+          businessMessageAsset: {
+            messageProvider: provider, starterMessage: messageText.slice(0, 100),
+            ...(provider === "WHATSAPP" ? { whatsappInfo: info } : { smsInfo: info }),
+            ...(withCta ? { callToAction: { callToActionSelection: "CONTACT_US", callToActionDescription: extensionText.slice(0, 30) } } : {}),
+          } });
+        // The call-to-action is optional: retry without it if Google refuses that part.
+        const assetData = await callGoogleApi(account.accessToken, `customers/${cleanId}/assets:mutate`, "POST", { operations: [{ create: create(true) }] }, loginCustomerId)
+          .catch(() => callGoogleApi(account.accessToken, `customers/${cleanId}/assets:mutate`, "POST", { operations: [{ create: create(false) }] }, loginCustomerId)) as any;
         const assetRn = assetData.results?.[0]?.resourceName;
         if (!assetRn) throw new Error("No asset resource name returned");
         await callGoogleApi(account.accessToken, `customers/${cleanId}/campaignAssets:mutate`, "POST", {
           operations: [{ create: { campaign: `customers/${cleanId}/campaigns/${campaignId}`, asset: assetRn, fieldType: "BUSINESS_MESSAGE" } }]
         }, loginCustomerId);
-        return { content: [{ type: "text" as const, text: JSON.stringify({ message: `Message extension added to campaign ${campaignId}. Users can now SMS ${phoneNumber}.`, asset_resource_name: assetRn }) }] };
+        return { content: [{ type: "text" as const, text: JSON.stringify({ message: `${provider === "WHATSAPP" ? "WhatsApp" : "SMS"} message asset added to campaign ${campaignId} (${digits}).`, asset_resource_name: assetRn }) }] };
       } catch (e: any) {
         return { content: [{ type: "text" as const, text: formatApiError("Google Ads", e) }], isError: true };
       }
@@ -2663,6 +2705,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
           locale, location_names: { names: locationNames }
         }, undefined) as any;
         const targets = (data.geoTargetConstantSuggestions ?? []).map((s: any) => ({
+          search_term: s.searchTerm,
           criteria_id: s.geoTargetConstant?.id,
           name: s.geoTargetConstant?.name,
           canonical_name: s.geoTargetConstant?.canonicalName,
@@ -2705,6 +2748,81 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       } catch (e: any) {
         return { content: [{ type: "text" as const, text: formatApiError("Google Ads", e) }], isError: true };
       }
+    }
+  );
+
+  server.tool(
+    "google_set_display_targeting",
+    "Set the team's Display targeting on a Display campaign + ad group in one go: sites, YouTube channels and apps to show on, sites and app categories to exclude, language, no TV screens, minimum Android / iOS version, and people-in-the-place location. Each part is applied on its own and reported. Nothing is switched on.",
+    {
+      customerId: z.string().optional(),
+      campaignId: z.string().describe("Display campaign ID"),
+      adGroupId: z.string().optional().describe("Display ad group ID (needed for sites / channels / apps to show on)"),
+      placements: z.array(z.string()).optional().describe("Websites to show on, e.g. www.moneycontrol.com"),
+      youtubeChannels: z.array(z.string()).optional().describe("YouTube channel IDs (UC...)"),
+      mobileApps: z.array(z.string()).optional().describe("Apps: '1-<id>' Apple App Store, '2-<package>' Google Play"),
+      excludedPlacements: z.array(z.string()).optional().describe("Websites never to show on"),
+      excludedAppCategories: z.array(z.string()).optional().describe("App categories to exclude, e.g. 'Google Play > Games > Casino'"),
+      languages: z.array(z.string()).optional().describe("Language codes, e.g. ['en']"),
+      excludeTv: z.boolean().optional().describe("Exclude TV screens (-100%)"),
+      presenceOnly: z.boolean().optional().describe("Only people in or regularly in the targeted places"),
+      minAndroidVersion: z.number().optional().describe("e.g. 14 = Android 14 and newer"),
+      minIosVersion: z.number().optional().describe("e.g. 17 = iOS 17 and newer"),
+    },
+    async (a) => {
+      const account = await getGoogleAccount(auth.userId);
+      if (!account) return noAccount();
+      const cleanId = (a.customerId ?? account.googleCustomerId ?? "").replace(/-/g, "");
+      if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+      const login = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
+      const camp = `customers/${cleanId}/campaigns/${a.campaignId}`;
+      const done: string[] = [];
+      const failed: string[] = [];
+      const run = async (label: string, fn: () => Promise<unknown>) => {
+        try { await fn(); done.push(label); } catch (e: any) { failed.push(`${label}: ${String(e?.message ?? e).slice(0, 200)}`); }
+      };
+      const mutate = (svc: string, operations: unknown[]) => operations.length
+        ? callGoogleApi(account.accessToken, `customers/${cleanId}/${svc}:mutate`, "POST", { operations }, login) : Promise.resolve(null);
+      const gaql = async (query: string) => ((await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:searchStream`, "POST", { query }, login)) as any[])
+        .flatMap((b: any) => b.results ?? []);
+      const url = (u: string) => u.replace(/^https?:\/\//, "").replace(/\/$/, "");
+      if (a.adGroupId) {
+        const ag = `customers/${cleanId}/adGroups/${a.adGroupId}`;
+        if (a.placements?.length) await run(`${a.placements.length} sites to show on`, () => mutate("adGroupCriteria", a.placements!.map((u) => ({ create: { adGroup: ag, placement: { url: url(u) } } }))));
+        if (a.youtubeChannels?.length) await run(`${a.youtubeChannels.length} YouTube channels`, () => mutate("adGroupCriteria", a.youtubeChannels!.map((c) => ({ create: { adGroup: ag, youtubeChannel: { channelId: c } } }))));
+        if (a.mobileApps?.length) await run(`${a.mobileApps.length} apps`, () => mutate("adGroupCriteria", a.mobileApps!.map((id) => ({ create: { adGroup: ag, mobileApplication: { appId: id } } }))));
+        // Placements are meant as "only these": switch off optimized targeting so Google does not widen them.
+        if (a.placements?.length || a.youtubeChannels?.length || a.mobileApps?.length)
+          await run("Optimized targeting off (show only on the listed places)", () => mutate("adGroups", [{ update: { resourceName: ag, optimizedTargetingEnabled: false }, updateMask: "optimized_targeting_enabled" }]));
+      }
+      if (a.excludedPlacements?.length) await run(`${a.excludedPlacements.length} sites excluded`, () => mutate("campaignCriteria", a.excludedPlacements!.map((u) => ({ create: { campaign: camp, negative: true, placement: { url: url(u) } } }))));
+      if (a.excludedAppCategories?.length) await run("App categories excluded", async () => {
+        const all = await gaql("SELECT mobile_app_category_constant.resource_name, mobile_app_category_constant.name FROM mobile_app_category_constant");
+        const want = a.excludedAppCategories!.map((c) => c.split(">").pop()!.trim().toLowerCase());
+        const hits = all.map((r: any) => r.mobileAppCategoryConstant).filter((c: any) => want.includes(String(c?.name ?? "").toLowerCase()));
+        if (!hits.length) throw new Error("no matching app categories found");
+        await mutate("campaignCriteria", hits.map((c: any) => ({ create: { campaign: camp, negative: true, mobileAppCategory: { mobileAppCategoryConstant: c.resourceName } } })));
+      });
+      if (a.languages?.length) {
+        const LANG: Record<string, number> = { en: 1000, hi: 1023, mr: 1034, ta: 1130, te: 1131, kn: 1086, ml: 1098, gu: 1072, bn: 1056, pa: 1110, ar: 1019 };
+        const ids = a.languages.map((l) => LANG[l.toLowerCase()]).filter(Boolean);
+        await run(`Language: ${a.languages.join(", ")}`, () => mutate("campaignCriteria", ids.map((id) => ({ create: { campaign: camp, language: { languageConstant: `languageConstants/${id}` } } }))));
+      }
+      if (a.excludeTv) await run("TV screens excluded", () =>
+        mutate("campaignCriteria", [{ update: { resourceName: `${camp.replace("/campaigns/", "/campaignCriteria/")}~30004`, bidModifier: 0 }, updateMask: "bid_modifier" }])
+          .catch(() => mutate("campaignCriteria", [{ create: { campaign: camp, device: { type: "CONNECTED_TV" }, bidModifier: 0 } }])));
+      if (a.presenceOnly) await run("Location: people in or regularly in the places", () => mutate("campaigns", [{ update: { resourceName: camp, geoTargetTypeSetting: { positiveGeoTargetType: "PRESENCE", negativeGeoTargetType: "PRESENCE" } }, updateMask: "geo_target_type_setting.positive_geo_target_type,geo_target_type_setting.negative_geo_target_type" }]));
+      for (const [os, v] of [["Android", a.minAndroidVersion], ["iOS", a.minIosVersion]] as const) {
+        if (!v) continue;
+        await run(`${os} ${v} and newer`, async () => {
+          const rows = await gaql(`SELECT operating_system_version_constant.resource_name, operating_system_version_constant.name, operating_system_version_constant.os_major_version, operating_system_version_constant.os_minor_version, operating_system_version_constant.operator_type FROM operating_system_version_constant WHERE operating_system_version_constant.os_major_version = ${Number(v)}`);
+          const hit = rows.map((r: any) => r.operatingSystemVersionConstant)
+            .find((c: any) => String(c?.name ?? "").toLowerCase().includes(os.toLowerCase()) && c.operatorType === "GREATER_THAN_EQUALS_TO" && Number(c.osMinorVersion ?? 0) === 0);
+          if (!hit) throw new Error(`no "${os} ${v} and up" option found`);
+          await mutate("campaignCriteria", [{ create: { campaign: camp, operatingSystemVersion: { operatingSystemVersionConstant: hit.resourceName } } }]);
+        });
+      }
+      return { content: [{ type: "text" as const, text: JSON.stringify({ done, failed, message: failed.length ? `${done.length} part(s) set, ${failed.length} need a manual check in Google Ads.` : `Display targeting set (${done.length} parts).` }) }], isError: done.length === 0 && failed.length > 0 };
     }
   );
 

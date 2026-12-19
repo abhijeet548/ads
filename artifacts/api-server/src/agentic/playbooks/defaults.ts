@@ -1,4 +1,5 @@
 import type { BuildStep, PlaybookDefinition } from "../types.js";
+import { DISPLAY_DEFAULTS } from "./presets.js";
 
 /**
  * System default playbooks — the starting "trainer process" for every campaign type.
@@ -12,35 +13,37 @@ const G = "{{brief.adAccountId}}"; // Google customerId: required in every Googl
 /** Trainer rules approved on 17 Dec 2026 (doc "Digital Rubix — Trainer Rules for Approval", all rows Approve). IDs match the doc. */
 const PROCESS_RULES = [
   "P1/P8: Work from the connected account's status and currency; paused or zero-balance accounts can be built on, suspended or cancelled cannot.",
-  "P2: Base every campaign on the brand site and its 3-5 closest competitors; never use generic SEO keywords.",
+  "P2: Brand campaigns are built from the project's own site / landing page only; never generic SEO keywords. Competitor campaigns are a separate campaign, made only when the user asks (rule C1).",
   "P3: Trainer rules and the client's saved skills override defaults.",
   "P5: Everything is created PAUSED. Never propose enabling anything — go-live, rebuilds and optimizations each need human approval.",
   "P6: Never write an ID. IDs come only from platform results and research data.",
-  "P7: No claims (prices, discounts, awards, rankings, possession dates) that are not in the brief.",
-  "P10: If a required image, video or logo is missing, say so in risks; do not substitute.",
+  "P7: Show the starting price whenever the brief has it (brief.startingPrice, from the client or the landing page), written exactly as given — price is a key click driver. Never invent prices, discounts, awards, rankings or possession dates that are not in the brief.",
+  "P10: If a required image, video or logo is missing (not uploaded for this project and not on its landing page), say so in risks; never substitute another project's or an internet photo.",
   "P11: Never change a live budget without approval.",
 ];
 
 const REAL_ESTATE_RULES = [
   "Real estate (brief.vertical = real_estate) — R1: India-only campaigns target the specific city, INR, Leads objective by default.",
-  "R2: Every Indian project ad shows the RERA number (in every description / primary text) and the state RERA website is in the brief.",
+  "R2: The RERA number is NOT required in every description (team decision 19 Dec 2026); when the brief has it the engine adds it as a callout. The reviewer is reminded that the RERA Act (s.11(2)) expects it on adverts.",
   "R3: Images must carry the project's RERA QR code where the state requires it.",
   "R4: Age 25-60 only for India-only audiences; never for US, Canada or Europe audiences (housing rules).",
-  "R5: NRI campaigns are one campaign per region (UAE, Singapore, UK, Canada, Australia).",
+  "R5: NRI = ONE campaign (brief.market = nri) on the team's NRI country and city list, with India excluded (engine). Indian campaigns reach only people in the Indian places targeted, so NRI users never see them.",
   "R6: Use the client's audience list as Search observation and as the PMax signal with property-buyer interests; exclude converted leads once that list exists.",
   "R7: Preferred calls to action: Book Site Visit, Get Brochure, Get Quote, Learn More.",
   "R8: Never say \"RERA approved\", \"guaranteed possession\" or similar without the registration and the developer's written commitment.",
+  "R9: Never use the words home, homes, house or houses anywhere (headlines, descriptions, callouts, sitelinks, snippets): say apartments, flats, residences, villas or plots.",
+  "R10: Builders on the team trademark list (Brigade, Damac, DLF, Godrej, Lodha, Mahindra, Prestige, Provident, Rustomjee, Sobha, Trident) are never named in ad text, the business name or keyword insertion: use the project name. Keywords may still use them.",
 ];
 
 const GOOGLE_RULES = [
   ...PROCESS_RULES,
-  "B1: New account or fewer than 30 conversions in 30 days → MAXIMIZE_CLICKS. B2: 30+ conversions a month → MAXIMIZE_CONVERSIONS or TARGET_CPA at or slightly above historical CPA (B2B: start 20% above). B3: e-commerce with a return target → TARGET_ROAS. B4: brand-term campaigns → MANUAL_CPC or MAXIMIZE_CLICKS. Use conversion bidding only when brief.conversionTracking is true. State the choice and the reason in risks so the reviewer sees it.",
+  "B1: Search campaigns use MANUAL CPC only (the engine enforces it); switching to other bidding later is a manual job for the team. Other campaign types: new account or under 30 conversions in 30 days → MAXIMIZE_CLICKS; 30+ a month → MAXIMIZE_CONVERSIONS or TARGET_CPA at or slightly above historical CPA; e-commerce with a return target → TARGET_ROAS; conversion bidding only when brief.conversionTracking is true. State the choice and the reason in risks so the reviewer sees it.",
   "B10: Device adjustments apply only with Manual CPC or Maximize Clicks; Smart Bidding ignores them except -100%.",
   "G2: RSA headlines max 30 characters, descriptions max 90, paths 15. Write complete thoughts that fit — never cut a word.",
-  "G3/G4/G5: At least 10 unique headlines and 4 descriptions per RSA; brand name in at least 2 headlines, a call to action in at least 2; each ad group's top 3-5 keyword themes appear in its headlines.",
+  "G3: 12-15 unique headlines and 4 descriptions per ad group in the team template order (T3/T4); the ad group's theme words appear in at least 2 headlines. Aim for Ad strength Good/Excellent and Quality Score 7+: tight themes, the keyword in the headlines, copy that matches the landing page, catchy and specific (price, typology, location, offer).",
   "G6: One intent per ad group. Prefer PHRASE and EXACT; BROAD only in discovery ad groups.",
-  "G7: At least 5 negatives covering jobs, free, DIY and off-intent terms unless the brief says otherwise.",
-  "G8/G9/G10: Sitelinks (text 25, descriptions 35) to real pages on the brief's domain, at least 4, target 8; callouts 25 chars, at least 4, target 8; structured snippet with an approved header and 3-10 values.",
+  "G7: Negatives: the engine adds the team's default list for the market (India or UAE), minus words this campaign's own searches use. Add project-specific ones too (rent, resale, jobs, other projects' and other cities' names).",
+  "G8/G9/G10: Every possible asset: sitelinks 4-8 (text 25, descriptions 35) to the landing page; callouts 10-12 (25 chars); ALWAYS a structured snippet (approved header such as Amenities or Types, 3-10 values). The engine adds the call asset, the WhatsApp message asset (brief.whatsappPhone or phone), business name, square logo and project photos. Lead form and price assets: the team adds them in Google Ads.",
   "G12: Google editorial — no emoji, no ALL-CAPS words, no repeated punctuation, no exclamation in headlines, no phone numbers in ad text (the call asset carries the number).",
   "G13/C10: Competitor names only in keywords when the strategy calls for it, never in ad copy; no comparative or superlative claims without proof in the brief.",
   ...REAL_ESTATE_RULES,
@@ -101,16 +104,18 @@ const noText = { textLimits: [], counts: [], bannedPhrases: [], urlPaths: [] };
 
 /** Team process for Google Search brand campaigns ("Google campaign creation step by step", trainer doc 18 Dec 2026), checked and corrected. */
 const SEARCH_PROCESS_RULES = [
-  "T1 Structure: one brand Search campaign per project. Ad groups = one theme each (max 20): core (builder + project), location / sub-location, each BHK typology, price, launch price, payment plan, floor plan, master plan, amenities, specifications, possession date, construction status, launch date, booking, site visit, best offers, RERA number, reviews. Name ad groups by theme only (e.g. \"amenities\"); the engine names them builder_project_theme.",
+  "T1 Structure: one brand Search campaign per project. One theme per ad group: core (builder + project), location / sub-location, each BHK typology, price, launch price, payment plan, floor plan, master plan, amenities, specifications, possession date, construction status, launch date, booking, site visit, best offers, RERA number, reviews. No fixed maximum of ad groups or keywords. If the user gave keywords or ad groups in the chat, follow them exactly. Keywords YOU add go into their own new ad group for their theme, never mixed into the user's groups, and every keyword sits in the group whose theme it matches (Quality Score). Name ad groups by theme only (e.g. \"amenities\"); the engine names them builder_project_theme.",
   "T2 Keywords: 3+ per ad group, built from the project name + the theme, e.g. \"bollineni zion amenities\", \"zion amenities\", \"bollineni zion sholinganallur amenities\". All PHRASE match (the engine enforces it). Core group: \"builder project\", \"project\", \"project location\".",
-  "T3 Headlines (10-15, max 30 chars): builder + project; project + sub-location; project + city; BHK typology (\"Luxury 2 & 3 BHK Apartments\"); starting price only if the brief has it (\"Starting ₹89 Lakhs*\"); CTAs (Book a Site Visit, Enquire Now); one headline that matches the ad group theme. At most one {KeyWord:Default} headline, default text ≤ 30 chars.",
-  "T4 Descriptions (4, max 90 chars): offer + typology + price (if in brief); project + location; design / amenities; size range or Vastu only if in the brief. Each carries the RERA number (rule R2).",
+  "T3 Headlines, max 30 chars, in THIS order (the engine pins H1+H4 to position 1, H2+H5 to 2, H3+H6 to 3): H1 Developer + Project (\"Bollineni Zion\"); H2 Typology (\"Luxury 2 & 3 BHK Apartments\"); H3 Pricing (\"Starting Price ₹1.2 Cr*\"); H4 Project + Location as keyword insertion (\"{KeyWord:Zion Sholinganallur}\", default text ≤ 30; plain text in competitor campaigns and for trademark-listed builders); H5 Typology, another wording; H6 Pricing, another wording (\"Starting From ₹1.2 Cr*\"); H7 Developer + Project + Location; H8 Project + Typology; H9 Developer + Project (another wording); H10 Typology + Pricing; H11 Project type (\"Premium Gated Community\"); H12 Project + Location. Then up to 3 headlines for the ad group's theme or a CTA. Without a price in the brief, H3/H6/H10 use price-intent text with no number (\"Get the Price List\").",
+  "T4 Descriptions (4, max 90 chars) in this order: D1 Developer + Project + Typology + Pricing + Location; D2 the project's amenities (brief.amenities / landing page); D3 the location details; D4 the surroundings (nearby schools, offices, metro, malls — brief.nearbyPlaces / landing page).",
   "T5 Sitelinks (at least 4, target 6) by property type. Residential: Pricing / Costing (Complete Cost, All Inclusive Prices / Detailed Breakup, Payment Plan), E-Brochure (Plans, Pricing, Amenities / Download Brochure), Floor Plans (Area Clarity, Room Sizes / Living Area Size), Project Overview (Plans, Elevations, Location Map / E-Book Download). Plots: Plot Layout. Commercial: Floor Spaces. The engine points them to the landing page sections #1, #2, #3 ….",
-  "T6 Callouts: 10 (max 25 chars) for the property type, e.g. Premium Apartments, Prime Location, World Class Amenities, Spacious Rooms, Book a Site Visit. Only what is true for this project (rule P7).",
-  "T7 Settings (engine): Search only, Display Network off, location = the brief's city (include), audiences in observation only, AI Max off, account conversion goals (lead form submissions). Display paths site-visit / enquire-now.",
-  "T8 Bidding (engine): Manual CPC with max CPC ₹63 per ad group for INR accounts unless the brief gives maxCpc.",
-  "T9 Brand assets (engine): business name (builder), square logo and project photos WITHOUT text are attached when the brief has them. Never use photos found on the internet or from another project: only this project's uploaded images (wrong-project or copyrighted images are a policy and legal risk). Missing → say so in risks.",
+  "T6 Callouts: 10-12 (max 25 chars) for the property type, e.g. Premium Apartments, Prime Location, World Class Amenities, Spacious Rooms, Book a Site Visit, Easy Payment Plan. Only what is true for this project (rule P7). The engine adds the RERA number as a callout when the brief has it.",
+  "T7 Settings (engine): Search network only, Display off, only people in or regularly in the targeted places, audience segments as Observation, AI Max off, campaign goal = Submit lead form (website) only. Display paths site-visit / enquire-now.",
+  "T8 Bidding (engine): Manual CPC only, max CPC ₹63 per ad group for INR accounts unless the brief gives maxCpc.",
+  "T9 Brand assets (engine): business name (the builder; the project for trademark-listed builders), square logo and project photos WITHOUT text. Photos come from this project's panel uploads or, when none, from the project's own landing page (taken automatically; the reviewer checks no text and the RERA QR where needed). Never photos from elsewhere on the internet or from another project. Missing → say so in risks.",
   "T10 Not copied from the manual process on purpose: the 0.01 budget trick (campaigns are created PAUSED with the real budget and you switch them on in Google Ads), and BROAD match before switching to phrase (keywords are created as PHRASE directly).",
+  "L1 Locations (engine): the team list for the city (Delhi, Noida, Gurgaon, Pune, Mumbai, Bangalore, Chennai, Lucknow, Hyderabad, Kerala, Himachal, Goa, Nagpur, Jaipur, Zirakpur/Punjab), the NRI list (brief.market = nri) or Dubai's include/exclude lists (brief.market = uae), plus the brief's own places. Add up to 25 more in the strategy's extraLocations: nearby cities buyers come from, posh areas and their pin codes.",
+  "C1 Competitor campaign (brief.campaignFocus = competitor) ONLY when the user asks: at least 15 competing projects within ~8 km with similar price, construction status and typology, one ad group per competitor project; competitor names only in keywords, the ad text always shows OUR project; no keyword insertion anywhere.",
 ];
 
 const googleSearch: PlaybookDefinition = {
@@ -130,6 +135,11 @@ const googleSearch: PlaybookDefinition = {
       manualCpc: { amount: 63, currency: "INR" },
       displayPaths: ["site-visit", "enquire-now"],
       sitelinkAnchors: true,
+      headlinePins: [1, 2, 3, 1, 2, 3],
+      defaultNegatives: true,
+      locationPresets: true,
+      reraCallout: true,
+      competitorCampaignName: "COMP_{builder}_{project}_search",
     },
   },
   rules: [...GOOGLE_RULES, ...SEARCH_PROCESS_RULES],
@@ -146,11 +156,12 @@ const googleSearch: PlaybookDefinition = {
       { path: "structuredSnippet.values[]", max: 25 },
     ],
     counts: [
-      { path: "adGroups[].rsa.headlines", min: 10 },
+      { path: "adGroups[].rsa.headlines", min: 12 },
       { path: "adGroups[].rsa.descriptions", min: 4 },
       { path: "adGroups[].keywords", min: 3 },
       { path: "sitelinks", min: 4 },
-      { path: "callouts", min: 4 },
+      { path: "callouts", min: 10, max: 12 },
+      { path: "structuredSnippet.values", min: 3 },
       { path: "negativeKeywords", min: 5 },
     ],
     bannedPhrases: ["click here", "guaranteed results", "best in the world"],
@@ -163,10 +174,16 @@ const googleSearch: PlaybookDefinition = {
         customerId: G, campaignName: "{{spec.campaignName}}", dailyBudgetMicros: "{{derived.dailyBudgetMicros}}",
         biddingStrategy: "{{spec.biddingStrategy}}", targetCpaMicros: "{{spec.targetCpaMicros}}",
         startDate: "{{brief.startDate}}", endDate: "{{brief.endDate}}",
+        // T7: people in the places, audiences as observation, AI Max off, goal = Submit lead form (website).
+        presenceOnly: true, audienceObservation: true, aiMax: false, leadFormGoal: true,
       },
       save: { key: "campaignId", from: "campaign_id" },
     },
     googleCampaignLocations,
+    {
+      id: "location_exclusions", title: "Exclude locations", tool: "google_set_location_targeting", when: "spec.excludedLocationIds", optional: true,
+      args: { customerId: G, campaignId: "{{entities.campaignId}}", locations: "{{spec.excludedLocationIds}}", type: "LOCATION_EXCLUSION" },
+    },
     {
       id: "ad_groups", title: "Create ad groups", tool: "google_create_ad_group", forEach: "spec.adGroups",
       args: { customerId: G, campaignId: "{{entities.campaignId}}", adGroupName: "{{item.name}}", cpcBidMicros: "{{item.cpcBidMicros}}" },
@@ -181,7 +198,7 @@ const googleSearch: PlaybookDefinition = {
       args: {
         customerId: G, adGroupId: "{{entities.adGroupIds[$index]}}", finalUrl: "{{brief.landingPageUrl}}",
         headlines: "{{item.rsa.headlines}}", descriptions: "{{item.rsa.descriptions}}",
-        path1: "{{item.rsa.path1}}", path2: "{{item.rsa.path2}}",
+        path1: "{{item.rsa.path1}}", path2: "{{item.rsa.path2}}", headlinePins: "{{item.rsa.headlinePins}}",
       },
       save: { key: "adIds", from: "ad_id" },
     },
@@ -200,6 +217,13 @@ const googleSearch: PlaybookDefinition = {
     {
       id: "call", title: "Add call asset", tool: "google_add_call_extension", when: "brief.phone", optional: true,
       args: { customerId: G, campaignId: "{{entities.campaignId}}", phoneNumber: "{{brief.phone}}", countryCode: "{{defaults.phoneCountryCode}}" },
+    },
+    {
+      id: "whatsapp", title: "Add WhatsApp message asset", tool: "google_add_message_extension", when: "derived.whatsappPhone", optional: true,
+      args: {
+        customerId: G, campaignId: "{{entities.campaignId}}", phoneNumber: "{{derived.whatsappPhone}}", countryCode: "{{defaults.phoneCountryCode}}",
+        provider: "WHATSAPP", messageText: "Hi, I am interested in {{derived.projectLabel}}. Please share details.", extensionText: "Chat on WhatsApp",
+      },
     },
     {
       id: "negatives", title: "Add negative keywords", tool: "google_add_negative_keywords", when: "spec.negativeKeywords", optional: true,
@@ -266,8 +290,16 @@ const googleDisplay: PlaybookDefinition = {
   status: "stable",
   specKind: "google_display",
   requiredBriefFields: ["adAccountId", "businessName", "product", "landingPageUrl", "dailyBudget", "locations", "imageUrls", "squareImageUrls", "logoUrl"],
-  defaults: {},
-  rules: [...GOOGLE_RULES, "Display: 5 short headlines (≤30), 1 long headline (≤90), up to 5 descriptions (≤90); images must be landscape 1.91:1 and square 1:1 plus a square logo."],
+  defaults: {
+    process: { locationPresets: true },
+    // Team display targeting (trainer doc 19 Dec 2026); edit the lists here or in Campaigns → Settings → Playbooks.
+    display: { ...DISPLAY_DEFAULTS, placements: DISPLAY_DEFAULTS.placements, excludedPlacements: DISPLAY_DEFAULTS.excludedPlacements },
+  },
+  rules: [
+    ...GOOGLE_RULES,
+    "Display: 5 short headlines (≤30), 1 long headline (≤90), up to 5 descriptions (≤90); images must be landscape 1.91:1 and square 1:1 plus a square logo.",
+    "D1 Targeting (engine): shows only on the team's news / finance sites, 13 YouTube channels and listed apps (optimized targeting off); excludes the team's junk-site list and app categories (games, utilities, education, shopping, finance, health…); English; TV screens excluded; Android 14+ and iOS 17+; only people in or regularly in the targeted places.",
+  ],
   research: { googleGeo: true },
   validation: {
     textLimits: [{ path: "headlines[]", max: 30 }, { path: "longHeadline", max: 90 }, { path: "descriptions[]", max: 90 }],
@@ -286,6 +318,20 @@ const googleDisplay: PlaybookDefinition = {
       id: "ad_group", title: "Create display ad group", tool: "google_create_ad_group",
       args: { customerId: G, campaignId: "{{entities.campaignId}}", adGroupName: "{{spec.adGroupName}}", cpcBidMicros: "{{spec.cpcBidMicros}}", adGroupType: "DISPLAY_STANDARD" },
       save: { key: "adGroupId", from: "ad_group_id" },
+    },
+    {
+      id: "location_exclusions", title: "Exclude locations", tool: "google_set_location_targeting", when: "spec.excludedLocationIds", optional: true,
+      args: { customerId: G, campaignId: "{{entities.campaignId}}", locations: "{{spec.excludedLocationIds}}", type: "LOCATION_EXCLUSION" },
+    },
+    {
+      id: "display_targeting", title: "Set team display targeting", tool: "google_set_display_targeting", optional: true,
+      args: {
+        customerId: G, campaignId: "{{entities.campaignId}}", adGroupId: "{{entities.adGroupId}}",
+        placements: "{{defaults.display.placements}}", youtubeChannels: "{{defaults.display.youtubeChannels}}", mobileApps: "{{defaults.display.mobileApps}}",
+        excludedPlacements: "{{defaults.display.excludedPlacements}}", excludedAppCategories: "{{defaults.display.excludedAppCategories}}",
+        languages: "{{defaults.display.languages}}", excludeTv: "{{defaults.display.excludeTv}}", presenceOnly: "{{defaults.display.presenceOnly}}",
+        minAndroidVersion: "{{defaults.display.minAndroidVersion}}", minIosVersion: "{{defaults.display.minIosVersion}}",
+      },
     },
     ...googleImageUploads,
     {

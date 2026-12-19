@@ -1,6 +1,7 @@
 import { callTool } from "../toolBridge.js";
 import type { Brief, PlaybookDefinition } from "../types.js";
 import type { Strategy } from "./strategist.js";
+import { locationPlan, marketOf } from "../playbooks/presets.js";
 
 /**
  * Researcher: no LLM. Pulls real data from the ad platforms so later agents can only
@@ -8,6 +9,8 @@ import type { Strategy } from "./strategist.js";
  */
 
 export interface Research {
+  /** Team location presets resolved to Google IDs (agents/process.ts forces them into the spec). */
+  locationPlan?: { include: { name: string; id: number }[]; exclude: { name: string; id: number }[]; unresolved: string[]; presets: string[]; market: string };
   geoTargets: { criteria_id: number; name: string; canonical_name?: string; country_code?: string; target_type?: string }[];
   keywordIdeas: { keyword: string; avgMonthlySearches: number; competition: string; suggestedBidMicros: number }[];
   metaInterests: { id: string; name: string; audienceSize?: number; path?: string }[];
@@ -23,7 +26,37 @@ export async function runResearch(userId: string, brief: Brief, strategy: Strate
   const out: Research = { geoTargets: [], keywordIdeas: [], metaInterests: [], metaLocations: [], warnings: [] };
   const ctx = { userId, allowGoLive: false };
 
-  if (def.research.googleGeo || def.research.googleKeywords) {
+  if ((def.research.googleGeo || def.research.googleKeywords) && (def.defaults as { process?: { locationPresets?: boolean } }).process?.locationPresets) {
+    // Team presets (city sets, one NRI list, Dubai include/exclude) + the strategist's extra places, each resolved by Google.
+    const plan = locationPlan(brief, strategy.extraLocations ?? []);
+    const resolve = async (names: string[]) => {
+      const hits: { name: string; id: number }[] = []; const unresolved: string[] = [];
+      for (let i = 0; i < names.length; i += 20) {
+        const batch = names.slice(i, i + 20);
+        const r = await callTool(ctx, "google_list_geo_targets", { locationNames: batch });
+        const rows = r.ok && r.json ? ((r.json as { geo_targets?: (Research["geoTargets"][number] & { search_term?: string })[] }).geo_targets ?? []) : [];
+        for (const name of batch) {
+          const cands = rows.filter((g) => g.criteria_id && (g.search_term ?? "").toLowerCase() === name.toLowerCase());
+          // Prefer the candidate whose full name matches the most words of what we asked for (e.g. "Georgia, United States").
+          const words = name.toLowerCase().split(/[\s,]+/).filter(Boolean);
+          const score = (g: { canonical_name?: string; name: string }) => words.filter((w) => (g.canonical_name ?? g.name).toLowerCase().includes(w)).length;
+          const best = cands.sort((a, b) => score(b) - score(a))[0];
+          if (best) {
+            hits.push({ name: best.canonical_name ?? best.name, id: Number(best.criteria_id) });
+            if (!out.geoTargets.some((g) => g.criteria_id === Number(best.criteria_id))) out.geoTargets.push({ ...best, criteria_id: Number(best.criteria_id) });
+          } else unresolved.push(name);
+        }
+      }
+      return { hits: [...new Map(hits.map((h) => [h.id, h])).values()], unresolved };
+    };
+    const inc = await resolve(plan.include);
+    const exc = await resolve(plan.exclude);
+    const excluded = new Set(exc.hits.map((h) => h.id));
+    out.locationPlan = { include: inc.hits.filter((h) => !excluded.has(h.id)), exclude: exc.hits, unresolved: [...inc.unresolved, ...exc.unresolved], presets: plan.presets, market: marketOf(brief) };
+    await log("google_list_geo_targets (team location plan)", out.locationPlan);
+    if (out.locationPlan.unresolved.length) out.warnings.push(`Google did not recognise these places (left out): ${out.locationPlan.unresolved.join(", ")}`);
+    if (!out.locationPlan.include.length) out.warnings.push(`No Google geo targets found for: ${brief.locations.join(", ")}`);
+  } else if (def.research.googleGeo || def.research.googleKeywords) {
     const geo = await callTool(ctx, "google_list_geo_targets", { locationNames: brief.locations });
     await log("google_list_geo_targets", { ok: geo.ok, result: geo.json ?? geo.text });
     if (geo.ok && geo.json) {

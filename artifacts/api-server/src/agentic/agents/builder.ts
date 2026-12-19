@@ -1,3 +1,4 @@
+import { restrictedBuilder } from "../playbooks/presets.js";
 import { technicalPart } from "../../utils/plainError.js";
 import { isRejectedBeforeWrite } from "../../utils/retry.js";
 import { callTool, type CallContext } from "../toolBridge.js";
@@ -22,7 +23,10 @@ export function deriveValues(brief: Brief, spec: unknown): Record<string, unknow
     metaAdSetBudgetMinor: Math.floor(metaBudgetMinor / Math.max(1, adSets)),
     businessName25: brief.businessName.slice(0, 25),
     // Search business-name asset: the builder brand (trainer doc), else the business name.
-    brandName25: (brief.builderName || brief.businessName).slice(0, 25),
+    // Trademark-listed builders (presets.RESTRICTED_BUILDERS) may not be named in ads: use the project name.
+    brandName25: (restrictedBuilder(brief) ? (brief.projectName || brief.product) : (brief.builderName || brief.businessName)).slice(0, 25),
+    whatsappPhone: brief.whatsappPhone || brief.phone || undefined,
+    projectLabel: brief.projectName || brief.product,
     // meta_leads: countries, or cities/regions picked from research (geo keys only, no names sent).
     metaGeoLocations: (() => {
       const s = (spec ?? {}) as { countries?: string[]; cities?: unknown[]; regions?: unknown[] };
@@ -92,6 +96,11 @@ export async function executeSteps(opts: {
             (unknownOutcome ? " — outcome unknown: the item may have been created. Check the ad account (or run sync) before retrying this run." : ""),
           step.id, retryable);
       }
+
+      // Parts a tool could not set (team settings, display targeting): kept for the reviewer's checklist.
+      const j = (result.json ?? {}) as { settings?: unknown; failed?: unknown };
+      const partNotes = [...(Array.isArray(j.settings) ? j.settings : []).filter((x) => /NOT set/.test(String(x))), ...(Array.isArray(j.failed) ? j.failed : [])].map(String);
+      if (partNotes.length) entities.buildNotes = [...new Set([...((entities.buildNotes as string[] | undefined) ?? []), ...partNotes.map((n) => `${step.title}: ${n}`)])];
 
       if (step.save) {
         let value = step.save.from ? getPath((result.json ?? {}) as Scope, step.save.from) : result.json;

@@ -9,7 +9,7 @@ import { db, chatMessages, chatFiles, apiKeys, claudeLinks } from "@workspace/db
 import { asc, eq, inArray } from "drizzle-orm";
 import { decryptToken } from "../../lib/tokenCrypto.js";
 import { logger } from "../../lib/logger.js";
-import { filePath, type TurnResult } from "./assistant.js";
+import { filePath, REAL_ESTATE_BRIEF_GUIDE, type TurnResult } from "./assistant.js";
 import { AllKeysBusyError, CcKeyProblemError } from "./errors.js";
 import ExcelJS from "exceljs";
 import { scopePrompt, sessionScope, type ChatScope } from "./scope.js";
@@ -185,7 +185,7 @@ export async function runClaudeCodeTurn(opts: { userId: string; sessionId: strin
   const deny = access.full ? deny0 : [...deny0, ...Object.entries(TOOL_PREFIX).filter(([, p]) => !platformAllowed(access, p)).map(([pre]) => `mcp__drx__${pre}*`)];
   const scope = await sessionScope(opts.sessionId);
   const rules = await skillsBlock(opts.userId);
-  const extra = (await accessContext(opts.cc.actorId)).trim() + "\n\n" + (await scopeContext(opts.userId, scope)).trim() + (rules ? `\n\n${rules}` : "") + "\n\nYou are answering inside the Digital Rubix panel chat (the user reads your reply as Markdown). Files the user attaches are copied to ./files. Before factory_submit_operations, show a short summary and wait for the user's OK in the next message. If a tool is not available to this user, say the owner or a reviewer of their workspace handles that step. To stop unfinished campaign work from this chat, the user presses Discard at the top of the chat or types just 'discard': it moves to Campaigns → Discarded; built campaigns are never discarded.";
+  const extra = (await accessContext(opts.cc.actorId)).trim() + "\n\n" + (await scopeContext(opts.userId, scope)).trim() + (rules ? `\n\n${rules}` : "") + "\n\nYou are answering inside the Digital Rubix panel chat (the user reads your reply as Markdown). Files the user attaches are copied to ./files. Before factory_submit_operations, show a short summary and wait for the user's OK in the next message. If a tool is not available to this user, say the owner or a reviewer of their workspace handles that step. To stop unfinished campaign work from this chat, the user presses Discard at the top of the chat or types just 'discard': it moves to Campaigns → Discarded; built campaigns are never discarded.\n\nCampaign briefs (team rules):\n" + REAL_ESTATE_BRIEF_GUIDE;
   const base = ["-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "default",
     "--mcp-config", path.join(CC_DIR, ".mcp-panel.json"), "--strict-mcp-config",
     "--allowedTools", allow.join(","), "--disallowedTools", deny.join(","), "--append-system-prompt", extra];

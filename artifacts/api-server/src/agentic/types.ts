@@ -77,6 +77,14 @@ export const BriefSchema = z.object({
   // RERA QR code printed on the ad images/videos (TRAINER_RULES R3). Confirmed by the reviewer at go-live.
   reraQrOnImages: z.preprocess((v) => typeof v === "string" ? (v.trim() === "" ? undefined : /^(y|yes|true|1|haan|ha)$/i.test(v.trim())) : v, z.boolean().optional()),               // reason, e.g. "project has OC"
   competitors: z.array(z.string()).optional(),
+  // Trainer doc 19 Dec 2026: ad copy needs price, typology, amenities and nearby places; markets and campaign focus.
+  startingPrice: z.string().optional(),            // e.g. "₹1.25 Cr*" or "₹89 Lakhs*" (from the client / landing page, never invented)
+  typology: z.string().optional(),                 // e.g. "2 & 3 BHK Apartments"
+  amenities: z.array(z.string()).optional(),       // e.g. ["Clubhouse", "Pool", "Gym"]
+  nearbyPlaces: z.array(z.string()).optional(),    // e.g. ["5 min to Hitec City", "Near Metro"]
+  market: z.enum(["india", "nri", "uae"]).optional(), // nri = one NRI campaign (all NRI countries, India excluded); uae = Dubai/UAE project
+  campaignFocus: z.enum(["brand", "competitor"]).optional(), // competitor = only when the user asks; needs 15+ competitor projects
+  whatsappPhone: z.string().optional(),            // WhatsApp number for the message asset (defaults to phone)
   conversionTracking: z.boolean().optional(),
   // Free-form notes the trainer/user wants honoured
   notes: z.string().optional(),

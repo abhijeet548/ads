@@ -38,7 +38,8 @@ export function validateSpec(spec: unknown, rules: ValidationRules, brief: Brief
   for (const r of rules.textLimits ?? []) {
     for (const { at, value } of collect(spec, r.path)) {
       if (typeof value !== "string") continue;
-      const len = [...value].length;
+      // Keyword insertion {KeyWord:Default} counts as its default text (Google's rule).
+      const len = [...value.replace(/\{keyword:([^}]*)\}/gi, "$1")].length;
       if (len > r.max) errors.push(`${at} is ${len} chars, max ${r.max}: "${value}" — rewrite as a complete shorter phrase`);
       if (r.min !== undefined && len < r.min) errors.push(`${at} is ${len} chars, min ${r.min}`);
       if (/[^\s]\.\.\.$|…$/.test(value)) errors.push(`${at} looks truncated: "${value}"`);

@@ -193,3 +193,40 @@ Source: "Google campaign creation step by step" (the team's manual process for r
 | T10 | Not copied on purpose: the ₹0.01 budget trick (campaigns are created PAUSED with the real budget and switched on by you in Google Ads) and broad-then-phrase (keywords are created as PHRASE). | Decision |
 
 New brief / sheet fields: Builder name, Project name, Sub-location, Property type, Max CPC.
+
+## Playbook changes (trainer doc "changes in the playbook", 19 Dec 2026)
+
+Applied in the engine: the rules are in `artifacts/api-server/src/agentic/playbooks/defaults.ts`. The lists (negatives, locations, trademark builders, display placements) are in `playbooks/presets.ts`. Code-enforced steps are in `agents/process.ts`, `agents/compliance.ts`, `agents/researcher.ts` and `landingMedia.ts`.
+
+### What changed
+
+| Doc point | Now in the engine |
+| --- | --- |
+| P7 prices | The starting price (`startingPrice`, from the client or the landing page) is shown in H3/H6/H10 and D1. Any ₹ amount that is not in the brief is rejected. |
+| P2 / competitors | Brand campaigns use only the project's own site. A competitor campaign (`campaignFocus: competitor`) is made only when the user asks. It needs at least 15 competing projects (within about 8 km, similar price, status and typology). Names appear only in keywords, with no keyword insertion; the name format is COMP_builder_project_search. |
+| R5 NRI | One NRI campaign (`market: nri`) on the team's 113-place NRI list, with India excluded. |
+| G8-G10 assets | Call asset; WhatsApp message asset (`whatsappPhone`, or `phone`); a structured snippet is always required; 10-12 callouts; sitelinks; business name; square logo; photos. |
+| T3 headlines | Template H1-H12 in your order, plus up to 3 theme headlines. At most one keyword-insertion headline (H4). Never the words home or house. |
+| T4 descriptions | D1 developer + project + typology + price + location; D2 amenities; D3 location; D4 nearby places. The RERA number is no longer in every description. |
+| T9 images | When nothing was uploaded, photos and the logo are taken from the project's own landing page. They are centre-cropped to Google's shapes (1.91:1, 1:1, square logo) and saved in the Library under the project. The reviewer checks them. |
+| T7 settings | Read back from Google on a test campaign: people in or regularly in the places only; audiences as Observation; AI Max off; only the "Submit lead form (website)" goal. |
+| T1 structure | No fixed cap on ad groups or keywords (60 ad groups / 150 keywords per group in the spec). The user's keywords are used as given. The AI asks in the chat before adding its own, and puts them in new themed ad groups. |
+| B1-B4 bidding | Search uses Manual CPC only (₹63 default). Any other bidding is a manual job. |
+| R2 RERA | Not forced into descriptions. When the brief has it, the number is added as a callout, and the reviewer gets a note. |
+| Negatives | Default India list (423 words) or UAE list (166 words), minus words the campaign's own keywords or places use (see correction 1). |
+| Locations | City sets for Delhi, Noida, Gurgaon, Pune, Mumbai, Bangalore, Chennai, Lucknow, Hyderabad, Kerala, Himachal, Goa, Nagpur, Jaipur and Zirakpur/Punjab. Also the NRI list and Dubai include/exclude. The AI may add up to 25 nearby cities and posh areas or pin codes. Google checks every name, and unknown names are dropped. |
+| Trademarks | Brigade, Damac, DLF, Godrej, Lodha, Mahindra, Prestige, Provident, Rustomjee, Sobha and Trident are never named in ad text, the business name or keyword insertion (keywords are allowed). Builders on neither list get a reviewer note. |
+| Display | Team sites, 13 YouTube channels and 8 apps, with optimized targeting off. The exclusion list, the app-category exclusions, English only, no TV, Android 14+, iOS 17+ and presence. New tool `google_set_display_targeting`; all 11 parts were tested on the dummy account. |
+
+### Where the doc's direction was wrong, and what we did instead
+
+1. **Some default negatives would block our own buyers.** As phrase negatives, words like ready, move, much, number, sales, website, handover, delivery, layout, open, when, will, nearby, view, unit, furnished, registration and rupees block searches such as "project ready to move", "project contact number", "project website", "plot layout" and "how much". In the UAE list, "dxb" is Dubai itself. These words are never added. Any negative that matches the project's own keywords, builder, project or location names is also skipped: for example "dwarka" for a Dwarka project, "panchkula" for a Panchkula project, "heights" for "X Heights".
+2. **Pinning only one headline per position ruins Ad strength.** We pin H1+H4 to position 1, H2+H5 to position 2 and H3+H6 to position 3. Your H5 and H6 are already the second typology and pricing headlines, so each pinned position gets two choices and the ad can still rotate.
+3. **The RERA number is a legal requirement, not optional.** RERA Act s.11(2) asks every advert of a registered project to show the number and the RERA website. We followed "not in every description", but the number goes in a callout and the reviewer is reminded. Missing RERA is now a warning, not a block.
+4. **The Dubai list includes Cape Town but excludes all of Western Cape.** An exclusion always wins, so Cape Town could never run. We kept Cape Town and dropped the Western Cape exclusion.
+5. **The display lists contradict each other.** news18.com, india.com, indiatimes.com, abplive.com, aajtak.in, indiatoday.in and sudarshannews.in are both included and excluded. Excluding indiatimes.com and india.com also blocks Times of India, Economic Times and Zee News. youtube.com is excluded while 13 YouTube channels are targeted. The ad group shows only on the listed places, so we kept the includes and dropped those 8 exclusions. Re-add any you really want blocked.
+6. **Bidding text was contradictory.** It says "Manual CPC only" and then "this is okay" for the smart-bidding rows. Search is Manual CPC only, and the smart-bidding guidance stays only for other campaign types.
+7. **Excluding NRI locations from the Indian campaign is not needed.** Indian campaigns now reach only people who are in the Indian places, so NRI users never see them. That is the same effect without 113 exclusions.
+8. **Images from landing pages carry a risk.** Banner pictures often have text on them, and some states need the RERA QR code. Google limits text on images, so the reviewer checks every picture taken from a page.
+9. **Posh pin codes inside a city that is already targeted add no reach.** They are still useful for reports and bid changes, so they are added and named at review.
+10. **Not possible through Google's API, or needs your setup:** the lead form asset (accept Google's lead form terms in the account first) and the price asset (needs a price per typology). Add both in Google Ads. The "Submit lead form" goal needs a website lead-form conversion action in the account; if none exists, the reviewer is told.

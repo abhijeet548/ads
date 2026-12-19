@@ -12,7 +12,7 @@ import { listWorkspaceAccounts, normId, type ScopeAccount } from "./chat/scope.j
 
 export const MAX_SHEET_ROWS = 500;
 
-const ARRAY_FIELDS = new Set(["locations", "usps", "imageUrls", "squareImageUrls", "videoUrls", "competitors"]);
+const ARRAY_FIELDS = new Set(["locations", "usps", "imageUrls", "squareImageUrls", "videoUrls", "competitors", "amenities", "nearbyPlaces"]);
 const NUMBER_FIELDS = new Set(["dailyBudget", "monthlyBudget"]);
 const OP_COLUMNS = new Set(["operation", "runId", "instruction", "platform"]);
 
@@ -36,6 +36,8 @@ const ALIASES: Record<string, string> = {
   phone: "phone", imageurls: "imageUrls", images: "imageUrls", squareimageurls: "squareImageUrls", logourl: "logoUrl", logo: "logoUrl",
   videourls: "videoUrls", youtubevideourl: "youtubeVideoUrl", metapageid: "metaPageId", pageid: "metaPageId", leadformid: "leadFormId",
   pixelid: "pixelId", language: "language", objective: "objective", notes: "notes", competitors: "competitors",
+  startingprice: "startingPrice", price: "startingPrice", typology: "typology", bhk: "typology", amenities: "amenities",
+  nearbyplaces: "nearbyPlaces", nearby: "nearbyPlaces", market: "market", campaignfocus: "campaignFocus", whatsapp: "whatsappPhone", whatsappphone: "whatsappPhone",
   conversiontracking: "conversionTracking", startdate: "startDate", enddate: "endDate", allowduplicate: "allowDuplicate",
 };
 const keyOf = (h: string) => ALIASES[h.toLowerCase().replace(/[\s_\-.]/g, "")] ?? h.trim();
@@ -59,6 +61,10 @@ export const SHEET_FIELDS: { key: string; label: string }[] = [
   { key: "logoUrl", label: "Logo URL" }, { key: "videoUrls", label: "Video URLs" }, { key: "youtubeVideoUrl", label: "YouTube video URL" },
   { key: "metaPageId", label: "Facebook Page ID" }, { key: "leadFormId", label: "Lead form ID" }, { key: "pixelId", label: "Pixel ID" },
   { key: "objective", label: "Objective" }, { key: "competitors", label: "Competitors (| between)" },
+  { key: "startingPrice", label: "Starting price (e.g. ₹1.25 Cr*)" }, { key: "typology", label: "Typology (e.g. 2 & 3 BHK Apartments)" },
+  { key: "amenities", label: "Amenities (| between)" }, { key: "nearbyPlaces", label: "Nearby places (| between)" },
+  { key: "market", label: "Market (india / nri / uae)" }, { key: "campaignFocus", label: "Campaign focus (brand / competitor)" },
+  { key: "whatsappPhone", label: "WhatsApp number" },
   { key: "conversionTracking", label: "Conversion tracking (yes/no)" }, { key: "startDate", label: "Start date" }, { key: "endDate", label: "End date" },
   { key: "allowDuplicate", label: "Allow duplicate (yes/no)" }, { key: "notes", label: "Notes" },
 ];
@@ -78,7 +84,8 @@ const GUESS: [RegExp, string][] = [
   [/logo/, "logoUrl"], [/square/, "squareImageUrls"], [/youtube/, "youtubeVideoUrl"], [/video/, "videoUrls"], [/image|creative|banner|landscape/, "imageUrls"],
   [/url|link|website|landing|^site$|web ?page/, "landingPageUrl"],
   [/city|cities|location|geo|area|region|state|pincode|pin code/, "locations"],
-  [/phone|mobile|contact|whatsapp/, "phone"], [/usp|highlight|feature|amenit/, "usps"], [/offer|discount|scheme offer/, "offers"],
+  [/whatsapp/, "whatsappPhone"], [/phone|mobile|contact/, "phone"], [/amenit/, "amenities"], [/nearby|near by|connectivity|landmark/, "nearbyPlaces"],
+  [/starting ?price|^price|price ?start|cost/, "startingPrice"], [/typolog|bhk|configuration|unit type/, "typology"], [/usp|highlight|feature/, "usps"], [/offer|discount|scheme offer/, "offers"],
   [/audience|target|persona/, "audience"], [/lead ?form/, "leadFormId"], [/page ?id|fb ?page|facebook ?page/, "metaPageId"], [/pixel/, "pixelId"],
   [/language|^lang$/, "language"], [/objective|goal/, "objective"], [/competitor/, "competitors"], [/tracking/, "conversionTracking"],
   [/start/, "startDate"], [/end/, "endDate"], [/duplicate/, "allowDuplicate"], [/vertical|industry|category/, "vertical"],

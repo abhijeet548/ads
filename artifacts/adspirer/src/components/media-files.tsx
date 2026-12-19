@@ -14,7 +14,7 @@ import { askConfirm, askText } from "@/components/ask";
 export interface MediaFile {
   fileId: string; name: string; mime: string; size: number; url?: string; project?: string; createdAt?: string; mine?: boolean;
   /** Library context (from GET /files). */
-  by?: string; from?: "chat" | "library"; chatId?: string; chatTitle?: string; usedIn?: { id: string; name: string; status: string }[];
+  by?: string; from?: "chat" | "library" | "landing"; chatId?: string; chatTitle?: string; usedIn?: { id: string; name: string; status: string }[];
 }
 
 const MB = 1024 * 1024;
@@ -239,7 +239,7 @@ export function MediaLibrary({ initialQuery = "" }: { initialQuery?: string }) {
             <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[9rem_1fr]">
               <dt className="text-muted-foreground">Project</dt><dd className="min-w-0"><ProjectBadge project={open.project} />{isMedia(open.mime) && !open.project && <span className="ml-2 text-xs text-amber-700 dark:text-amber-300">Not used in ads until it has a project.</span>}</dd>
               <dt className="text-muted-foreground">Where it came from</dt>
-              <dd className="min-w-0">{open.from === "chat" ? (open.chatId ? <Link href={`/chat?c=${open.chatId}`} className="inline-flex items-center gap-1 text-primary underline"><MessageSquare className="h-3.5 w-3.5 shrink-0" />{open.chatTitle}</Link> : "Attached in a chat") : "Uploaded here in the Library"}</dd>
+              <dd className="min-w-0">{open.from === "chat" ? (open.chatId ? <Link href={`/chat?c=${open.chatId}`} className="inline-flex items-center gap-1 text-primary underline"><MessageSquare className="h-3.5 w-3.5 shrink-0" />{open.chatTitle}</Link> : "Attached in a chat") : open.from === "landing" ? "Taken by the engine from the project's landing page (cropped to Google's shape)" : "Uploaded here in the Library"}</dd>
               {isMedia(open.mime) && <>
                 <dt className="text-muted-foreground">Used in</dt>
                 <dd className="min-w-0">{(open.usedIn?.length ?? 0) === 0 ? "No campaign yet." : (

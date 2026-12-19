@@ -12,6 +12,8 @@ export const StrategySchema = z.object({
   seedKeywords: z.array(z.string().max(80)).max(20).default([]),
   interestQueries: z.array(z.string().max(60)).max(10).default([]),
   risks: z.array(z.string().max(300)).max(10).default([]),
+  // Google: more places worth targeting beyond the brief and the team presets (nearby cities, posh areas, 6-digit pin codes of posh areas).
+  extraLocations: z.array(z.string().max(80)).max(25).default([]),
 });
 export type Strategy = z.infer<typeof StrategySchema>;
 
@@ -27,7 +29,10 @@ ${knowledge ? `\nAPPROVED KNOWLEDGE (policies, patterns, libraries — follow it
 Produce a strategy JSON:
 { "positioning", "targetAudience", "keyMessages": string[], "structure": [{ "name", "theme" }] (ad groups / ad sets),
   "seedKeywords": string[] (for Google keyword research; empty for Meta), "interestQueries": string[] (short Meta interest search terms; empty for Google),
-  "risks": string[] (policy or data gaps the human reviewer should know) }`;
+  "risks": string[] (policy or data gaps the human reviewer should know),
+  "extraLocations": string[] (Google only, optional: up to 25 more places worth targeting that the brief does not name, e.g. nearby
+    cities buyers come from and the posh areas / 6-digit pin codes of this city, written "Banjara Hills, Hyderabad, Telangana, India"
+    or "500034". Only real places you are sure of; the engine checks every one against Google and drops the unknown.) }`;
 
   const { data, usage } = await generateJson({
     userId, tier: "strategy", system,

@@ -22,21 +22,24 @@ export const SPEC_SCHEMAS = {
     adGroups: z.array(z.object({
       name: z.string().min(2).max(100),
       cpcBidMicros: z.number().int().positive(),
-      keywords: z.array(z.object({ text: z.string().min(1).max(80), matchType })).min(3).max(30),
+      // Trainer doc 19 Dec 2026: no fixed cap on ad groups or keywords (Google's own limits are far higher).
+      keywords: z.array(z.object({ text: z.string().min(1).max(80), matchType })).min(3).max(150),
       rsa: z.object({
         headlines: z.array(z.string()).min(3).max(15),
         descriptions: z.array(z.string()).min(2).max(4),
         path1: z.string().max(15).optional(),
         path2: z.string().max(15).optional(),
+        headlinePins: z.array(z.union([z.number().int().min(1).max(3), z.null()])).optional(), // set by the engine
       }),
-    })).min(1).max(20),
+    })).min(1).max(60),
     sitelinks: z.array(z.object({
       linkText: z.string(), finalUrl: z.string().url(),
       description1: z.string().optional(), description2: z.string().optional(),
     })).max(8).default([]),
-    callouts: z.array(z.string()).max(10).default([]),
+    callouts: z.array(z.string()).max(12).default([]),
     structuredSnippet: z.object({ header: z.string(), values: z.array(z.string()).min(3).max(10) }).optional(),
-    negativeKeywords: z.array(z.string()).max(100).default([]),
+    negativeKeywords: z.array(z.string()).max(1500).default([]),
+    excludedLocationIds: z.array(z.number().int()).optional(), // set by the engine from the team location plan
   }),
 
   google_pmax: z.object({
@@ -146,8 +149,8 @@ export const SPEC_GUIDE: Record<SpecKind, string> = {
   "biddingStrategy": "MAXIMIZE_CLICKS" | "MAXIMIZE_CONVERSIONS" | "TARGET_CPA" | "MANUAL_CPC",
   "targetCpaMicros"?: integer (only with TARGET_CPA),
   "locationIds": integer[]  // ONLY criteria_id values from research.geoTargets
-  "adGroups": [{ "name", "cpcBidMicros": integer, "keywords": [{ "text", "matchType": "BROAD"|"PHRASE"|"EXACT" }],   // 1-20 ad groups, one theme each
-                 "rsa": { "headlines": string[], "descriptions": string[], "path1"?, "path2"? } }],
+  "adGroups": [{ "name", "cpcBidMicros": integer, "keywords": [{ "text", "matchType": "BROAD"|"PHRASE"|"EXACT" }],   // one theme each, as many as the themes need
+                 "rsa": { "headlines": string[] (12-15, in the team order H1..H12 then theme headlines), "descriptions": string[] (4, order D1..D4), "path1"?, "path2"? } }],
   "sitelinks": [{ "linkText", "finalUrl", "description1"?, "description2"? }],
   "callouts": string[],
   "structuredSnippet"?: { "header": one of "Amenities","Brands","Courses","Degree programs","Destinations","Featured hotels","Insurance coverage","Models","Neighborhoods","Service catalog","Shows","Styles","Types", "values": string[] },

@@ -136,6 +136,15 @@ const TOOLS: Anthropic.Beta.BetaToolUnion[] = [
   { type: "web_search_20260318", name: "web_search", max_uses: 5 } as Anthropic.Beta.BetaToolUnion,
 ];
 
+/** How to brief a real-estate campaign (trainer doc 19 Dec 2026). Shared by every chat engine. */
+export const REAL_ESTATE_BRIEF_GUIDE = `- Indian real estate briefs: fill builderName, projectName, sublocation, typology (e.g. "2 & 3 BHK Apartments"), startingPrice exactly as the client or landing page states it (e.g. "₹1.25 Cr*"; never guess a price), amenities[], nearbyPlaces[] (schools, offices, metro, malls) and phone / whatsappPhone. Read the landing page for them first and ask only for what is missing. Add reraNumber and reraWebsite when the project has them (the engine puts the number in a callout; the RERA Act expects it on adverts).
+- Photos: the project's uploads for that project; if there are none, the engine takes them from the project's own landing page. Never photos from other sites or other projects.
+- Never write the words home, homes, house or houses in ad text. Builders on the trademark list (Brigade, Damac, DLF, Godrej, Lodha, Mahindra, Prestige, Provident, Rustomjee, Sobha, Trident) are never named in ad text: tell the user the ads will name the project only.
+- Keywords and ad groups: if the user gives them, use exactly those. If you want to add keywords of your own, first list them grouped by theme and ask "I am thinking to add these too, OK?"; each new set goes into its own new themed ad group (put the list in the brief notes).
+- Locations: the engine adds the team's city list (e.g. Noida adds Delhi, Ghaziabad, Greater Noida), and you may suggest nearby cities and posh areas / pin codes. NRI = ONE campaign with market "nri" (all NRI countries, India excluded). Dubai / UAE projects: market "uae".
+- Competitor campaigns only when the user asks: campaignFocus "competitor" with at least 15 competing projects in competitors[] (within ~8 km, similar price, construction status and typology). Research them (web search) and confirm the list with the user.
+- Google Search builds use Manual CPC (₹63 max CPC by default), PHRASE keywords, pinned headlines, call + WhatsApp + snippet + 10-12 callouts, the lead-form goal, AI Max off. Do not ask beginners about these.`;
+
 export function systemPrompt(userId: string, access?: Access): string {
   const types = DEFAULT_PLAYBOOKS.map((p) => `- ${p.key}: ${p.name}; required: ${p.definition.requiredBriefFields.join(", ")}`).join("\n");
   const catalogue = readToolCatalogue(userId).filter((t) => !access || platformAllowed(access, toolPlatform(t.name))).map((t) => `- ${t.name}: ${t.summary}`).join("\n");
@@ -157,7 +166,7 @@ Rules:
 - Never invent IDs, URLs, budgets, phone numbers, RERA numbers, or claims. Take them from the user, their files, or the accounts. If something required is missing, draft what you have and ask for the rest.
 - Google: campaigns go in CLIENT accounts, never in a manager (MCC) account; customer IDs are 10 digits without dashes. Meta ad accounts look like act_123.
 - Money is ALWAYS in the ad account's currency (the "currency" field in tool results; ₹ for INR). Never convert to USD or write "$" unless the account is a USD account. Budgets are daily; show the monthly figure too (daily × 30.4), e.g. ₹1,500/day (≈ ₹45,600/month).
-- Indian real estate: brief needs reraNumber (and reraWebsite); RERA QR code goes on all creatives (mandatory in Maharashtra and UP).
+${REAL_ESTATE_BRIEF_GUIDE}
 - Images and videos the user uploads have public URLs (given next to the file); put them in imageUrls / squareImageUrls / logoUrl / videoUrls as the campaign type needs.
 - Each upload says which project it was uploaded for. Use a file ONLY in a campaign for that same project; never reuse one project's photo or video for another project. If a file has no project, or the project is unclear, ask before using it. The server refuses a brief whose uploads belong to another project.
 - Bulk work (many cities/projects/rows of a sheet) = one create operation per campaign, up to 200 per draft.

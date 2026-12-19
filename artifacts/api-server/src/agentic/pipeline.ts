@@ -15,6 +15,7 @@ import { applyProcess, type ProcessConfig } from "./agents/process.js";
 import { BuildStepError, deriveValues, executeSteps } from "./agents/builder.js";
 import { proposalToSteps, runChangeAgent, type Proposal } from "./agents/change.js";
 import { diagnose } from "./agents/healer.js";
+import { findLandingMedia } from "./landingMedia.js";
 import { diffSnapshots, takeSnapshot, type Snapshot } from "./sync.js";
 import { knowledgeFor } from "./knowledge/store.js";
 import { addLlmCost, logEvent } from "./events.js";
@@ -123,6 +124,22 @@ export async function processJob(job: Job): Promise<void> {
         }
         await updateRun(run.id, { brief: b, validation: { ...((run.validation as object) ?? {}), ...carry } });
       }
+      // Trainer doc 19 Dec 2026: photos and logo may come from the project's own landing page when none were uploaded.
+      if (run.platform === "google_ads" && b.landingPageUrl && (!b.imageUrls?.length || !b.squareImageUrls?.length || !b.logoUrl)) {
+        const media = await findLandingMedia(b.landingPageUrl, { userId: run.userId, project: b.projectName || b.product }).catch((e) => { void log("info", `Could not read photos from the landing page: ${(e as Error).message}`); return null; });
+        if (media) {
+          const took: string[] = [];
+          if (!b.imageUrls?.length && media.landscape.length) { b = { ...b, imageUrls: media.landscape.slice(0, 5) }; took.push(`${b.imageUrls!.length} landscape`); }
+          if (!b.squareImageUrls?.length && media.square.length) { b = { ...b, squareImageUrls: media.square.slice(0, 5) }; took.push(`${b.squareImageUrls!.length} square`); }
+          if (!b.logoUrl && media.logo) { b = { ...b, logoUrl: media.logo }; took.push("the logo"); }
+          const note = took.length
+            ? `Took ${took.join(", ")} from the landing page (checked ${media.checked} pictures${media.cropped ? `, ${media.cropped} cropped to Google's shapes and saved in the Library` : ""}). Check at review: this project's own photos, no text on them, and the RERA QR where the state needs it.`
+            : `The landing page has no photo or logo in Google's shapes (landscape 1.91:1, square 1:1, logo 1:1; checked ${media.checked}). Upload cropped ones in the Library for this project.`;
+          carry.landingMedia = note;
+          await log("info", note);
+          await updateRun(run.id, { brief: b, validation: { ...((run.validation as object) ?? {}), ...carry } });
+        }
+      }
       const missing = missingBriefFields(b, def.requiredBriefFields);
       if (missing.length && missing.every(isAssetField)) {
         const msg = `Missing ${missing.join(", ")} for ${playbook.name}, and no images named for "${b.product}" were found in the ad account. Add them to the brief and submit again.`;
@@ -131,6 +148,12 @@ export async function processJob(job: Job): Promise<void> {
         return;
       }
       if (missing.length) throw new FatalRunError(`Brief is missing required fields for ${playbook.name}: ${missing.join(", ")}`);
+      if (b.campaignFocus === "competitor" && (b.competitors?.length ?? 0) < 15) {
+        const msg = `A competitor campaign needs at least 15 competing projects (same area up to ~8 km, similar price, construction status and typology); the brief has ${b.competitors?.length ?? 0}. Add them in the chat and submit again.`;
+        await updateRun(run.id, { status: "needs_input", error: msg });
+        await log("info", msg);
+        return;
+      }
       const { strategy, usage } = await runStrategist(run.userId, b, def, playbook.name, await knowledge(), run.id);
       await addLlmCost(run.id, usage);
       await updateRun(run.id, { strategy });
@@ -171,13 +194,13 @@ export async function processJob(job: Job): Promise<void> {
     case "validate": {
       // Independent re-check with the *current* playbook + policy layer before touching the ad account.
       const research = run.research as Research | null;
-      const proc = applyProcess((def.defaults as { process?: ProcessConfig }).process, brief, run.spec);
+      const proc = applyProcess((def.defaults as { process?: ProcessConfig }).process, brief, run.spec, research);
       const comp = applyCompliance(run.platform, brief, proc.spec);
       comp.warnings.unshift(...proc.notes);
       const errors = [...validateSpec(comp.spec, def.validation, brief, research), ...comp.errors];
       const retries = Number((run.validation as { retries?: number } | null)?.retries ?? 0);
       const prevV = (run.validation ?? {}) as Record<string, unknown>;
-      const prevCarry: Record<string, unknown> = { account: prevV.account, reusedAssets: prevV.reusedAssets };
+      const prevCarry: Record<string, unknown> = { account: prevV.account, reusedAssets: prevV.reusedAssets, landingMedia: prevV.landingMedia };
       if (errors.length) {
         if (retries >= 2) throw new FatalRunError(`Spec still invalid after ${retries} recompositions: ${errors.slice(0, 5).join("; ")}`);
         await updateRun(run.id, { validation: { ...prevCarry, ok: false, retries: retries + 1, errors }, reviewNotes: `Fix these validation errors:\n- ${errors.join("\n- ")}` });
@@ -191,6 +214,7 @@ export async function processJob(job: Job): Promise<void> {
           ...prevCarry, ok: true, retries, checkedAt: new Date().toISOString(), compliance: comp.derived,
           warnings: [
             ...(research?.warnings ?? []), ...(strategy?.risks ?? []), ...comp.warnings,
+            ...(prevCarry.landingMedia ? [String(prevCarry.landingMedia)] : []),
             ...(prevCarry.reusedAssets ? [`Images reused from the ad account: check they belong to this project (${(prevCarry.reusedAssets as string[]).join(" | ")})`] : []),
           ],
         },
@@ -261,6 +285,11 @@ export async function processJob(job: Job): Promise<void> {
         throw e;
       }
 
+      if (Array.isArray(entities.buildNotes) && entities.buildNotes.length) {
+        await log("error", `Set these by hand in the ad account: ${(entities.buildNotes as string[]).join(" | ")}`);
+        const v = (await loadRun(run.id)).validation as { warnings?: string[] } | null;
+        await updateRun(run.id, { validation: { ...(v ?? {}), warnings: [...new Set([...(v?.warnings ?? []), ...(entities.buildNotes as string[])])] } as never });
+      }
       // Definition of Done (G14): read back what was built, compare with the spec, then run the go-live preflight
       // so the reviewer sees the checklist before deciding. Approval re-runs the preflight on fresh data.
       try {

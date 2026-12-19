@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import { useMyAccess } from "@/components/my-access";
 import { Pager, usePaged } from "@/components/pager";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Copy, ExternalLink, FileText, Film, Loader2, MessageSquare, Pencil, Search, Tag, Trash2, Upload } from "lucide-react";
+import { CheckCircle2, Copy, ExternalLink, Eye, FileText, Film, Loader2, MessageSquare, Pencil, Search, Tag, Trash2, Upload } from "lucide-react";
 import { Link } from "wouter";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -214,10 +214,11 @@ export function MediaLibrary({ initialQuery = "" }: { initialQuery?: string }) {
                     ? <span className="inline-flex items-center gap-1 rounded bg-emerald-100 px-1.5 py-0.5 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"><CheckCircle2 className="h-3 w-3" />In {f.usedIn!.length} campaign{f.usedIn!.length > 1 ? "s" : ""}</span>
                     : <span className="rounded bg-muted px-1.5 py-0.5 text-muted-foreground">Not used yet</span>)}
                 </div>
+                <Button size="sm" className="h-8 w-full px-2" title="See it large with all details" onClick={() => setOpen(f)}><Eye className="mr-1 h-3.5 w-3.5 shrink-0" />Preview</Button>
                 <div className="flex gap-1">
-                  {f.url && <Button size="sm" variant="outline" className="h-8 flex-1 px-2" title="Copy the link" onClick={() => { void navigator.clipboard?.writeText(f.url!); toast({ title: "Link copied" }); }}><Copy className="mr-1 h-3 w-3" />Link</Button>}
-                  {f.mine && <Button size="sm" variant="ghost" className="h-8 px-2" title="Set the project" onClick={() => void changeProject(f)}><Pencil className="mr-1 h-3 w-3" />Project</Button>}
-                  {f.mine && <Button size="sm" variant="ghost" className="tap relative h-8 px-2 text-red-600 dark:text-red-300" title="Delete" aria-label={`Delete ${f.name}`} onClick={() => void remove(f)}><Trash2 className="h-3.5 w-3.5" /></Button>}
+                  {f.url && <Button size="sm" variant="outline" className="h-8 min-w-0 flex-1 px-1.5" title="Copy the link" onClick={() => { void navigator.clipboard?.writeText(f.url!); toast({ title: "Link copied" }); }}><Copy className="mr-1 hidden h-3 w-3 shrink-0 sm:inline" />Link</Button>}
+                  {f.mine && <Button size="sm" variant="outline" className="h-8 min-w-0 flex-1 px-1.5" title="Set the project" onClick={() => void changeProject(f)}><Pencil className="mr-1 hidden h-3 w-3 shrink-0 sm:inline" />Project</Button>}
+                  {f.mine && <Button size="sm" variant="ghost" className="tap relative h-8 shrink-0 px-1.5 text-red-600 dark:text-red-300" title="Delete" aria-label={`Delete ${f.name}`} onClick={() => void remove(f)}><Trash2 className="h-3.5 w-3.5" /></Button>}
                 </div>
               </div>
             ))}

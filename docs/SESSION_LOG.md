@@ -562,3 +562,4 @@ broad scopes) with a new classic token with only "repo".
 - Full system re-check (19 Dec): health OK, no error logs, nothing stuck (0 pending AI steps). All 25 pages were clean on desktop and phone (no JS or API
   errors, no overflow). The short form and both CSV templates now carry startingPrice, typology, amenities, nearbyPlaces, whatsappPhone
   and market (+ campaignFocus in the form); the sheet parser maps them. The sample audience text no longer says "homes".
+- Library cards (19 Dec): a full-width Preview button opens the large preview (with details, copy link, open full size). Link / Project / Delete sit below it; on phones they show text only, so they fit. Tested on phone and desktop; the test file was removed.

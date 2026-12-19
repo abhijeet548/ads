@@ -1,4 +1,4 @@
-import { pgTable, varchar, integer, timestamp, pgEnum, json } from "drizzle-orm/pg-core";
+import { pgTable, varchar, integer, timestamp, pgEnum, json, boolean } from "drizzle-orm/pg-core";
 
 export const planEnum = pgEnum("plan", ["free", "plus", "pro", "max"]);
 
@@ -23,6 +23,7 @@ export const users = pgTable("users", {
   teamRole: varchar("team_role", { length: 20 }),
   // Team member access (Team page): { platforms: [...], accounts?: { google_ads: [ids], meta_ads: [ids] } }. null = everything.
   access: json("access"),
+  emailAlerts: boolean("email_alerts").notNull().default(true), // email when a campaign is ready / needs you / stopped
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });

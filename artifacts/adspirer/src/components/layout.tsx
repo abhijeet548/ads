@@ -260,6 +260,15 @@ export function Layout({ children }: { children: React.ReactNode }) {
     refetchOnWindowFocus: true,
   });
 
+  // "Needs you" count for the Campaigns item: built and waiting for a check, missing input, or a problem.
+  const { data: statsData } = useQuery<{ runs?: Record<string, number> }>({
+    queryKey: ["agentic-stats"],
+    queryFn: () => fetch("/api/agentic/stats", { credentials: "include" }).then((r) => (r.ok ? r.json() : {})),
+    enabled: !!user,
+    refetchInterval: 60_000,
+  });
+  const needsYou = ["awaiting_review", "needs_input", "failed"].reduce((n, k) => n + (statsData?.runs?.[k] ?? 0), 0);
+
   const { data: meData } = useQuery({
     queryKey: ["me"],
     queryFn: () => fetch("/api/user/me", { credentials: "include" }).then((r) => r.json()),
@@ -605,6 +614,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
                               )}
                             >
                               <span className="truncate">{item.name}</span>
+                              {item.href === "/factory" && needsYou > 0 && (
+                                <span title={`${needsYou} need you: check, decide or fix`} className="ml-auto shrink-0 rounded-full bg-amber-100 px-1.5 text-[10px] font-bold leading-4 text-amber-900 dark:bg-amber-950 dark:text-amber-200">{needsYou}</span>
+                              )}
                             </Link>
 
                             {/* Sub-item Info Tooltip (i) */}

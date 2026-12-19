@@ -38,5 +38,5 @@ pnpm monorepo (Node 22+, TypeScript):
 - Use pnpm only (npm/yarn are blocked by `preinstall`).
 - Never commit `.env` or real credentials; `.env.example` holds placeholders only.
 - Ad-platform keys can also be set in the app under Administration → Keys & integrations.
-- Internal tool, not SaaS: no public sign-up (ALLOW_SIGNUP=true reopens it), no plans/billing/payments, no usage limits (ENFORCE_PLAN_LIMITS=true restores them). The admin adds users (Team or Administration → Users).
+- Internal tool, not SaaS: no public sign-up (ALLOW_SIGNUP=true reopens it), no plans/billing/payments, no usage limits (ENFORCE_PLAN_LIMITS=true restores them). The admin adds users on the Team page.
 - Tools and prompts stay in sync: every MCP tool (`server.tool("name", …)` in `artifacts/api-server/src/mcp/tools/`) needs at least one prompt in `artifacts/api-server/src/mcp/promptLibrary.ts` (₹ amounts, campaigns paused, switch-on done by the user). `pnpm typecheck` runs `scripts/check-tool-sync.mjs`, which fails on a tool without a prompt, a prompt for a removed tool, or any file naming a tool that does not exist. Pages show tool lists/counts from `GET /api/user/prompt-library`, never hard-coded.

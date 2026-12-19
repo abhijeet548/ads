@@ -1,4 +1,4 @@
-import { Redirect } from "wouter";
+import { Link, Redirect } from "wouter";
 import { useState, useRef, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -28,10 +28,11 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 /** Plain names shown on screen (the internal tab ids and URLs stay the same). */
 const TAB_LABEL: Record<string, string> = {
   "Payment Settings": "Payment setup", Integrations: "Keys & integrations",
-  "Tool Calls": "Activity log", "MCP Tools": "AI tools list",
+  "Tool Calls": "AI tool calls", "MCP Tools": "AI tools list",
   "Token Expiry": "Login expiry",
 };
-const TABS = ["Overview", "Users", "Integrations", "Alerts", "Tool Calls", "MCP Tools", "Token Expiry"] as const;
+// People are managed in one place, the Team page (the Overview card links there); no second people list here.
+const TABS = ["Overview", "Integrations", "Alerts", "Tool Calls", "MCP Tools", "Token Expiry"] as const;
 type Tab = typeof TABS[number];
 
 const PLATFORM_ICONS: Record<string, string> = {
@@ -148,7 +149,9 @@ function OverviewTab() {
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-        <KpiCard icon={Users} label="People with access" value={o.totalUsers ?? 0} sub={`+${o.newUsersThisMonth ?? 0} this month`} color="bg-blue-500/10" />
+        <Link href="/team" className="block rounded-2xl transition-opacity hover:opacity-80" title="Add, change or remove people on the Team page">
+          <KpiCard icon={Users} label="People with access" value={o.totalUsers ?? 0} sub="Manage on the Team page →" color="bg-blue-500/10" />
+        </Link>
         <KpiCard icon={Zap} label="AI actions today" value={o.toolCallsToday ?? 0} sub={`${o.toolCallsThisMonth ?? 0} this month`} color="bg-purple-500/10" />
         <KpiCard icon={Globe} label="Connected Accounts" value={o.totalConnections ?? 0} sub="across all platforms" color="bg-green-500/10" />
       </div>
@@ -189,88 +192,6 @@ function OverviewTab() {
     </div>
   );
 }
-
-function UsersTab() {
-  const [search, setSearch] = useState("");
-  const [offset, setOffset] = useState(0);
-  const limit = 20;
-  const { data, isLoading } = useQuery({
-    queryKey: ["admin", "users", search, offset],
-    queryFn: () => apiFetch(`/api/admin/users?search=${encodeURIComponent(search)}&limit=${limit}&offset=${offset}`).then((r) => r.json()),
-  });
-  const total = data?.total ?? 0;
-  const totalPages = Math.ceil(total / limit);
-  const currentPage = Math.floor(offset / limit) + 1;
-
-  return (
-    <div className="space-y-4">
-      {/* One place to manage people: the Team page. This tab is the read-only overview. */}
-      <div className="flex flex-col gap-3 rounded-xl border border-primary/30 bg-primary/5 p-3 text-sm sm:flex-row sm:items-center">
-        <p className="flex-1 text-muted-foreground">Everyone who can sign in. To <b className="text-foreground">add, reset a password or remove</b> someone, use the Team page.</p>
-        <Button size="sm" className="shrink-0" onClick={() => { window.history.pushState(null, "", "/team"); window.dispatchEvent(new PopStateEvent("popstate")); }}>Manage people in Team</Button>
-      </div>
-      <div className="flex items-center gap-3">
-        <div className="relative flex-1 max-w-sm">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-          <Input placeholder="Search by email…" className="pl-9" value={search} onChange={(e) => { setSearch(e.target.value); setOffset(0); }} />
-        </div>
-        <span className="text-sm text-muted-foreground">{total} users</span>
-      </div>
-
-      <Card>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b text-left">
-                <th className="px-4 py-3 font-medium text-muted-foreground">User</th>
-                <th className="px-4 py-3 font-medium text-muted-foreground">Connected</th>
-                <th className="px-4 py-3 font-medium text-muted-foreground">AI actions (month)</th>
-                <th className="px-4 py-3 font-medium text-muted-foreground">Joined</th>
-              </tr>
-            </thead>
-            <tbody>
-              {isLoading ? (
-                <tr><td colSpan={4} className="px-4 py-8 text-center text-muted-foreground">Loading…</td></tr>
-              ) : (data?.users ?? []).map((u: any) => (
-                <tr key={u.id} className="border-b last:border-0 hover:bg-muted/30 transition-colors">
-                  <td className="px-4 py-3">
-                    <p className="font-medium truncate max-w-[180px]">{u.name || "—"}</p>
-                    <p className="text-xs text-muted-foreground truncate max-w-[180px]">{u.email}</p>
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex gap-1 flex-wrap">
-                      {(u.connectedPlatforms ?? []).map((p: string) => (
-                        <span key={p} title={p}>{PLATFORM_ICONS[p] ?? "📊"}</span>
-                      ))}
-                      {(u.connectedPlatforms ?? []).length === 0 && <span className="text-muted-foreground">—</span>}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3"><span className="text-sm">{u.toolCallsThisMonth}</span></td>
-                  <td className="px-4 py-3 text-muted-foreground text-xs">{new Date(u.createdAt).toLocaleDateString()}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Card>
-
-      {totalPages > 1 && (
-        <div className="flex items-center justify-between text-sm text-muted-foreground">
-          <span>Page {currentPage} of {totalPages}</span>
-          <div className="flex gap-2">
-            <Button size="sm" variant="outline" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - limit))}>
-              <ChevronLeft className="w-4 h-4" />
-            </Button>
-            <Button size="sm" variant="outline" disabled={offset + limit >= total} onClick={() => setOffset(offset + limit)}>
-              <ChevronRight className="w-4 h-4" />
-            </Button>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
 function AlertsTab() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -1114,7 +1035,7 @@ function TokenExpiryTab() {
 
 
 const TAB_ICONS: Record<string, any> = {
-  "Overview": TrendingUp, "Users": Users,
+  "Overview": TrendingUp,
   "Integrations": Key,
   "Alerts": Bell,
   "Tool Calls": Activity, "MCP Tools": Server,
@@ -1122,13 +1043,13 @@ const TAB_ICONS: Record<string, any> = {
 };
 
 const TAB_FROM_URL: Record<string, Tab> = {
-  overview: "Overview", users: "Users",
+  overview: "Overview", users: "Overview",
   integrations: "Integrations",
   alerts: "Alerts", "tool-calls": "Tool Calls", "mcp-tools": "MCP Tools",
   "token-expiry": "Token Expiry",
 };
 const TAB_TO_URL: Record<string, string> = {
-  Overview: "overview", Users: "users",
+  Overview: "overview",
   "Payment Settings": "payment-settings", Integrations: "integrations",
   Alerts: "alerts", "Tool Calls": "tool-calls", "MCP Tools": "mcp-tools",
   "Token Expiry": "token-expiry",
@@ -1231,7 +1152,6 @@ export default function AdminPage() {
 
       <div>
         {activeTab === "Overview" && <OverviewTab />}
-        {activeTab === "Users" && <UsersTab />}
         {activeTab === "Integrations" && <IntegrationsTab />}
         {activeTab === "Alerts" && <AlertsTab />}
         {activeTab === "Tool Calls" && <ToolCallsTab />}

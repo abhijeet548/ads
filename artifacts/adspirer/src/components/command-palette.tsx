@@ -54,7 +54,7 @@ const GROUPS: { heading: string; admin?: boolean; items: { label: string; to: st
   ] },
   { heading: "Administration", admin: true, items: [
     { label: "Admin console", to: "/admin", icon: Shield },
-    { label: "Users", to: "/admin?tab=users", icon: Users },
+    { label: "Team (people)", to: "/team", icon: Users },
     { label: "Tool calls log", to: "/admin?tab=tool-calls", icon: Activity },
     { label: "Tools list", to: "/admin?tab=mcp-tools", icon: FileCode },
   ] },

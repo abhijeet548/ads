@@ -635,3 +635,8 @@ broad scopes) with a new classic token with only "repo".
     deploy is not slow on a CDN miss.
   Left as is: Google accounts list on Ad accounts loads on Refresh (1,982 accounts); Needs you still lists old test /
   suspended-account builds (owner's decision).
+- Structure pass (19 Dec): sidebar Campaigns item shows the "Needs you" count (awaiting_review + needs_input + failed,
+  from /api/agentic/stats, every 60 s). Administration: removed the Users tab (second copy of Team; Overview's people card
+  links to Team; old ?tab=users opens Overview); "Activity log" tab renamed "AI tool calls" (Team keeps the activity log).
+  Command palette "Users" → Team; sign-up-closed message and CLAUDE.md point to the Team page. "Don't use it" button
+  checked live (dummy test build e8adcb24 rejected through the page).

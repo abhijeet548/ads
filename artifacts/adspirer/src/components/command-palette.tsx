@@ -64,10 +64,13 @@ export function CommandPalette({
   open,
   onOpenChange,
   isAdmin,
+  onlyPages,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   isAdmin?: boolean;
+  /** Team members: only the pages they can open. */
+  onlyPages?: Set<string>;
 }) {
   const [, setLocation] = useLocation();
   // Also search your chats, campaigns and uploaded files (loaded only while the search is open).
@@ -103,7 +106,7 @@ export function CommandPalette({
       <CommandInput placeholder="Search pages, campaigns, chats, projects…" />
       <CommandList className="max-h-[380px] text-sm">
         <CommandEmpty>Nothing found.</CommandEmpty>
-        {GROUPS.filter((g) => !g.admin || isAdmin).map((g, gi) => (
+        {GROUPS.filter((g) => !g.admin || isAdmin).map((g) => (onlyPages ? { ...g, items: g.items.filter((i) => onlyPages.has(i.to.split("?")[0])) } : g)).filter((g) => g.items.length).map((g, gi) => (
           <div key={g.heading}>
             {gi > 0 && <CommandSeparator />}
             <CommandGroup heading={g.heading}>

@@ -294,7 +294,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const isAdmin = user?.isAdmin === true;
   // Team members get a short menu: the Assistant, the Factory and their own settings.
   const isMember = !!user?.teamRole && user.teamRole !== "owner";
-  const MEMBER_PAGES = new Set(["/chat", "/factory", "/prompts", "/settings", "/docs"]);
+  const MEMBER_PAGES = new Set(["/chat", "/factory", "/library", "/prompts", "/settings", "/docs"]);
   const navGroups = NAV_GROUPS
     .filter((g) => !g.adminOnly || isAdmin)
     .map((g) => (isMember ? { ...g, items: g.items?.filter((i) => MEMBER_PAGES.has(i.href)) } : g))
@@ -774,6 +774,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
           open={commandPaletteOpen}
           onOpenChange={setCommandPaletteOpen}
           isAdmin={isAdmin}
+          onlyPages={isMember ? MEMBER_PAGES : undefined}
         />
 
         <PasswordDialog

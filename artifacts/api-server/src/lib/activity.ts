@@ -133,3 +133,12 @@ export function activityMiddleware(req: Request, res: Response, next: NextFuncti
   });
   next();
 }
+
+const PLAT_WORD: Record<string, string> = { google: "Google", meta: "Meta", linkedin: "LinkedIn", tiktok: "TikTok", microsoft: "Microsoft", amazon: "Amazon", chatgpt: "ChatGPT", factory: "Campaigns" };
+/** "google_list_campaigns" → "AI: list campaigns (Google)" for the activity log. */
+export function toolActionLabel(tool: string): string {
+  const [first, ...rest] = tool.split("_");
+  const plat = PLAT_WORD[first];
+  const words = (plat ? rest : [first, ...rest]).join(" ").replace(/\bget\b/, "read").replace(/\bads?\b/g, (w) => w);
+  return `AI: ${words}${plat ? ` (${plat})` : ""}`;
+}

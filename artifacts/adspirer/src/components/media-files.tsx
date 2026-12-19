@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from "react";
+import { useMyAccess } from "@/components/my-access";
 import { Pager, usePaged } from "@/components/pager";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, FileText, Film, Loader2, Pencil, Search, Tag, Trash2, Upload } from "lucide-react";
@@ -77,6 +78,7 @@ export function ProjectBadge({ project }: { project?: string }) {
  * A photo or video can be used in a campaign only when its project matches that campaign (checked by the server too).
  */
 export function MediaLibrary({ initialQuery = "" }: { initialQuery?: string }) {
+  const myAccess = useMyAccess();
   const qc = useQueryClient();
   const { toast } = useToast();
   const { data, isLoading } = useTeamFiles();
@@ -127,7 +129,7 @@ export function MediaLibrary({ initialQuery = "" }: { initialQuery?: string }) {
           </Button>
           <input ref={input} type="file" multiple accept={CHAT_ACCEPT} className="hidden" onChange={(e) => { void upload(e.target.files); e.target.value = ""; }} />
         </div>
-        <p className="text-xs text-muted-foreground">Or drop files here. Photos: JPG, PNG, WebP (max 25 MB, no text on them for Google). Videos: MP4, MOV, WebM up to 95 MB, used in Meta ads (Google video ads need a YouTube link).</p>
+        <p className="text-xs text-muted-foreground">Or drop files here. Photos: JPG, PNG, WebP (max 25 MB, no text on them for Google). Videos: MP4, MOV, WebM up to 95 MB{myAccess.can("meta_ads") ? ", used in Meta ads" : ""}{myAccess.can("google_ads") ? " (Google video ads need a YouTube link)" : ""}.</p>
       </div>
 
       <div className="relative">

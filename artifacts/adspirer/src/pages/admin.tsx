@@ -1,3 +1,4 @@
+import { Redirect } from "wouter";
 import { useState, useRef, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -1173,6 +1174,8 @@ export default function AdminPage() {
   if (checkLoading) return <div className="flex items-center justify-center h-48 text-muted-foreground">Verifying access…</div>;
 
   if (!checkData?.isAdmin) {
+    // Not an admin: no admin page (and no admin guide) at all.
+    if (checkData) return <Redirect to="/" />;
     return (
       <div className="flex flex-col items-center justify-center h-64 gap-3">
         <div className="text-4xl">🔒</div>

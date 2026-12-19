@@ -2,7 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { RULE_ORDER, skillConflicts } from "../agentic/skills.js";
 import { checkToolMedia } from "../agentic/mediaGuard.js";
 import { accessContext, accessOf, checkOperationsAccess, checkToolAccess, platformAllowed, runAllowed, toolPlatform } from "../lib/access.js";
-import { actorInfo, logActivity } from "../lib/activity.js";
+import { actorInfo, logActivity, toolActionLabel } from "../lib/activity.js";
 import { notConnectedPlatform, tagCurrency } from "./currency.js";
 import { checkToolScope, type ChatScope } from "../agentic/chat/scope.js";
 import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
@@ -338,7 +338,7 @@ export async function createMcpServerForSession(auth: AuthContext) {
           if (auth.actorId && toolName !== "factory_next_brain_tasks" && toolName !== "factory_submit_brain_result") {
             const a0 = (handlerArgs[0] ?? {}) as Record<string, any>; const acct = a0.customerId ?? a0.accountId ?? a0.adAccountId;
             const isErr = !!(result as { isError?: boolean } | undefined)?.isError;
-            void actorInfo(auth.actorId).then((who) => logActivity({ workspaceId: auth.userId, actorId: auth.actorId, actorEmail: who?.email, kind: "tool", action: `AI used ${toolName}`, target: acct ? `account ${String(acct)}` : null, ok: !isErr, via: auth.scope ? "chat" : "claude" }));
+            void actorInfo(auth.actorId).then((who) => logActivity({ workspaceId: auth.userId, actorId: auth.actorId, actorEmail: who?.email, kind: "tool", action: toolActionLabel(toolName), target: acct ? `account ${String(acct)}` : null, ok: !isErr, via: auth.scope ? "chat" : "claude" }));
           }
           recordToolCall(auth.userId, auth.apiKeyId, toolName, platform, "success", Date.now() - startMs).catch(
             (e) => logger.error({ err: e }, "recordToolCall failed")

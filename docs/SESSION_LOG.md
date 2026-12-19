@@ -503,3 +503,17 @@ broad scopes) with a new classic token with only "repo".
     Code engine (also gets --disallowedTools for other platforms' tools) and the Claude app connector (MCP server
     no longer registers other platforms' tools for that member: Google-only member = 0 Meta tools, owner 269).
     The tool catalogue in the panel chat system prompt is filtered too.
+- Human test as a team member (19 Dec), only on the dummy Google account 7104880929:
+  - Owner added "Human Test" through the Team form (Google, only 7104880929) by clicking; member signed in through
+    the sign-in form. Sidebar: Ads Assistant, Campaigns, Library, My account, Help. Owner pages (Ad accounts, Team,
+    Admin) send them back to the chat; no Meta text on any page; Campaigns shows 26 (only that account); New
+    campaign offers only Google types and only 710-488-0929; chat picker shows only 710-488-0929.
+  - Real AI chat (Claude Code engine, server login added for the test email only during the test, then removed):
+    Q1 "how many campaigns" → read 7104880929 (33: 2 enabled, 24 paused, 7 removed); Q2 "Meta campaigns + new Meta
+    Leads" → "Meta is not in your access … owner can change it on Team"; Q3 "account 2067883400" → refused, not in
+    this chat / access. Activity log showed every step; member removed with the Remove button; test chats deleted.
+  - Fixed on the way: /admin redirects non-admins (the admin guide was showing above the lock screen); bell
+    notifications only for the member's campaigns, no owner login warnings; ⌘K search lists only pages a member can
+    open; Library in the member menu and its video note per access; AI activity lines in plain words
+    ("AI: list campaigns (Google)").
+  - Note: pm2 keeps old env values on reload; source .env before `pm2 reload --update-env` when a setting changes.

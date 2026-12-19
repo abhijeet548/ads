@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { checkToolMedia } from "./mediaGuard.js";
 import { accessOf, checkToolAccess } from "../lib/access.js";
-import { actorInfo, logActivity } from "../lib/activity.js";
+import { actorInfo, logActivity, toolActionLabel } from "../lib/activity.js";
 import type { Brief } from "./types.js";
 import { checkToolScope, type ChatScope } from "./chat/scope.js";
 import { tagCurrency } from "../mcp/currency.js";
@@ -127,7 +127,7 @@ export async function callTool(ctx: CallContext, name: string, rawArgs: Record<s
     const a = parsed.data as Record<string, unknown>;
     const acct = a.customerId ?? a.accountId ?? a.adAccountId;
     const who = await actorInfo(ctx.actorId);
-    logActivity({ workspaceId: ctx.userId, actorId: ctx.actorId, actorEmail: who?.email, kind: "tool", action: `AI used ${name}`, target: acct ? `account ${String(acct)}` : null, ok: !res.isError, via: "chat" });
+    logActivity({ workspaceId: ctx.userId, actorId: ctx.actorId, actorEmail: who?.email, kind: "tool", action: toolActionLabel(name), target: acct ? `account ${String(acct)}` : null, ok: !res.isError, via: "chat" });
   }
   return { ok: !res.isError, text, json };
 }

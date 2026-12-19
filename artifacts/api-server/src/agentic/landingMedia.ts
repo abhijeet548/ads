@@ -87,9 +87,17 @@ export async function findLandingMedia(landingPageUrl: string, opts: { userId?: 
   const canStore = Boolean(opts.userId);
   const label = (u: string) => `Landing page · ${decodeURIComponent(u.split("/").pop()?.split("?")[0] ?? "photo").replace(/\.[a-z]+$/i, "").slice(0, 80)}`;
   const big: { url: string; w: number; h: number; bytes: Buffer }[] = [];
-  for (const f of found.slice(0, limit)) {
+  // Download 6 at a time (was one by one); the pictures are then judged in page order, as before.
+  const list = found.slice(0, limit);
+  const fetched: (Awaited<ReturnType<typeof fetchPublicBytes>> | null)[] = new Array(list.length).fill(null);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(6, list.length) }, async () => {
+    while (next < list.length) { const k = next++; fetched[k] = await fetchPublicBytes(list[k].url, 8_000_000).catch(() => null); }
+  }));
+  for (const [k, f] of list.entries()) {
     try {
-      const r = await fetchPublicBytes(f.url, 8_000_000);
+      const r = fetched[k];
+      if (!r) { out.checked++; out.skipped++; continue; }
       out.checked++;
       if (r.truncated) { out.skipped++; continue; }
       const size = imageSize(r.bytes);

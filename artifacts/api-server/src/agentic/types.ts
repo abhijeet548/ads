@@ -138,6 +138,8 @@ export interface BuildStep {
   save?: { key: string; from: string; transform?: "lastSegment" };
   /** Failure of an optional step is logged but doesn't fail the run. */
   optional?: boolean;
+  /** forEach items run 4 at a time unless this is false (for steps whose items depend on each other). */
+  parallel?: boolean;
 }
 
 export interface PlaybookDefinition {

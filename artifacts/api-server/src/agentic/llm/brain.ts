@@ -75,14 +75,16 @@ export async function getBrainTask(userId: string, taskId: number) {
   return rows[0] ?? null;
 }
 
-export async function nextBrainTasks(userId: string, limit: number, allowed?: (run: { platform: string | null; adAccountId: string | null }) => boolean) {
+export async function nextBrainTasks(userId: string, limit: number, allowed?: (run: { platform: string | null; adAccountId: string | null }) => boolean, runId?: string) {
   // With a team-access filter: only steps of campaigns the person may work on (learner tasks stay with the owner).
   const { rows } = await pool.query(
     `SELECT t.id, t.run_id, t.stage, t.kind, t.status, t.system, t.prompt, t.output_guide, t.errors, t.attempts, t.created_at,
             r.platform, r.ad_account_id
      FROM brain_tasks t LEFT JOIN agent_runs r ON r.id = t.run_id
-     WHERE t.user_id = $1 AND t.status IN ('pending','rejected')
-     ORDER BY (t.status = 'rejected') DESC, t.id ASC LIMIT $2`, [userId, allowed ? 500 : limit]);
+     WHERE t.user_id = $1 AND t.status IN ('pending','rejected') AND ($3::text IS NULL OR t.run_id::text = $3 OR t.run_id::text LIKE $3 || '%')
+     -- Fixes first, then campaign builds (strategy / research / ads), and only then optimiser and learner work,
+     -- so a new campaign never waits behind a pile of weekly optimiser checks.
+     ORDER BY (t.status = 'rejected') DESC, (t.stage = 'optimize' OR t.kind = 'learner' OR t.stage LIKE 'learn%') ASC, t.id ASC LIMIT $2`, [userId, allowed ? 500 : limit, runId ?? null]);
   if (!allowed) return rows;
   return rows.filter((r: any) => r.run_id && allowed({ platform: r.platform, adAccountId: r.ad_account_id })).slice(0, limit);
 }

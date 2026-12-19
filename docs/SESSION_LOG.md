@@ -581,3 +581,9 @@ broad scopes) with a new classic token with only "repo".
   (dropFlaggedText; never below Google's minimums). Live checks on 7104880929 read back from Google; the test campaign was removed.
 - Vaibhavlaxmi builds: both discarded at 10:14 when their chat was deleted. The first had already made a PAUSED campaign
   BRAND_vaibhavlaxmi_queens_royale_search (15 of 18 ad groups) in 215-777-3788; left for the owner (live account).
+- Brain queue + speed (19 Dec): 8 weekly optimiser tasks (#33-#40) hid the Cocoa build's task #41 (the agent sees 5 at a time). Flushed them
+  (tasks discarded, their 8 imported campaigns set back to live). Fixes: (1) an optimiser waiting for the AI no longer flips a LIVE campaign to
+  awaiting_brain (worker.ts); (2) brain queue order = fixes, then campaign builds, then optimiser/learner; (3) factory_next_brain_tasks takes
+  runId (full or 8 chars) and up to 20 tasks, and says independent tasks can run in parallel; (4) landing-page photos download 6 at a time;
+  (5) builder runs forEach items 4 at a time (AGENTIC_BUILD_PARALLEL), saves serialized as snapshots (resume-safe), CONCURRENT_MODIFICATION retried.
+  Dummy-account test, 6 ad groups: 19.7 s → 10.5 s, every keyword and ad in the right group, test campaigns removed.

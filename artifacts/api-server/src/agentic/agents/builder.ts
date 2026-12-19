@@ -11,6 +11,7 @@ import type { Brief, BuildStep, Entities } from "../types.js";
  * a retried job resumes where it stopped instead of creating duplicates.
  */
 
+const BUILD_PARALLEL = Math.max(1, Number(process.env.AGENTIC_BUILD_PARALLEL ?? 4));
 const ZERO_DECIMAL = new Set(["JPY", "KRW", "VND", "CLP", "ISK", "PYG", "UGX"]);
 
 /** Text fields a create call may carry, with the fewest items Google accepts. Parallel pin arrays follow their text. */
@@ -84,10 +85,15 @@ export async function executeSteps(opts: {
 }): Promise<Entities> {
   const entities: Entities = { ...opts.entities };
   const done = new Set<string>((entities[DONE] as string[] | undefined) ?? []);
+  // Saves run strictly one after another, each with a snapshot taken when it was asked for, so parallel steps can
+  // never write an older state over a newer one (a resumed build must never repeat a create).
+  let saving: Promise<void> = Promise.resolve();
   const markDone = async (k: string) => {
     done.add(k);
     entities[DONE] = [...done];
-    await opts.persist(entities);
+    const snap = structuredClone(entities);
+    saving = saving.then(() => opts.persist(snap));
+    await saving;
   };
 
   for (const step of opts.steps) {
@@ -101,9 +107,9 @@ export async function executeSteps(opts: {
     const items: unknown[] | null = step.forEach ? ((getPath(scope(), step.forEach) as unknown[]) ?? []) : null;
     const iterations = items ? items.map((item, i) => ({ item, i })) : [{ item: undefined, i: -1 }];
 
-    for (const { item, i } of iterations) {
+    const runOne = async ({ item, i }: { item: unknown; i: number }) => {
       const doneKey = i >= 0 ? `${step.id}#${i}` : step.id;
-      if (done.has(doneKey)) continue;
+      if (done.has(doneKey)) return;
 
       const args = resolve(step.args, { ...scope(), item, $index: i }) as Record<string, unknown>;
       let result;
@@ -112,6 +118,12 @@ export async function executeSteps(opts: {
       } catch (e) {
         await opts.log(step.id, `${step.title} blocked: ${(e as Error).message}`, { args }, true);
         throw new BuildStepError((e as Error).message, step.id, false);
+      }
+      // Google refuses parallel writes to one campaign with CONCURRENT_MODIFICATION before writing anything:
+      // wait a moment and send again (up to 4 times), so items can safely run side by side.
+      for (let tries = 0; !result.ok && /CONCURRENT_MODIFICATION|concurrent modification/i.test(result.text) && tries < 4; tries++) {
+        await new Promise((r) => setTimeout(r, 700 * (tries + 1) + Math.random() * 700));
+        result = await callTool(opts.ctx, step.tool, args);
       }
       await opts.log(step.id, `${step.title}${i >= 0 ? ` [${i}]` : ""}: ${result.ok ? "ok" : "FAILED"}`,
         { tool: step.tool, args, result: result.json ?? result.text.slice(0, 2000) }, !result.ok);
@@ -130,7 +142,7 @@ export async function executeSteps(opts: {
       }
 
       if (!result.ok) {
-        if (step.optional) { await markDone(doneKey); continue; }
+        if (step.optional) { await markDone(doneKey); return; }
         // Build steps write to the ad account. Re-running a step is only safe when the platform clearly refused it
         // (rate limit / quota: rule O6 "wait and retry"). After a timeout, dropped connection or 5xx the object may
         // already exist, so the run stops instead of re-sending the create (no duplicates, rule C6).
@@ -155,14 +167,27 @@ export async function executeSteps(opts: {
           throw new BuildStepError(`${step.title}: result has no "${step.save.from}" — got ${result.text.slice(0, 300)}`, step.id, false);
         }
         if (i >= 0) {
-          const arr = Array.isArray(entities[step.save.key]) ? [...(entities[step.save.key] as unknown[])] : [];
-          arr[i] = value;
-          entities[step.save.key] = arr;
+          // In place: parallel items of one step each fill their own slot.
+          if (!Array.isArray(entities[step.save.key])) entities[step.save.key] = [];
+          (entities[step.save.key] as unknown[])[i] = value;
         } else {
           entities[step.save.key] = value;
         }
       }
       await markDone(doneKey);
+    };
+    // Items of one step (ad groups, keywords, ads) are independent: 4 at a time. Steps stay in order.
+    if (items && items.length > 1 && step.parallel !== false) {
+      let next = 0; let firstError: unknown = null;
+      await Promise.all(Array.from({ length: Math.min(BUILD_PARALLEL, iterations.length) }, async () => {
+        while (next < iterations.length && !firstError) {
+          const it = iterations[next++];
+          try { await runOne(it); } catch (e) { firstError ??= e; }
+        }
+      }));
+      if (firstError) throw firstError;
+    } else {
+      for (const it of iterations) await runOne(it);
     }
   }
   return entities;

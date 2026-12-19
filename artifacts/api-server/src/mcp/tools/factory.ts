@@ -49,12 +49,15 @@ export function registerFactoryTools(server: McpServer, auth: AuthContext) {
 
   server.tool(
     "factory_next_brain_tasks",
-    "Get AI steps waiting for you (strategy, campaign spec, change proposal, weekly learning). Each task has a system prompt, input and the exact JSON shape expected. Follow the system prompt as your instructions for that task, produce the JSON, and submit it with factory_submit_brain_result. Tasks with `errors` were rejected by validation: fix every error and resubmit.",
-    { limit: z.number().int().min(1).max(5).default(2) },
-    async ({ limit }) => {
+    "Get AI steps waiting for you (strategy, campaign spec, change proposal, weekly learning). Each task has a system prompt, input and the exact JSON shape expected. Follow the system prompt as your instructions for that task, produce the JSON, and submit it with factory_submit_brain_result. Tasks with `errors` were rejected by validation: fix every error and resubmit. Pass runId (or its first 8 characters) to get the task of the campaign you are working on right away. Order: fixes, then campaign builds, then optimiser/learner work. Tasks of different campaigns are independent: work them in parallel when you can (e.g. one sub-agent per task).",
+    {
+      limit: z.number().int().min(1).max(20).default(5),
+      runId: z.string().min(4).max(36).optional().describe("Only this campaign's waiting step (full id or first 8 characters)"),
+    },
+    async ({ limit, runId }) => {
       const memberAccess = auth.actorId && auth.actorId !== auth.userId ? await accessOf(auth.actorId) : null;
-      const tasks = await nextBrainTasks(auth.userId, limit, memberAccess && !memberAccess.full ? (r) => runAllowed(memberAccess, r) : undefined);
-      if (!tasks.length) return text("No brain tasks waiting.");
+      const tasks = await nextBrainTasks(auth.userId, limit, memberAccess && !memberAccess.full ? (r) => runAllowed(memberAccess, r) : undefined, runId);
+      if (!tasks.length) return text(runId ? `No step of campaign ${runId} is waiting for you.` : "No brain tasks waiting.");
       return text(tasks.map((t: any) => ({
         taskId: t.id, runId: t.run_id, stage: t.stage, kind: t.kind, attempts: t.attempts,
         errorsToFix: t.errors ?? undefined, instructions: t.system, input: t.prompt, output: t.output_guide,

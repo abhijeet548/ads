@@ -8,6 +8,7 @@ import { AuthProvider, useAuth } from "@/context/auth";
 
 const DashboardPage = React.lazy(() => import("@/pages/dashboard"));
 const ConnectionsPage = React.lazy(() => import("@/pages/connections"));
+const AccountStatusPage = React.lazy(() => import("@/pages/account-status"));
 const SetupPage = React.lazy(() => import("@/pages/setup"));
 const SettingsPage = React.lazy(() => import("@/pages/settings"));
 const AdminPage = React.lazy(() => import("@/pages/admin"));
@@ -118,6 +119,9 @@ function AppRoutes() {
       </Route>
       <Route path="/dashboard">
         {() => <ProtectedRoute component={DashboardPage} ownerOnly />}
+      </Route>
+      <Route path="/account-status">
+        {() => <ProtectedRoute component={AccountStatusPage} />}
       </Route>
       <Route path="/connections">
         {() => <ProtectedRoute component={ConnectionsPage} ownerOnly />}

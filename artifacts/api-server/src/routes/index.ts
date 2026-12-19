@@ -33,7 +33,7 @@ router.use("/assistant", assistantRouter);
 // the UI falls back to them when OAuth keys are missing and would report a fake account as "connected".
 router.post("/oauth/:platform/simulate-connect", (req, res, next) => {
   if (process.env.NODE_ENV !== "production") return next();
-  res.status(403).json({ error: `${req.params.platform} is not configured: add its OAuth keys in Admin → Integrations, then connect again.` });
+  res.status(403).json({ error: `${req.params.platform} is not configured: add its OAuth keys in Administration → Keys & integrations, then connect again.` });
 });
 
 router.use("/oauth/google", googleOAuthRouter);

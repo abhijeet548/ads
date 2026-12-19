@@ -75,7 +75,7 @@ export async function syncRun(run: AgentRun): Promise<Snapshot | null> {
 export async function processJob(job: Job): Promise<void> {
   const run = await loadRun(job.run_id);
   if (["cancelled", "rejected", "discarded"].includes(run.status)) return; // stale job for a stopped run
-  // Platform switched off in Admin → Integrations: background passes skip quietly, real work stops with a plain reason.
+  // Platform switched off in Administration → Keys & integrations: background passes skip quietly, real work stops with a plain reason.
   if (!platformEnabled(run.platform)) {
     if (["sync", "optimize"].includes(job.stage)) return;
     throw new FatalRunError(platformOffMessage(run.platform));

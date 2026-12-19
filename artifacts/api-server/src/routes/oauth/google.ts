@@ -153,7 +153,7 @@ async function fetchAccessibleCustomers(accessToken: string, developerToken: str
 router.get("/connect", requireSession, (req, res) => {
   const { clientId, clientSecret } = getCreds();
   if (!clientId || !clientSecret) {
-    res.status(400).json({ error: "Google Ads OAuth credentials are not configured. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Admin → Integrations." });
+    res.status(400).json({ error: "Google Ads OAuth credentials are not configured. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Administration → Keys & integrations." });
     return;
   }
   const { redirectUri } = getCreds();

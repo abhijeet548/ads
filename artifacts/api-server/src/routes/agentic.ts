@@ -8,7 +8,7 @@ import { actorOf } from "../lib/team.js";
 import { processJob } from "../agentic/pipeline.js";
 import { ccIdentity, runBrainWork } from "../agentic/chat/claudeCode.js";
 import { autoBrainRuns, autoBrainStatus } from "../agentic/autoBrain.js";
-import { accountStatusFor, checkWorkspace, setAccountNote } from "../agentic/accountHealth.js";
+import { accountStatusFor, checkWorkspace } from "../agentic/accountHealth.js";
 import { callTool } from "../agentic/toolBridge.js";
 import { listWorkspaceAccounts } from "../agentic/chat/scope.js";
 import express, { Router, type Request, type Response } from "express";
@@ -386,13 +386,6 @@ router.post("/brain/work", async (req, res) => {
 // Ad account status (suspended / cancelled / closed): what this person may see, and a manual re-check.
 router.get("/account-status", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
-  res.json(await accountStatusFor(user.id, user.actorId));
-});
-router.post("/account-status/note", async (req, res) => {
-  const user = await userOr401(req, res); if (!user) return;
-  if (!user.access.full) { res.status(403).json({ error: "The owner (or someone with full access) writes these notes." }); return; }
-  const ok = await setAccountNote(user.id, String(req.body?.platform ?? "google_ads"), String(req.body?.accountId ?? ""), String(req.body?.note ?? ""), user.email);
-  if (!ok) { res.status(404).json({ error: "Account not found in the status list." }); return; }
   res.json(await accountStatusFor(user.id, user.actorId));
 });
 router.post("/account-status/check", async (req, res) => {

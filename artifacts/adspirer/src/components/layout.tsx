@@ -69,6 +69,7 @@ const NAV_GROUPS: NavGroup[] = [
       { name: "Ads Assistant", href: "/chat", info: "Talk to the AI: make, change or optimise campaigns, ask about results. Attach photos, videos, PDFs or Excel." },
       { name: "Campaigns", href: "/factory", info: "Everything the AI built or manages: what needs you, what is being built, what is live" },
       { name: "Performance", href: "/dashboard", info: "Spend, clicks and leads across your ad accounts" },
+      { name: "Account status", href: "/account-status", info: "Which Google Ads accounts are suspended, cancelled or closed, and when that changed" },
       { name: "Library", href: "/library", info: "Photos, videos and files for ads, by project. Attach new ones right in the chat." },
     ],
   },
@@ -126,7 +127,7 @@ function getBreadcrumb(path: string, searchStr?: string): { section: string; tit
   }
   const crumbs: [string, string, string][] = [
     ["/dashboard", "Work", "Performance"], ["/factory", "Work", "Campaigns"], ["/chat", "Work", "Ads Assistant"], ["/library", "Work", "Library"],
-    ["/connections", "Setup", "Ad accounts"], ["/skills", "Setup", "AI rules & memory"], ["/team", "Setup", "Team"],
+    ["/connections", "Setup", "Ad accounts"], ["/account-status", "Work", "Account status"], ["/skills", "Setup", "AI rules & memory"], ["/team", "Setup", "Team"],
     ["/settings", "Account", "My account"], ["/docs", "Account", "Help"],
     ["/prompts", "Advanced", "Prompt library"], ["/setup", "Advanced", "Use from Claude / ChatGPT"],
   ];
@@ -303,7 +304,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const isAdmin = user?.isAdmin === true;
   // Team members get a short menu: the Assistant, the Factory and their own settings.
   const isMember = !!user?.teamRole && user.teamRole !== "owner";
-  const MEMBER_PAGES = new Set(["/chat", "/factory", "/library", "/prompts", "/settings", "/docs"]);
+  const MEMBER_PAGES = new Set(["/chat", "/factory", "/account-status", "/library", "/prompts", "/settings", "/docs"]);
   const navGroups = NAV_GROUPS
     .filter((g) => !g.adminOnly || isAdmin)
     .map((g) => (isMember ? { ...g, items: g.items?.filter((i) => MEMBER_PAGES.has(i.href)) } : g))

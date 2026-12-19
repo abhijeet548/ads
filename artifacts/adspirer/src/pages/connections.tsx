@@ -243,7 +243,7 @@ function GoogleAdsAccountPicker({ account }: { account: any }) {
       }).then((r) => r.json()),
     onSuccess: (_, customerId) => {
       const found = allFlat.find((a: any) => a.id === customerId);
-      toast({ title: "Active account set", description: `Now using "${found?.name ?? formatCustomerId(customerId)}"` });
+      toast({ title: "Default account set", description: `"${found?.name ?? formatCustomerId(customerId)}" is used when a request names no account.` });
       queryClient.invalidateQueries({ queryKey: ["me"] });
       queryClient.invalidateQueries({ queryKey: ["google-customer-accounts"] });
       refetch();
@@ -289,13 +289,16 @@ function GoogleAdsAccountPicker({ account }: { account: any }) {
         </Button>
       </div>
       {primaryId && (
+        <p className="text-[11px] text-muted-foreground">Default account: used only when a request names no account (e.g. from your own Claude). Chats and campaigns always use the account picked in them.</p>
+      )}
+      {primaryId && (
         <div className="flex items-center gap-1.5 text-xs bg-yellow-50 border border-yellow-200 rounded px-2 py-1.5 dark:bg-yellow-950/40 dark:border-yellow-900/60">
           <Star className="w-3 h-3 text-yellow-600 fill-yellow-400 shrink-0 dark:text-yellow-300" />
           <div className="min-w-0 flex-1">
             <span className="font-medium text-yellow-800 dark:text-yellow-300">{activeName ?? formatCustomerId(primaryId)}</span>
             <span className="text-yellow-600 ml-1.5 font-mono text-[10px] dark:text-yellow-300">{formatCustomerId(primaryId)}</span>
           </div>
-          <span className="text-yellow-600 text-[10px] shrink-0 dark:text-yellow-300">active for all AI tools</span>
+          <span className="text-yellow-600 text-[10px] shrink-0 dark:text-yellow-300">default</span>
         </div>
       )}
       {!primaryId && topAccounts.length === 0 && (
@@ -576,7 +579,7 @@ function PlatformCard({ platform, isConnected, account, onConnect, onDisconnect,
                   {platform.name}
                 </CardTitle>
                 {isConnected && account?.switchedOff ? (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/60 border border-amber-300/70 dark:border-amber-800 rounded-md px-1.5 py-0.2" title="App keys removed in Admin → Integrations">
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/60 border border-amber-300/70 dark:border-amber-800 rounded-md px-1.5 py-0.2" title="App keys removed in Administration → Keys & integrations">
                     Switched off
                   </span>
                 ) : isConnected ? (
@@ -590,7 +593,7 @@ function PlatformCard({ platform, isConnected, account, onConnect, onDisconnect,
                 )}
               </div>
               <p className="text-xs text-muted-foreground mt-0.5 line-clamp-1 leading-tight">
-                {isConnected && account?.switchedOff ? "Off: app keys removed in Admin → Integrations. Login kept."
+                {isConnected && account?.switchedOff ? "Off: app keys removed in Administration → Keys & integrations. Login kept."
                   : isConnected && account?.accountName ? `Signed in as ${account.accountName}` : platform.description}
               </p>
             </div>
@@ -631,9 +634,9 @@ function PlatformCard({ platform, isConnected, account, onConnect, onDisconnect,
 
       <CardContent className="pt-0 space-y-3 flex-1 flex flex-col justify-between">
         <div className="space-y-3">
-          {isConnected && account && (
+          {isConnected && account && account.switchedOff && (
             <div className="flex items-center gap-2 text-xs text-muted-foreground bg-muted/50 rounded-xl px-3 py-2 border border-border">
-              <span className="text-muted-foreground">Account:</span>
+              <span className="text-muted-foreground">Signed in as:</span>
               <span className="font-semibold text-foreground truncate">
                 {account.accountName || "Primary Account"}
               </span>
@@ -691,143 +694,6 @@ function PlatformCard({ platform, isConnected, account, onConnect, onDisconnect,
   );
 }
 
-type AccStatus = { platform: string; accountId: string; name: string | null; status: string; statusWords: string; changedAt: string; inUse: boolean;
-  sinceFirstCheck: boolean; note: string | null; noteBy: string | null; noteAt: string | null };
-type AccChange = { platform: string; accountId: string; name: string | null; from: string; to: string; toStatus: string; seenAt: string; prevCheckAt: string | null; inUse: boolean };
-type AccStatusData = { checkedAt: string | null; total: number; active: number; suspended: number; inUseProblems: AccStatus[]; otherProblems: AccStatus[]; history: AccChange[]; canNote?: boolean };
-const when = (d: string) => new Date(d).toLocaleString([], { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
-/** Google gives no exact date: the change happened between the previous check and the one that saw it. */
-const between = (prev: string | null, seen: string) => prev ? `between ${when(prev)} and ${when(seen)}` : `noticed ${when(seen)}`;
-const fmtId = (id: string) => id.replace(/^(\d{3})(\d{3})(\d{4})$/, "$1-$2-$3");
-
-/** Ad account status: suspended / cancelled / closed accounts. In-use ones (campaigns in the panel) first. Read-only. */
-function AccountStatusSection() {
-  const { toast } = useToast();
-  const qc = useQueryClient();
-  const [showOther, setShowOther] = useState(false);
-  const [q, setQ] = useState("");
-  const [onlySuspended, setOnlySuspended] = useState(true);
-  const [showLog, setShowLog] = useState(false);
-  const [editing, setEditing] = useState<string | null>(null);
-  const [noteText, setNoteText] = useState("");
-  const saveNote = useMutation({
-    mutationFn: async (a: { platform: string; accountId: string; note: string }) => { const r = await fetch("/api/agentic/account-status/note", { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify(a) }); const j = await r.json(); if (!r.ok) throw new Error(j.error ?? "Not saved"); return j; },
-    onSuccess: (j: any) => { qc.setQueryData(["account-status"], j); setEditing(null); toast({ title: "Note saved" }); },
-    onError: (e: Error) => toast({ title: "Note not saved", description: e.message, variant: "destructive" }),
-  });
-  const { data } = useQuery<AccStatusData>({
-    queryKey: ["account-status"],
-    queryFn: () => fetch("/api/agentic/account-status", { credentials: "include" }).then((r) => r.json()),
-    refetchInterval: 10 * 60_000,
-  });
-  const check = useMutation({
-    mutationFn: async () => { const r = await fetch("/api/agentic/account-status/check", { method: "POST", credentials: "include" }); const j = await r.json(); if (!r.ok) throw new Error(j.error ?? "Check failed"); return j; },
-    onSuccess: (j: any) => { qc.setQueryData(["account-status"], j); qc.invalidateQueries({ queryKey: ["user", "notifications"] }); toast({ title: "Account status checked", description: `${j.checked} Google Ads accounts read. Nothing was changed in them.` }); },
-    onError: (e: Error) => toast({ title: "Could not check", description: e.message, variant: "destructive" }),
-  });
-  useEffect(() => { if (window.location.hash === "#account-status") document.getElementById("account-status")?.scrollIntoView({ behavior: "smooth" }); }, [data?.checkedAt]);
-  if (!data) return null;
-  const canNote = !!data.canNote;   // the owner (full access) writes reasons; members read them
-  const other = data.otherProblems.filter((a) => (!onlySuspended || a.status === "SUSPENDED")
-    && (!q.trim() || `${a.name ?? ""} ${a.accountId} ${fmtId(a.accountId)}`.toLowerCase().includes(q.trim().toLowerCase())));
-  const lastChange = (a: AccStatus) => data?.history.find((h) => h.accountId === a.accountId && h.platform === a.platform);
-  const Row = ({ a }: { a: AccStatus }) => {
-    const key = a.platform + a.accountId;
-    const ch = lastChange(a);
-    return (
-      <div className="border-b border-border/60 py-2 text-sm last:border-0">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="min-w-0 flex-1 truncate"><b>{a.name || "Account"}</b> <span className="font-mono text-xs text-muted-foreground">{fmtId(a.accountId)}</span></span>
-          <span className={cn("rounded-full px-2 py-0.5 text-xs font-semibold", a.status === "SUSPENDED" ? "bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300" : "bg-muted text-muted-foreground")}>{a.statusWords}</span>
-        </div>
-        <div className="mt-0.5 text-xs text-muted-foreground">
-          {a.sinceFirstCheck ? <>Already {a.statusWords.charAt(0).toLowerCase() + a.statusWords.slice(1)} at the panel's first check ({when(a.changedAt)}); Google does not give the exact date.</>
-            : <>{a.statusWords}: {ch ? between(ch.prevCheckAt, ch.seenAt) : `noticed ${when(a.changedAt)}`}.</>}
-        </div>
-        <div className="mt-1 text-xs">
-          {editing === key ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <Input className="h-8 max-w-md flex-1" maxLength={500} placeholder="Reason, e.g. unpaid balance / suspicious payment / circumventing systems; what Google support said" value={noteText} onChange={(e) => setNoteText(e.target.value)} />
-              <Button size="sm" onClick={() => saveNote.mutate({ platform: a.platform, accountId: a.accountId, note: noteText })} disabled={saveNote.isPending}>Save</Button>
-              <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>Cancel</Button>
-            </div>
-          ) : a.note ? (
-            <span><b>Reason:</b> {a.note} <span className="text-muted-foreground">({a.noteBy ?? "team"}{a.noteAt ? `, ${new Date(a.noteAt).toLocaleDateString()}` : ""})</span>
-              {canNote && <button className="ml-2 text-primary hover:underline" onClick={() => { setEditing(key); setNoteText(a.note ?? ""); }}>edit</button>}</span>
-          ) : canNote ? (
-            <button className="text-primary hover:underline" onClick={() => { setEditing(key); setNoteText(""); }}>+ Add the reason</button>
-          ) : <span className="text-muted-foreground">Reason not noted yet (ask the owner).</span>}
-        </div>
-      </div>
-    );
-  };
-  return (
-    <div id="account-status" className="scroll-mt-20 rounded-2xl border border-border bg-card p-4 sm:p-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-base font-semibold">Account status</h2>
-          <p className="text-xs text-muted-foreground">
-            {data.checkedAt ? <>Google Ads, checked {new Date(data.checkedAt).toLocaleString()} (every 6 hours). </> : "Not checked yet. "}
-            {data.total > 0 && <>{data.active} active · {data.suspended} suspended · {data.total - data.active - data.suspended} cancelled or closed. </>}
-            Only read from Google; nothing is changed.
-          </p>
-        </div>
-        <Button variant="outline" size="sm" onClick={() => check.mutate()} disabled={check.isPending}>{check.isPending ? "Checking…" : "Check now"}</Button>
-      </div>
-
-      <div className="mt-3">
-        <div className="mb-1 text-sm font-medium">Accounts with campaigns in the panel</div>
-        {data.inUseProblems.length === 0
-          ? <p className="rounded-lg bg-emerald-50 p-2 text-sm text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">All active. No account you use is suspended or closed.</p>
-          : <div className="rounded-lg border border-red-200 bg-red-50/60 px-3 dark:border-red-900/60 dark:bg-red-950/30">
-              {data.inUseProblems.map((a) => <Row key={a.platform + a.accountId} a={a} />)}
-              <p className="py-2 text-xs text-muted-foreground">Campaigns in a suspended account cannot run. Google shows the reason only inside Google Ads (open the account: red banner) or through Google Ads support, so note it here for the team. The panel only reads the status.</p>
-            </div>}
-      </div>
-
-
-      {data.history.length > 0 && (
-        <div className="mt-3">
-          <button className="text-sm font-medium text-primary underline-offset-2 hover:underline" onClick={() => setShowLog(!showLog)}>
-            {showLog ? "Hide" : "Show"} history ({data.history.length} change{data.history.length === 1 ? "" : "s"} in 180 days)
-          </button>
-          {showLog && (
-            <div className="mt-2 max-h-80 overflow-y-auto rounded-lg border px-3">
-              {data.history.map((h, i) => (
-                <div key={i} className="flex flex-wrap items-center gap-x-3 border-b border-border/60 py-2 text-sm last:border-0">
-                  <span className="min-w-0 flex-1 truncate"><b>{h.name || "Account"}</b> <span className="font-mono text-xs text-muted-foreground">{fmtId(h.accountId)}</span>{h.inUse && <span className="ml-1 text-xs text-muted-foreground">· in use</span>}</span>
-                  <span className={cn("text-xs font-semibold", h.toStatus === "SUSPENDED" ? "text-red-700 dark:text-red-300" : h.toStatus === "ENABLED" ? "text-emerald-700 dark:text-emerald-300" : "text-muted-foreground")}>{h.from} → {h.to}</span>
-                  <span className="text-xs text-muted-foreground">{between(h.prevCheckAt, h.seenAt)}</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      {data.otherProblems.length > 0 && (
-        <div className="mt-3">
-          <button className="text-sm font-medium text-primary underline-offset-2 hover:underline" onClick={() => setShowOther(!showOther)}>
-            {showOther ? "Hide" : "Show"} other accounts with a problem ({data.otherProblems.filter((a) => a.status === "SUSPENDED").length} suspended, {data.otherProblems.length} in all)
-          </button>
-          {showOther && (
-            <div className="mt-2 space-y-2">
-              <div className="flex flex-wrap items-center gap-3">
-                <Input className="h-8 max-w-xs" placeholder="Search name or ID" value={q} onChange={(e) => setQ(e.target.value)} />
-                <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={onlySuspended} onChange={(e) => setOnlySuspended(e.target.checked)} /> Only suspended</label>
-              </div>
-              <div className="max-h-96 overflow-y-auto rounded-lg border px-3">
-                {other.slice(0, 300).map((a) => <Row key={a.platform + a.accountId} a={a} />)}
-                {other.length === 0 && <p className="py-2 text-sm text-muted-foreground">None.</p>}
-                {other.length > 300 && <p className="py-2 text-xs text-muted-foreground">Showing 300 of {other.length}; search to narrow it down.</p>}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
 
 export default function ConnectionsPage() {
   const { toast } = useToast();
@@ -881,9 +747,14 @@ export default function ConnectionsPage() {
   });
 
   const connectedPlatformIds = new Set(data?.connectedAccounts?.map((a: any) => a.platform) ?? []);
-  // Header icons + count: a platform switched off in Admin → Integrations does not count as connected.
+  // Header icons + count: a platform switched off in Administration → Keys & integrations does not count as connected.
   const workingPlatformIds = new Set(data?.connectedAccounts?.filter((a: any) => !a.switchedOff).map((a: any) => a.platform) ?? []);
   const connectedCount = workingPlatformIds.size;
+  // Platforms without app keys (Administration → Keys & integrations) cannot be connected: hide them unless a login exists.
+  const keysOff = new Set<string>(data?.platformsOff ?? []);
+  const connectedIds = new Set<string>((data?.connectedAccounts ?? []).map((a: any) => a.platform));
+  const shownPlatforms = PLATFORMS.filter((p) => !isComingSoon(p.id) && (connectedIds.has(p.id) || !keysOff.has(p.id)));
+  const hiddenNames = PLATFORMS.filter((p) => !isComingSoon(p.id) && !shownPlatforms.includes(p)).map((p) => p.name);
 
   const handleConnect = async (connectPath: string, platformName: string) => {
     try {
@@ -935,45 +806,18 @@ export default function ConnectionsPage() {
             </span>
           </div>
           <p className="text-xs sm:text-sm text-muted-foreground mt-1">
-            Connect Google and Meta (LinkedIn and TikTok too) once. The AI then works only on the accounts you choose in each chat. Connecting does not change or spend anything.
+            Connect Google and Meta once. Each chat and campaign then uses the ad account you pick there. Connecting does not change or spend anything.
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
-          <div className="flex items-center gap-1.5 p-1 bg-muted rounded-xl border border-border">
-            {PLATFORMS.filter((p) => !isComingSoon(p.id)).map((p) => {
-              const isConn = workingPlatformIds.has(p.id);
-              return (
-                <div
-                  key={p.id}
-                  title={`${p.name}: ${isConn ? "Connected" : "Not connected"}`}
-                  className={cn(
-                    "relative p-1 rounded-lg transition-all",
-                    isConn ? "opacity-100" : "opacity-30 grayscale"
-                  )}
-                >
-                  <p.Icon className="w-5 h-5 object-contain" />
-                  {isConn && (
-                    <span className="absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                  )}
-                </div>
-              );
-            })}
-          </div>
-          <Badge className="font-bold text-xs bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300 border-blue-200 dark:border-blue-800 px-3 py-1 rounded-xl">
-            {connectedCount} / {PLATFORMS.filter((p) => !isComingSoon(p.id)).length} Connected
-          </Badge>
-        </div>
       </div>
 
       {(data?.connectedAccounts ?? []).filter((a: any) => a.switchedOff).map((a: any) => (
         <div key={a.platform} className="flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
           <span className="font-semibold">{PLATFORMS.find((p) => p.id === a.platform)?.name ?? a.platform} is switched off.</span>
-          <span>Its app keys were removed in Admin → Integrations, so the AI, campaigns, sync and performance don't use it. Your login is kept: add the keys back to switch it on again (no reconnect needed).</span>
+          <span>Its app keys were removed in Administration → Keys & integrations, so the AI, campaigns, sync and performance don't use it. Your login is kept: add the keys back to switch it on again (no reconnect needed).</span>
         </div>
       ))}
-
-      {workingPlatformIds.has("google_ads") && <AccountStatusSection />}
 
       {connectedCount === 0 && (
         <div className="rounded-2xl border border-dashed border-border p-8 text-center bg-card">
@@ -988,7 +832,7 @@ export default function ConnectionsPage() {
           Array.from({ length: 4 }).map((_, i) => (
             <Card key={i} className="animate-pulse"><CardContent className="pt-6 h-32 bg-muted/30 rounded" /></Card>
           ))
-        ) : PLATFORMS.filter((platform) => !isComingSoon(platform.id)).map((platform) => {
+        ) : shownPlatforms.map((platform) => {
           const isConnected = connectedPlatformIds.has(platform.id);
           const account = data?.connectedAccounts?.find((a: any) => a.platform === platform.id);
           return (
@@ -1005,47 +849,9 @@ export default function ConnectionsPage() {
         })}
       </div>
 
-      <div className="pt-6 border-t border-border">
-        <div className="flex items-center gap-2 mb-3">
-          <span className="text-[11px] font-bold tracking-widest text-muted-foreground uppercase">
-            Upcoming Integrations (Coming Soon)
-          </span>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          {[
-            { id: "pinterest", name: "Pinterest Ads", Icon: PinterestAdsIcon },
-            { id: "x_ads", name: "X Ads (Twitter)", Icon: XAdsIcon },
-            { id: "reddit", name: "Reddit Ads", Icon: RedditAdsIcon },
-          ].map((item) => (
-            <div key={item.id} className="rounded-2xl border border-dashed border-border p-4 flex flex-col items-center text-center justify-between bg-muted/50">
-              <div className="w-10 h-10 rounded-xl flex items-center justify-center mb-2 grayscale opacity-75">
-                <item.Icon className="w-8 h-8 object-contain" />
-              </div>
-              <p className="font-semibold text-xs text-foreground/85 mb-3">{item.name}</p>
-              <Button
-                variant="outline"
-                size="sm"
-                className="w-full h-7 text-[10px] font-bold uppercase tracking-wider text-muted-foreground hover:text-foreground"
-                onClick={async () => {
-                  try {
-                    await fetch("/api/user/platform-request", {
-                      method: "POST",
-                      credentials: "include",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({ platform: item.id }),
-                    });
-                    toast({ title: "Priority Request Received!", description: `We've prioritized your access request for ${item.name}.` });
-                  } catch {
-                    toast({ title: "Request Noted", description: `We've logged your interest in ${item.name}.` });
-                  }
-                }}
-              >
-                Request Access
-              </Button>
-            </div>
-          ))}
-        </div>
-      </div>
+      {hiddenNames.length > 0 && (
+        <p className="text-xs text-muted-foreground">{hiddenNames.join(" and ")} appear here once their app keys are added in Administration → Keys &amp; integrations.</p>
+      )}
 
       <AlertDialog open={!!confirmDisconnect} onOpenChange={(open) => { if (!open) setConfirmDisconnect(null); }}>
         <AlertDialogContent>

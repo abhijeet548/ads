@@ -140,28 +140,28 @@ async function alertAccounts(workspaceId: string, ids: string[], seen: Map<strin
     const names = mine.map((i) => `${seen.get(i)?.name || "Account"} (${i.replace(/(\d{3})(\d{3})(\d{4})/, "$1-$2-$3")})`).join(", ");
     const one = mine.length === 1;
     if (kind === "suspended") await emailPerson(p.id, one ? "A Google Ads account you use was suspended" : `${mine.length} Google Ads accounts you use were suspended`,
-      `${names}. Campaigns there cannot run until Google lifts the suspension. The reason is shown in the account in Google Ads (red banner) or by Google Ads support; you can note it in the panel (Ad accounts → Account status).`, `${panelUrl()}/connections#account-status`).catch(() => {});
+      `${names}. Campaigns there cannot run until Google lifts the suspension. Google Ads shows the reason inside the account (red banner).`, `${panelUrl()}/account-status`).catch(() => {});
     else await emailPerson(p.id, one ? "A Google Ads account you use is active again" : `${mine.length} Google Ads accounts you use are active again`,
-      `${names}. Google lifted the suspension; campaigns there can run again (switch them on yourself in Google Ads when ready).`, `${panelUrl()}/connections#account-status`).catch(() => {});
+      `${names}. Google lifted the suspension; campaigns there can run again (switch them on yourself in Google Ads when ready).`, `${panelUrl()}/account-status`).catch(() => {});
   }
 }
 
 export type AccountStatusRow = { platform: string; accountId: string; name: string | null; status: string; statusWords: string; changedAt: string; inUse: boolean;
-  sinceFirstCheck: boolean; note: string | null; noteBy: string | null; noteAt: string | null };
+  sinceFirstCheck: boolean };
 
 /** What a person sees: problem accounts they may use, in-use ones first. */
 export async function accountStatusFor(workspaceId: string, actorId: string) {
   const access = await accessOf(actorId);
   const [{ rows }, used] = await Promise.all([
-    pool.query<{ platform: string; account_id: string; name: string | null; status: string; changed_at: Date; checked_at: Date; since_first_check: boolean; note: string | null; note_by: string | null; note_at: Date | null }>(
-      `SELECT platform, account_id, name, status, changed_at, checked_at, since_first_check, note, note_by, note_at FROM ad_account_status WHERE workspace_id = $1`, [workspaceId]),
+    pool.query<{ platform: string; account_id: string; name: string | null; status: string; changed_at: Date; checked_at: Date; since_first_check: boolean }>(
+      `SELECT platform, account_id, name, status, changed_at, checked_at, since_first_check FROM ad_account_status WHERE workspace_id = $1`, [workspaceId]),
     inUseIds(workspaceId),
   ]);
   const allowed = rows.filter((r) => access.full || (platformAllowed(access, r.platform) && accountAllowed(access, r.platform, r.account_id)));
   const toRow = (r: (typeof rows)[number]): AccountStatusRow => ({
     platform: r.platform, accountId: r.account_id, name: r.name, status: r.status, statusWords: STATUS_WORDS[r.status] ?? r.status,
     changedAt: r.changed_at.toISOString(), inUse: used.has(r.account_id),
-    sinceFirstCheck: r.since_first_check, note: r.note, noteBy: r.note_by, noteAt: r.note_at?.toISOString() ?? null,
+    sinceFirstCheck: r.since_first_check,
   });
   const ok = (platform: string, id: string) => access.full || (platformAllowed(access, platform) && accountAllowed(access, platform, id));
   const { rows: log } = await pool.query<{ platform: string; account_id: string; name: string | null; from_status: string; to_status: string; seen_at: Date; prev_check_at: Date | null }>(
@@ -182,14 +182,6 @@ export async function accountStatusFor(workspaceId: string, actorId: string) {
     inUseProblems: problems.filter((r) => r.inUse),
     otherProblems: problems.filter((r) => !r.inUse),
     history,
-    canNote: access.full,
   };
 }
 
-/** The reason as the team knows it (Google does not give it through the API). Owner / full-access people only. */
-export async function setAccountNote(workspaceId: string, platform: string, accountId: string, note: string, by: string) {
-  const { rowCount } = await pool.query(
-    `UPDATE ad_account_status SET note = NULLIF($4, ''), note_by = $5, note_at = NOW() WHERE workspace_id = $1 AND platform = $2 AND account_id = $3`,
-    [workspaceId, platform, accountId.replace(/-/g, ""), note.trim().slice(0, 500), by]);
-  return (rowCount ?? 0) > 0;
-}

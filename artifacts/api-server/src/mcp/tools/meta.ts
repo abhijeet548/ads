@@ -10,7 +10,7 @@ import type { AuthContext } from "../server.js";
 import { decryptAccountTokens } from "../../lib/tokenCrypto.js";
 
 async function getMetaAccount(userId: string) {
-  if (!platformEnabled("meta_ads")) return null; // app keys removed in Admin → Integrations
+  if (!platformEnabled("meta_ads")) return null; // app keys removed in Administration → Keys & integrations
   const [account] = await db.select().from(connectedAccounts)
     .where(and(eq(connectedAccounts.userId, userId), eq(connectedAccounts.platform, "meta_ads")))
     .limit(1);

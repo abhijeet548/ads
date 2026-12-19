@@ -1,6 +1,6 @@
 /**
  * Which ad platforms are switched ON: a platform works only while its app keys are set
- * (Admin → Integrations). Remove the keys there and the platform is off everywhere (tools, chat,
+ * (Administration → Keys & integrations). Remove the keys there and the platform is off everywhere (tools, chat,
  * campaigns, sync, performance). The person's login to the platform is kept, so adding the keys
  * back switches it on again without reconnecting.
  */
@@ -28,5 +28,5 @@ export function platformsOff(): string[] {
 }
 
 export function platformOffMessage(platform: string): string {
-  return `${PLATFORM_LABEL[platform] ?? platform} is switched off: its app keys were removed in Admin → Integrations. Add them again there to switch it back on (your login is kept).`;
+  return `${PLATFORM_LABEL[platform] ?? platform} is switched off: its app keys were removed in Administration → Keys & integrations. Add them again there to switch it back on (your login is kept).`;
 }

@@ -12,7 +12,7 @@ export async function loadCredentials(): Promise<void> {
     let loaded = 0;
     for (const row of result.rows) {
       const envKey = (row.key as string).slice(CRED_PREFIX.length);
-      // The panel (Admin → Integrations) is the source of truth: a key removed there stays off even if
+      // The panel (Administration → Keys & integrations) is the source of truth: a key removed there stays off even if
       // the server file (.env) still has a copy; a key saved there wins over the file.
       if (row.value === "__removed__") { delete process.env[envKey]; continue; }
       const value = decryptToken(row.value as string);

@@ -20,7 +20,7 @@ function getCreds() {
 router.get("/connect", requireSession, (req, res) => {
   const { appId, appSecret, redirectUri } = getCreds();
   if (!appId || !appSecret) {
-    res.status(400).json({ error: "TikTok Ads OAuth credentials are not configured. Add TIKTOK_APP_ID and TIKTOK_APP_SECRET in Admin → Integrations." });
+    res.status(400).json({ error: "TikTok Ads OAuth credentials are not configured. Add TIKTOK_APP_ID and TIKTOK_APP_SECRET in Administration → Keys & integrations." });
     return;
   }
   const state = issueOAuthState(req, "tiktok_ads");

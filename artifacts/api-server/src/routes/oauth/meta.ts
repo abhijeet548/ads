@@ -29,7 +29,7 @@ function getCreds() {
 router.get("/connect", requireSession, (req, res) => {
   const { appId, appSecret, redirectUri } = getCreds();
   if (!appId || !appSecret) {
-    res.status(400).json({ error: "Meta Ads OAuth credentials are not configured. Add META_APP_ID and META_APP_SECRET in Admin → Integrations." });
+    res.status(400).json({ error: "Meta Ads OAuth credentials are not configured. Add META_APP_ID and META_APP_SECRET in Administration → Keys & integrations." });
     return;
   }
   const userId = req.session?.userId ?? "";

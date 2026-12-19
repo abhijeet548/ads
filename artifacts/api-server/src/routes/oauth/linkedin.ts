@@ -22,7 +22,7 @@ function getCreds() {
 router.get("/connect", requireSession, (req, res) => {
   const { clientId, clientSecret, redirectUri } = getCreds();
   if (!clientId || !clientSecret) {
-    res.status(400).json({ error: "LinkedIn Ads OAuth credentials are not configured. Add LINKEDIN_CLIENT_ID and LINKEDIN_CLIENT_SECRET in Admin → Integrations." });
+    res.status(400).json({ error: "LinkedIn Ads OAuth credentials are not configured. Add LINKEDIN_CLIENT_ID and LINKEDIN_CLIENT_SECRET in Administration → Keys & integrations." });
     return;
   }
   const state = issueOAuthState(req, "linkedin_ads");

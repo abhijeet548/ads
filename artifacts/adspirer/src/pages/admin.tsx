@@ -716,6 +716,52 @@ interface IntegrationCardProps {
   sharedNote?: string;
 }
 
+/** Email alerts: the mailbox the panel sends from (same safe key store as the other keys) + a test email. */
+function EmailSetupCard({ saved, fromEnv }: { saved: Record<string, boolean>; fromEnv: Record<string, boolean> }) {
+  const { toast } = useToast();
+  const has = (k: string) => !!(saved[k] || fromEnv[k]);
+  const configured = has("SMTP_HOST") && has("SMTP_USER") && has("SMTP_PASS");
+  const test = useMutation({
+    mutationFn: async () => { const r = await fetch("/api/user/email-alerts/test", { method: "POST", credentials: "include" }); const j = await r.json(); if (!r.ok) throw new Error(j.error ?? "Not sent"); return j; },
+    onSuccess: (j: any) => toast({ title: "Test email sent", description: `Check the inbox of ${j.to} (and spam, the first time).` }),
+    onError: (e: Error) => toast({ title: "Test email not sent", description: e.message, variant: "destructive" }),
+  });
+  return (
+    <div>
+      <div className="flex items-center gap-2 mb-1">
+        <Bell className="w-4 h-4 text-amber-600 dark:text-amber-300" />
+        <h2 className="text-base font-semibold">Email alerts</h2>
+      </div>
+      <p className="text-sm text-muted-foreground mb-4">
+        The mailbox the panel sends alerts from (campaign ready for a check, change to approve, something missing, build stopped). Each person switches their own alerts on or off in My account.
+      </p>
+      <div className="grid md:grid-cols-2 gap-4">
+        <IntegrationCard
+          title="Mailbox (SMTP)" icon="✉️"
+          configured={configured}
+          fields={[
+            { envKey: "SMTP_HOST", label: "Mail server", helpText: "Google Workspace / Gmail: smtp.gmail.com" },
+            { envKey: "SMTP_PORT", label: "Port (optional)", helpText: "465 (default) or 587" },
+            { envKey: "SMTP_USER", label: "Email address it sends from", helpText: "e.g. your full digitalrubix.com address" },
+            { envKey: "SMTP_PASS", label: "App password", helpUrl: "https://myaccount.google.com/apppasswords", helpText: "Google: an app password (16 letters), not the normal password. 2-Step Verification must be on." },
+            { envKey: "MAIL_FROM", label: "Sender name (optional)", helpText: "e.g. Digital Rubix Ads <you@digitalrubix.com>" },
+          ]}
+          saved={saved} fromEnv={fromEnv}
+          note="Saved encrypted like the other keys. After saving, send a test email to yourself."
+        />
+        <Card className="border rounded-2xl shadow-2xs">
+          <CardContent className="pt-4 pb-4 space-y-3 text-sm">
+            <div className="font-medium">Check it works</div>
+            <p className="text-muted-foreground">Sends a test email to your own address with the settings saved here.</p>
+            <Button variant="outline" size="sm" onClick={() => test.mutate()} disabled={!configured || test.isPending}>Send me a test email</Button>
+            {!configured && <p className="text-xs text-muted-foreground">Add the mail server, email address and app password first.</p>}
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
 function IntegrationCard({
   title, icon, configured, fields, saved, fromEnv,
   callbackUrls, webhookUrl, note, extraSteps, consoleUrl, sharedNote,
@@ -873,6 +919,9 @@ function IntegrationsTab() {
           Facebook / LinkedIn sign-in is not used (internal tool).
         </p>
       </div>
+
+      {/* ── Email alerts (SMTP) ── */}
+      <EmailSetupCard saved={saved} fromEnv={fromEnv} />
 
       {/* ── Ad Platform OAuth ── */}
       <div>

@@ -46,7 +46,7 @@ function EmailAlertsCard() {
         </div>
         {data.serverReady
           ? <Button variant="outline" size="sm" onClick={() => test.mutate()} disabled={test.isPending}>Send me a test email</Button>
-          : <p className="text-xs text-amber-700 dark:text-amber-300">Email is not set up on the server yet. The admin adds the mailbox settings (SMTP) to the server; until then no emails are sent.</p>}
+          : <p className="text-xs text-amber-700 dark:text-amber-300">Email is not set up yet. The admin adds the mailbox in Administration → Keys &amp; integrations → Email alerts; until then no emails are sent.</p>}
       </CardContent>
     </Card>
   );

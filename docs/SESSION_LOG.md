@@ -648,3 +648,4 @@ broad scopes) with a new classic token with only "repo".
   My account: "Email alerts" card (switch + Send me a test email). Bell: the brain item now only counts improvement
   checks (builds run by themselves). Tested through a local test SMTP server (subject, sender, escaping) and the alert
   query in a rolled-back transaction. Waiting for the owner's SMTP settings.
+- Email setup (19 Dec): Administration → Keys & integrations → Email alerts (SMTP_HOST / PORT / USER / PASS / MAIL_FROM in the encrypted key store, masked, test button); mailer rebuilds its connection when settings change. Server option: scripts/setup-email.sh (asks hidden, writes .env, restarts). Waiting for the owner's app password.

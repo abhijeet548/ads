@@ -499,10 +499,12 @@ const ALLOWED_CRED_KEYS = new Set([
   "MICROSOFT_ADS_CLIENT_ID", "MICROSOFT_ADS_CLIENT_SECRET",
   "OPENAI_API_KEY",
   "PUBLIC_URL",
+  // Email alerts (lib/mailer.ts)
+  "SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS", "MAIL_FROM",
 ]);
 /** Saved in place of a value when a key is removed in the panel: the panel wins over the server file (.env). */
 export const CRED_REMOVED = "__removed__";
-const SECRETISH = /SECRET|TOKEN|PASSWORD|_KEY$|WEBHOOK_ID/;
+const SECRETISH = /SECRET|TOKEN|PASSWORD|_PASS$|_KEY$|WEBHOOK_ID/;
 /** Masked preview: ids show start and end, secrets only the last 4 characters. */
 function maskCred(key: string, v: string): string {
   if (!v) return "";

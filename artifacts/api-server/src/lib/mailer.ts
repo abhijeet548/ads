@@ -7,14 +7,17 @@ import { logger } from "./logger.js";
  * Without them, email is simply off and nothing else changes.
  */
 let transport: Transporter | null = null;
+let transportFor = "";   // settings the cached transport was made with (they can change in Administration)
 
 export function mailEnabled(): boolean {
   return !!(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
 }
 
 function getTransport(): Transporter {
-  if (transport) return transport;
-  const port = Number(process.env.SMTP_PORT ?? 465);
+  const cfg = [process.env.SMTP_HOST, process.env.SMTP_PORT, process.env.SMTP_USER, process.env.SMTP_PASS].join("|");
+  if (transport && transportFor === cfg) return transport;
+  transportFor = cfg;
+  const port = Number(process.env.SMTP_PORT || 465);
   transport = nodemailer.createTransport({
     host: process.env.SMTP_HOST,
     port,

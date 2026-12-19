@@ -598,3 +598,8 @@ broad scopes) with a new classic token with only "repo".
 - Trainer note 3 (19 Dec): official website found automatically (findOfficialSite: candidates, DNS pre-check, 5 at a time, scored, early stop,
   runs alongside research, ~10-15 s). Node's 4-slot DNS pool made 24 parallel fetches time out (sobha.com), which is why it now goes 5 at a time. PIN codes → 5 km radius
   (new tool google_add_radius_targets, step radius_pins, process pinRadiusKm). Cocoa research test: 6 pins → radius, countygroup.in found, 8.2k chars of facts.
+- Price + promotion (19 Dec): google_create_price_extension rewritten to assets (the old version used extension settings, which Google has switched off); new google_create_promotion_extension
+  (money or %, 1,000,000 = 100%). Spec priceItems / promotion → process.ts priceAndPromotion (source check, parseInr) → spec.priceAsset /
+  promotionAsset → steps price / promotion (optional). New brief field typologyPrices (form textarea split by line, CSV column, chat guide).
+  Dummy test: 3 price items + ₹2 Lakh promotion read back from Google, made-up "Penthouse ₹3 Cr" dropped, test campaign removed.
+  Cocoa: no per-BHK prices on cocoacounty.site or countygroup.in (price on request) → needs typologyPrices in the brief.

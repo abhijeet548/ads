@@ -120,7 +120,7 @@ export function applyCompliance(platform: string, brief: Brief, specIn: unknown)
     }
   }
   // P7: a price may appear only when the brief (client / landing page) gives it.
-  const priceProof = `${brief.startingPrice ?? ""} ${brief.offers ?? ""} ${(brief.usps ?? []).join(" ")} ${brief.notes ?? ""}`.toLowerCase().replace(/\s+/g, "");
+  const priceProof = `${brief.startingPrice ?? ""} ${(brief.typologyPrices ?? []).join(" ")} ${brief.offers ?? ""} ${(brief.usps ?? []).join(" ")} ${brief.notes ?? ""}`.toLowerCase().replace(/\s+/g, "");
   for (const { at, value } of copy) {
     for (const m of value.matchAll(/₹\s?[\d.,]+\s?(crores|crore|cr|lakhs|lakh|lacs|lac|l|k)?/gi)) {
       const num = m[0].replace(/[^\d.]/g, "");

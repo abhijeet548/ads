@@ -40,6 +40,14 @@ export const SPEC_SCHEMAS = {
     structuredSnippet: z.object({ header: z.string(), values: z.array(z.string()).min(3).max(10) }).optional(),
     negativeKeywords: z.array(z.string()).max(1500).default([]),
     excludedLocationIds: z.array(z.number().int()).optional(), // set by the engine from the team location plan
+    // Price asset items, prices copied exactly from the landing page / official site / brief; code checks and converts them.
+    priceItems: z.array(z.object({ header: z.string().max(25), description: z.string().max(25), priceText: z.string().max(30) })).max(8).optional(),
+    // Promotion asset: only with a real ₹ or % discount written in the sources (Google refuses one without an amount).
+    promotion: z.object({
+      target: z.string().max(20), offerText: z.string().max(160),
+      moneyOffText: z.string().max(30).optional(), percentOff: z.number().positive().max(100).optional(),
+      promoCode: z.string().max(15).optional(), endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    }).optional(),
   }),
 
   google_pmax: z.object({
@@ -154,7 +162,9 @@ export const SPEC_GUIDE: Record<SpecKind, string> = {
   "sitelinks": [{ "linkText", "finalUrl", "description1"?, "description2"? }],
   "callouts": string[],
   "structuredSnippet"?: { "header": one of "Amenities","Brands","Courses","Degree programs","Destinations","Featured hotels","Insurance coverage","Models","Neighborhoods","Service catalog","Shows","Styles","Types", "values": string[] },
-  "negativeKeywords": string[]
+  "negativeKeywords": string[],
+  "priceItems"?: [{ "header" (≤25, e.g. "3 BHK Apartment"), "description" (≤25, e.g. "2,150 sq.ft"), "priceText" (the price EXACTLY as written in research.pageFacts or the brief, e.g. "₹4 Cr*") }]   // 3-8 items, one per typology / size; only real prices
+  "promotion"?: { "target" (≤20, e.g. "Cocoa 3 BHK"), "offerText" (the offer as the source words it), "moneyOffText"? (e.g. "₹2 Lakh" exactly as written) | "percentOff"? (number), "promoCode"?, "endDate"? (YYYY-MM-DD) }   // only when the sources state a ₹ or % discount
 }`,
   google_pmax: `{ "campaignName", "locationIds": integer[] (from research.geoTargets only), "headlines": string[] (5-15, ≤30), "longHeadlines": string[] (1-5, ≤90), "descriptions": string[] (4-5, ≤90, first ≤60), "searchThemes": string[] (≤80 each) }`,
   google_display: `{ "campaignName", "biddingStrategy": "MAXIMIZE_CLICKS"|"MAXIMIZE_CONVERSIONS"|"MANUAL_CPM", "locationIds": integer[] (from research.geoTargets only), "adGroupName", "cpcBidMicros": integer, "headlines": string[] (1-5, ≤30), "longHeadline": string (≤90), "descriptions": string[] (1-5, ≤90) }`,

@@ -42,6 +42,8 @@ export interface ProcessConfig {
   themeSplit?: boolean;
   /** Radius in km around each PIN code Google cannot target as a place (research.radiusPins). */
   pinRadiusKm?: number;
+  /** Price + promotion assets from the AI's priceItems / promotion, kept only when every amount is in the sources. */
+  priceAndPromotion?: boolean;
   /** Name for competitor campaigns (brief.campaignFocus = competitor). */
   competitorCampaignName?: string;
 }
@@ -99,6 +101,8 @@ export function applyProcess(config: ProcessConfig | undefined, brief: Brief, sp
     spec.radiusKm = config.pinRadiusKm;
     notes.push(`PIN codes targeted as ${config.pinRadiusKm} km radius each (Google has no PIN-code places): ${spec.radiusPins.join(", ")}`);
   }
+
+  if (config.priceAndPromotion) priceAndPromotion(spec, brief, research ?? null, notes);
 
   if (config.themeSplit && builder && projectOnly && groups.length) {
     const moved = themeSplitBrand(groups, brief, builder, projectOnly, base);
@@ -222,4 +226,66 @@ export function themeSplitBrand(groups: any[], brief: Brief, builder: string, pr
   // A group left with no keywords (all were moved) is dropped.
   for (let i = groups.length - 1; i >= 0; i--) if (Array.isArray(groups[i].keywords) && !groups[i].keywords.length) groups.splice(i, 1);
   return moved;
+}
+
+/** "₹4 Cr*" → 40000000, "₹95 Lakh" → 9500000, "Rs 1,25,00,000" → 12500000, "₹2.5 L" → 250000. Null when no amount. */
+export function parseInr(text: string): number | null {
+  const t = text.toLowerCase().replace(/,/g, "");
+  const m = /(\d+(?:\.\d+)?)\s*(crores?|cr|lakhs?|lacs?|lac|l|k|thousand)?\b/.exec(t.replace(/₹|rs\.?|inr/g, " "));
+  if (!m) return null;
+  const n = Number(m[1]);
+  const unit = m[2] ?? "";
+  const mult = /^cr/.test(unit) ? 1e7 : /^(lakh|lac|l$)/.test(unit) ? 1e5 : /^(k|thousand)/.test(unit) ? 1e3 : 1;
+  const v = Math.round(n * mult);
+  return v > 0 ? v : null;
+}
+
+/** "₹ 4 Cr*" and "4 crore" both → "4cr"; used to check an amount is really written in the sources. */
+const amountKey = (text: string) => text.toLowerCase().replace(/,/g, "").replace(/₹|rs\.?|inr|\*|\s+/g, "")
+  .replace(/crores?/g, "cr").replace(/lakhs?|lacs?|lac/g, "l");
+
+function priceAndPromotion(spec: Record<string, any>, brief: Brief, research: Research | null, notes: string[]) {
+  const sources = amountKey([brief.startingPrice, ...(brief.typologyPrices ?? []), brief.offers, ...(brief.usps ?? []), brief.notes, ...(research?.pageFacts ?? []).map((p) => p.text)].filter(Boolean).join(" | "));
+  const url = brief.landingPageUrl;
+  const inSources = (txt: string) => { const k = amountKey(txt).replace(/[^0-9.a-z]/g, ""); return !!k && /\d/.test(k) && sources.includes(k); };
+
+  // The AI left the items out but the brief lists prices per typology: build them from the brief by code.
+  if ((!Array.isArray(spec.priceItems) || spec.priceItems.length < 3) && (brief.typologyPrices?.length ?? 0) >= 3) {
+    spec.priceItems = brief.typologyPrices!.map((line) => {
+      const m = /(₹|rs\.?|inr)?\s*[\d.,]+\s*(crores?|cr|lakhs?|lacs?|lac|l)\b\*?/i.exec(line);
+      const before = (m ? line.slice(0, m.index) : line).replace(/[-–:|]+\s*$/, "").trim();
+      const bhk = /^\s*(\d+(?:\.\d)?\s*bhk(?:\s*\+\s*\w+)?)/i.exec(before);
+      const header = (bhk ? bhk[1] : before).replace(/\s+/g, " ").slice(0, 25) || "Apartment";
+      const description = (bhk ? before.slice(bhk[0].length) : "").replace(/^[\s,-]+/, "").slice(0, 25) || (brief.typology ?? "Apartment").slice(0, 25);
+      return { header, description, priceText: m?.[0] ?? "" };
+    });
+    notes.push("Price items taken from the brief's price per typology.");
+  }
+  if (Array.isArray(spec.priceItems) && spec.priceItems.length) {
+    const kept: { header: string; description: string; price: number; finalUrl: string }[] = [];
+    const dropped: string[] = [];
+    const seen = new Set<string>();
+    for (const it of spec.priceItems as { header: string; description: string; priceText: string }[]) {
+      const price = parseInr(it.priceText ?? "");
+      if (!price || !inSources(it.priceText) || seen.has(it.header.toLowerCase())) { dropped.push(`${it.header} ${it.priceText}`); continue; }
+      seen.add(it.header.toLowerCase());
+      kept.push({ header: it.header.slice(0, 25), description: it.description.slice(0, 25), price, finalUrl: url });
+    }
+    if (kept.length >= 3) {
+      spec.priceAsset = { items: kept.slice(0, 8) };
+      notes.push(`Price asset: ${kept.map((k) => `${k.header} from ₹${k.price.toLocaleString("en-IN")}`).join("; ")}${dropped.length ? ` (left out, price not found on the landing page / official site / brief: ${dropped.join(", ")})` : ""}`);
+    } else notes.push(`Price asset not added: Google needs 3 priced items and only ${kept.length} real price(s) were found on the landing page / official site / brief${dropped.length ? ` (not found: ${dropped.join(", ")})` : ""}. Add "Price per typology" to the brief (e.g. "3 BHK 2,150 sq.ft ₹4 Cr*") to get one.`);
+  } else notes.push("Price asset not added: no prices per typology / size on the landing page, official site or brief.");
+  delete spec.priceItems;
+
+  const p = spec.promotion as { target: string; offerText: string; moneyOffText?: string; percentOff?: number; promoCode?: string; endDate?: string } | undefined;
+  if (p) {
+    const money = p.moneyOffText && inSources(p.moneyOffText) ? parseInr(p.moneyOffText) : null;
+    const pct = !money && p.percentOff && sources.includes(`${p.percentOff}%`) ? p.percentOff : null;
+    if (money || pct) {
+      spec.promotionAsset = { target: p.target.slice(0, 20), finalUrl: url, ...(money ? { moneyOff: money } : { percentOff: pct }), ...(p.promoCode ? { promoCode: p.promoCode } : {}), ...(p.endDate ? { endDate: p.endDate } : {}) };
+      notes.push(`Promotion asset: ${p.target}: ${money ? `₹${money.toLocaleString("en-IN")} off` : `${pct}% off`} (from "${p.offerText.slice(0, 80)}")`);
+    } else notes.push(`Promotion asset not added: "${p.offerText.slice(0, 80)}" has no ₹ or % discount written on the landing page / official site / brief, and Google refuses a promotion without one. The offer stays in the callouts.`);
+  } else notes.push("Promotion asset not added: no ₹ or % discount offer on the landing page, official site or brief (Google needs an amount). Offers like \"First come, first serve\" go in the callouts.");
+  delete spec.promotion;
 }

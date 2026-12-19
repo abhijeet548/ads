@@ -116,6 +116,7 @@ const SEARCH_PROCESS_RULES = [
   "T5 Sitelinks (at least 4, target 6) by property type. Residential: Pricing / Costing (Complete Cost, All Inclusive Prices / Detailed Breakup, Payment Plan), E-Brochure (Plans, Pricing, Amenities / Download Brochure), Floor Plans (Area Clarity, Room Sizes / Living Area Size), Project Overview (Plans, Elevations, Location Map / E-Book Download). Plots: Plot Layout. Commercial: Floor Spaces. The engine points them to the landing page sections #1, #2, #3 ….",
   "T6 Callouts: 10-12 (max 25 chars) for the property type, e.g. Premium Apartments, Prime Location, World Class Amenities, Spacious Rooms, Book a Site Visit, Easy Payment Plan. Only what is true for this project (rule P7). The engine adds the RERA number as a callout when the brief has it.",
   "T7 Settings (engine): Search network only, Display off, location option \"People in, or who show interest in, your targeted locations\" (Google's recommended), audience segments as Observation, AI Max off, campaign goal = Submit lead form (website) only, device bids desktop +5%, mobile +10%, tablet -90%. Display paths site-visit / enquire-now.",
+  "T12 Price + promotion assets: priceItems = one item per typology / size with its price copied exactly from research.pageFacts or the brief (\"3 BHK Apartment\" / \"2,150 sq.ft\" / \"₹4 Cr*\"); Google needs 3-8, code checks each price is in the sources. promotion = any offer the sources state with a ₹ or % discount (e.g. \"₹2 Lakh off on booking\"); offers with no amount (first come first serve, booking open, zero brokerage) go in callouts, because Google refuses a promotion without a discount.",
   "T11 Brand theming (engine re-checks it): keywords naming the builder AND the project (with or without the location) share the core group builder_project; builder + location (no project) is its own group builder_location; project + location (no builder) its own group project_location. Example: vaibhavlaxmi_queens_royale = \"vaibhavlaxmi queens royale\", \"vaibhavlaxmi queens royale chembur\"; vaibhavlaxmi_chembur = \"vaibhavlaxmi chembur\"; queens_royale_chembur = \"queens royale chembur\". Never put these 4 in one ad group.",
   "T8 Bidding (engine): Manual CPC only, max CPC ₹63 per ad group for INR accounts unless the brief gives maxCpc.",
   "T9 Brand assets (engine): business name (the builder; the project for trademark-listed builders), square logo and project photos WITHOUT text. Photos come from this project's panel uploads or, when none, from the project's own landing page (taken automatically; the reviewer checks no text and the RERA QR where needed). Never photos from elsewhere on the internet or from another project. Missing → say so in risks.",
@@ -141,7 +142,7 @@ const googleSearch: PlaybookDefinition = {
       manualCpc: { amount: 63, currency: "INR" },
       displayPaths: ["site-visit", "enquire-now"],
       sitelinkAnchors: true,
-      headlinePins: [1, 2, 3, 1, 2, 3], themeSplit: true, pinRadiusKm: 5,
+      headlinePins: [1, 2, 3, 1, 2, 3], themeSplit: true, pinRadiusKm: 5, priceAndPromotion: true,
       defaultNegatives: true,
       locationPresets: true,
       reraCallout: true,
@@ -222,6 +223,17 @@ const googleSearch: PlaybookDefinition = {
     {
       id: "snippets", title: "Add structured snippet", tool: "google_add_structured_snippets", when: "spec.structuredSnippet", optional: true,
       args: { customerId: G, campaignId: "{{entities.campaignId}}", header: "{{spec.structuredSnippet.header}}", values: "{{spec.structuredSnippet.values}}" },
+    },
+    {
+      id: "price", title: "Add price asset", tool: "google_create_price_extension", when: "spec.priceAsset", optional: true,
+      args: { customerId: G, campaignId: "{{entities.campaignId}}", type: "PRODUCT_TIERS", priceQualifier: "FROM", language: "en", items: "{{spec.priceAsset.items}}" },
+    },
+    {
+      id: "promotion", title: "Add promotion asset", tool: "google_create_promotion_extension", when: "spec.promotionAsset", optional: true,
+      args: {
+        customerId: G, campaignId: "{{entities.campaignId}}", promotionTarget: "{{spec.promotionAsset.target}}", finalUrl: "{{spec.promotionAsset.finalUrl}}",
+        moneyOff: "{{spec.promotionAsset.moneyOff}}", percentOff: "{{spec.promotionAsset.percentOff}}", promotionCode: "{{spec.promotionAsset.promoCode}}", endDate: "{{spec.promotionAsset.endDate}}",
+      },
     },
     {
       id: "call", title: "Add call asset", tool: "google_add_call_extension", when: "brief.phone", optional: true,

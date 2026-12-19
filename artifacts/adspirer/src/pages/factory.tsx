@@ -81,8 +81,8 @@ const NUMBER_FIELDS = new Set(["dailyBudget", "monthlyBudget", "maxCpc"]); // th
 
 // CSV / Excel rows are read and checked on the server (POST /api/agentic/sheet/check), same as the chat's bulk sheet.
 
-const CSV_TEMPLATE = `operation,runId,instruction,campaignType,adAccountId,businessName,product,landingPageUrl,dailyBudget,currency,locations,vertical,reraNumber,reraWebsite,builderName,projectName,sublocation,propertyType,maxCpc,audience,usps,offers,phone,imageUrls,squareImageUrls,logoUrl,metaPageId,leadFormId,pixelId,notes,startingPrice,typology,amenities,nearbyPlaces,whatsappPhone,market
-create,,,google_search,1234567890,Acme Realty,3BHK apartments in Baner Pune,https://acme.example/baner,2000,INR,Pune,real_estate,P52100012345,https://maharera.maharashtra.gov.in,Acme,Baner Heights,Baner,residential,63,Families upgrading to bigger flats,Near metro|Clubhouse,Zero brokerage,+919800000000,,,,,,,,₹1.2 Cr*,3 BHK Apartments,Clubhouse|Pool|Gym,Near metro|Near IT park,+919800000000,india
+const CSV_TEMPLATE = `operation,runId,instruction,campaignType,adAccountId,businessName,product,landingPageUrl,dailyBudget,currency,locations,vertical,reraNumber,reraWebsite,builderName,projectName,sublocation,propertyType,maxCpc,audience,usps,offers,phone,imageUrls,squareImageUrls,logoUrl,metaPageId,leadFormId,pixelId,notes,startingPrice,typology,amenities,nearbyPlaces,whatsappPhone,market,typologyPrices
+create,,,google_search,1234567890,Acme Realty,3BHK apartments in Baner Pune,https://acme.example/baner,2000,INR,Pune,real_estate,P52100012345,https://maharera.maharashtra.gov.in,Acme,Baner Heights,Baner,residential,63,Families upgrading to bigger flats,Near metro|Clubhouse,Zero brokerage,+919800000000,,,,,,,,₹1.2 Cr*,3 BHK Apartments,Clubhouse|Pool|Gym,Near metro|Near IT park,+919800000000,india,3 BHK 1850 sq.ft ₹1.2 Cr*|3 BHK 2100 sq.ft ₹1.4 Cr*|4 BHK 2600 sq.ft ₹1.9 Cr*
 create,,,google_demandgen,1234567890,Acme Realty,3BHK apartments in Baner Pune,https://acme.example/baner,1500,INR,Pune,real_estate,P52100012345,https://maharera.maharashtra.gov.in,Acme,Baner Heights,Baner,residential,,Young families,Near metro,,,https://acme.example/wide.jpg,https://acme.example/square.jpg,https://acme.example/logo.png,,,,,₹1.2 Cr*,3 BHK Apartments,Clubhouse|Pool|Gym,Near metro|Near IT park,+919800000000,india
 create,,,meta_leads,act_1234567890,Acme Realty,3BHK apartments in Baner Pune,https://acme.example/baner,1500,INR,India,real_estate,P52100012345,https://maharera.maharashtra.gov.in,Acme,Baner Heights,Baner,residential,,Families 28-50,Near metro,Site visit offer,,https://acme.example/square.jpg,,,123456789,987654321,,,₹1.2 Cr*,3 BHK Apartments,Clubhouse|Pool|Gym,Near metro|Near IT park,+919800000000,india
 edit,PUT-RUN-ID-HERE,Raise daily budget by 20% and add 5 negative keywords for rentals,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
@@ -967,12 +967,13 @@ const FIELD_LABELS: Record<string, [string, string?]> = {
   startingPrice: ["Starting price", "Exactly as the client says, e.g. ₹1.25 Cr*"], typology: ["Typology", "e.g. 2 & 3 BHK Apartments"],
   amenities: ["Amenities", "Comma separated, e.g. Clubhouse, Pool, Gym"], nearbyPlaces: ["Nearby places", "Comma separated, e.g. 5 min to metro, Near IT park"],
   whatsappPhone: ["WhatsApp number", "For the WhatsApp button (defaults to the phone number)"],
-  officialWebsite: ["Official website", "The builder's own site: the ads take real facts from it and the landing page"], market: ["Market", "india (default) / nri / uae"],
+  officialWebsite: ["Official website", "Optional: the engine finds the builder's own site itself"],
+  typologyPrices: ["Price per typology", "One per line, e.g. 3 BHK 2,150 sq.ft ₹4 Cr* (the price asset needs 3)"], market: ["Market", "india (default) / nri / uae"],
   campaignFocus: ["Campaign focus", "brand (default) / competitor (needs 15+ competitor projects)"],
   startDate: ["Start date", "YYYY-MM-DD"], endDate: ["End date", "YYYY-MM-DD"], notes: ["Anything else the AI should know"], language: ["Ad language", "e.g. en, hi"],
 };
 const BASIC_FIELDS = ["businessName", "product", "landingPageUrl", "dailyBudget", "locations"];
-const OPTIONAL_FIELDS = ["builderName", "projectName", "sublocation", "propertyType", "startingPrice", "typology", "amenities", "nearbyPlaces", "whatsappPhone", "officialWebsite", "market", "campaignFocus", "maxCpc", "vertical", "reraNumber", "reraWebsite", "reraQrOnImages", "audience", "usps", "offers", "phone", "competitors", "monthlyBudget", "language", "startDate", "endDate", "notes"];
+const OPTIONAL_FIELDS = ["builderName", "projectName", "sublocation", "propertyType", "startingPrice", "typology", "amenities", "nearbyPlaces", "whatsappPhone", "officialWebsite", "typologyPrices", "market", "campaignFocus", "maxCpc", "vertical", "reraNumber", "reraWebsite", "reraQrOnImages", "audience", "usps", "offers", "phone", "competitors", "monthlyBudget", "language", "startDate", "endDate", "notes"];
 const LIST_FIELDS = new Set(["locations", "imageUrls", "squareImageUrls", "usps", "competitors", "videoUrls", "amenities", "nearbyPlaces"]);
 
 function BriefForm() {
@@ -996,7 +997,9 @@ function BriefForm() {
       const brief: Record<string, unknown> = { campaignType: type };
       for (const [k, v] of Object.entries(values)) {
         if (!v.trim()) continue;
-        brief[k] = LIST_FIELDS.has(k) ? v.split(",").map((x) => x.trim()).filter(Boolean) : NUMBER_FIELDS.has(k) ? Number(v.replace(/[^\d.]/g, "")) : v.trim();
+        // Prices carry commas (₹1,25,00,000; 2,150 sq.ft): that list splits on new lines or ";" instead.
+        brief[k] = k === "typologyPrices" ? v.split(/\n|;/).map((x) => x.trim()).filter(Boolean)
+          : LIST_FIELDS.has(k) ? v.split(",").map((x) => x.trim()).filter(Boolean) : NUMBER_FIELDS.has(k) ? Number(v.replace(/[^\d.]/g, "")) : v.trim();
       }
       if (account?.currency) brief.currency = account.currency;
       return api("/operations", { method: "POST", body: JSON.stringify({ name: `Form ${new Date().toLocaleString()}`, operations: [{ type: "create", brief }] }) });
@@ -1014,7 +1017,7 @@ function BriefForm() {
     return (
       <label key={f} className="block text-sm">
         <span className="font-medium">{label}{req ? <span className="text-red-600 dark:text-red-300"> *</span> : null}</span>
-        {f === "notes" ? <Textarea className="mt-1" value={values[f] ?? ""} onChange={(e) => set(f, e.target.value)} />
+        {f === "notes" || f === "typologyPrices" ? <Textarea className="mt-1" rows={f === "typologyPrices" ? 3 : undefined} placeholder={f === "typologyPrices" ? "3 BHK 2,150 sq.ft ₹4 Cr*\n4 BHK 2,900 sq.ft ₹5.5 Cr*" : undefined} value={values[f] ?? ""} onChange={(e) => set(f, e.target.value)} />
           : <div className="relative mt-1">
               {isBudget && <span className="pointer-events-none absolute left-3 top-2 text-sm text-muted-foreground">{account?.currency === "INR" || !account ? "₹" : account.currency}</span>}
               <Input className={isBudget ? "pl-8" : undefined} inputMode={isBudget ? "numeric" : undefined} placeholder={hint ?? ""} value={values[f] ?? ""} onChange={(e) => set(f, e.target.value)} />

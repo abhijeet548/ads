@@ -3494,46 +3494,90 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
 
   server.tool(
     "google_create_price_extension",
-    "Add a price extension to a campaign or ad group showcasing products/services with prices. Great for e-commerce and lead-gen advertisers.",
+    "Add a price asset to a campaign: 3-8 items, each a header (e.g. '3 BHK Apartment'), a description (e.g. '2,150 sq.ft') and a price in the account currency (₹4 Cr = 40000000). Created as a Google price asset linked to the campaign.",
     {
       customerId: z.string().optional(),
-      campaignId: z.string().describe("Campaign resource name or numeric ID to attach the price extension to"),
-      priceQualifier: z.enum(["FROM", "UP_TO", "AVERAGE", "NONE"]).default("FROM").describe("How prices are qualified"),
-      language: z.string().default("EN").describe("Language code (e.g. EN, ES, FR)"),
+      campaignId: z.string().describe("Campaign ID (or resource name) to attach the price asset to"),
+      type: z.enum(["PRODUCT_TIERS", "PRODUCT_CATEGORIES", "SERVICES", "SERVICE_TIERS", "SERVICE_CATEGORIES", "BRANDS", "EVENTS", "LOCATIONS", "NEIGHBORHOODS"]).default("PRODUCT_TIERS"),
+      priceQualifier: z.enum(["FROM", "UP_TO", "AVERAGE", "NONE"]).default("FROM").describe("How prices are qualified (real estate: FROM)"),
+      language: z.string().default("en").describe("Language code (e.g. en)"),
       currency: z.string().optional().describe("Currency code; defaults to the ad account's own currency (e.g. INR)"),
       items: z.array(z.object({
-        header: z.string().describe("Item name/header (max 25 chars)"),
-        description: z.string().describe("Item description (max 25 chars)"),
-        priceAmountMicros: z.number().describe("Price in micros of the account currency (e.g. 4500000000 = ₹4,500)"),
-        finalUrl: z.string().describe("Landing page URL for this item"),
+        header: z.string().max(25).describe("Item name (max 25 chars)"),
+        description: z.string().max(25).describe("Item description (max 25 chars)"),
+        price: z.number().positive().optional().describe("Price in the account currency, e.g. 40000000 for ₹4 Cr"),
+        priceAmountMicros: z.number().positive().optional().describe("Or the price in micros"),
+        finalUrl: z.string().url().describe("Landing page URL for this item"),
         unitEnum: z.enum(["PER_HOUR", "PER_DAY", "PER_WEEK", "PER_MONTH", "PER_YEAR", "PER_NIGHT", "UNSPECIFIED"]).default("UNSPECIFIED"),
-      })).min(3).max(8).describe("Price items (3–8 required)"),
+      })).min(3).max(8).describe("Price items (Google needs 3-8)"),
     },
-    async ({ customerId, campaignId, priceQualifier, language, currency: currencyIn, items }) => {
+    async ({ customerId, campaignId, type, priceQualifier, language, currency: currencyIn, items }) => {
       const account = await getGoogleAccount(auth.userId);
       if (!account) return noAccount();
       try {
-        const activeId = customerId ?? account.googleCustomerId ?? "";
-        const cleanId = activeId.replace(/-/g, "");
+        const cleanId = (customerId ?? account.googleCustomerId ?? "").replace(/-/g, "");
         if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
         const currency = currencyIn ?? (await accountCurrency(auth.userId, "google_ads", cleanId)) ?? "INR";
-        const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
+        const login = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const campId = campaignId.startsWith("customers/") ? campaignId : `customers/${cleanId}/campaigns/${campaignId}`;
-        const result = await callGoogleApi(account.accessToken, `customers/${cleanId}/campaignExtensionSettings:mutate`, "POST", {
-          operations: [{
-            create: {
-              campaign: campId, extensionType: "PRICE",
-              extensionFeedItems: items.map(item => ({
-                priceExtensionItem: {
-                  header: item.header, description: item.description,
-                  price: { amountMicros: String(item.priceAmountMicros), currencyCode: currency },
-                  unit: item.unitEnum, finalUrls: [item.finalUrl],
-                }
-              })),
-            }
-          }]
-        }, loginCustomerId) as any;
-        return { content: [{ type: "text" as const, text: JSON.stringify({ created: true, resource_name: result.results?.[0]?.resourceName, items_count: items.length, message: `Price extension with ${items.length} items added to campaign.` }) }] };
+        const offerings = items.map((it) => {
+          const micros = it.priceAmountMicros ?? (it.price !== undefined ? Math.round(it.price * 1_000_000) : undefined);
+          if (!micros) throw new Error(`"${it.header}" has no price`);
+          return { header: it.header, description: it.description, price: { amountMicros: String(micros), currencyCode: currency }, ...(it.unitEnum !== "UNSPECIFIED" ? { unit: it.unitEnum } : {}), finalUrl: it.finalUrl };
+        });
+        const created = await callGoogleApi(account.accessToken, `customers/${cleanId}/assets:mutate`, "POST", { operations: [{ create: {
+          name: `Price: ${items.map((i) => i.header).join(", ").slice(0, 80)} ${Date.now()}`,
+          priceAsset: { type, ...(priceQualifier !== "NONE" ? { priceQualifier } : {}), languageCode: language.toLowerCase(), priceOfferings: offerings },
+        } }] }, login) as any;
+        const assetRn = created.results?.[0]?.resourceName;
+        if (!assetRn) throw new Error("No asset resource name returned");
+        await callGoogleApi(account.accessToken, `customers/${cleanId}/campaignAssets:mutate`, "POST", { operations: [{ create: { campaign: campId, asset: assetRn, fieldType: "PRICE" } }] }, login);
+        return { content: [{ type: "text" as const, text: JSON.stringify({ message: `Price asset with ${items.length} items added to campaign ${campaignId}.`, asset_resource_name: assetRn }) }] };
+      } catch (e: any) {
+        return { content: [{ type: "text" as const, text: formatApiError("Google Ads", e) }], isError: true };
+      }
+    }
+  );
+
+  server.tool(
+    "google_create_promotion_extension",
+    "Add a promotion asset to a campaign. Google needs a real discount: a money amount off (e.g. ₹2 Lakh off) or a percent off. Optional promo code, minimum order, start/end dates. Offers without an amount (first come first serve, booking open) belong in callouts instead.",
+    {
+      customerId: z.string().optional(),
+      campaignId: z.string().describe("Campaign ID (or resource name)"),
+      promotionTarget: z.string().min(1).max(20).describe("What the offer is on, max 20 chars (e.g. 'Cocoa 3 BHK')"),
+      finalUrl: z.string().url().describe("Page the promotion opens"),
+      moneyOff: z.number().positive().optional().describe("Amount off in the account currency (₹2 Lakh = 200000)"),
+      percentOff: z.number().positive().max(100).optional().describe("Percent off, e.g. 5 for 5%"),
+      upTo: z.boolean().default(false).describe("Show as 'Up to' the amount"),
+      promotionCode: z.string().max(15).optional(),
+      startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      language: z.string().default("en"),
+      currency: z.string().optional(),
+    },
+    async ({ customerId, campaignId, promotionTarget, finalUrl, moneyOff, percentOff, upTo, promotionCode, startDate, endDate, language, currency: currencyIn }) => {
+      if (!moneyOff && !percentOff) return { content: [{ type: "text" as const, text: "Google needs a money amount off or a percent off for a promotion. Put offers without an amount in callouts." }], isError: true };
+      const account = await getGoogleAccount(auth.userId);
+      if (!account) return noAccount();
+      try {
+        const cleanId = (customerId ?? account.googleCustomerId ?? "").replace(/-/g, "");
+        if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID set." }], isError: true };
+        const currency = currencyIn ?? (await accountCurrency(auth.userId, "google_ads", cleanId)) ?? "INR";
+        const login = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
+        const campId = campaignId.startsWith("customers/") ? campaignId : `customers/${cleanId}/campaigns/${campaignId}`;
+        const promotionAsset: Record<string, unknown> = {
+          promotionTarget, languageCode: language.toLowerCase(),
+          ...(moneyOff ? { moneyAmountOff: { amountMicros: String(Math.round(moneyOff * 1_000_000)), currencyCode: currency } } : { percentOff: String(Math.round(percentOff! * 10_000)) }),
+          ...(upTo ? { discountModifier: "UP_TO" } : {}),
+          ...(promotionCode ? { promotionCode } : {}),
+          ...(startDate ? { startDate } : {}), ...(endDate ? { endDate } : {}),
+        };
+        const created = await callGoogleApi(account.accessToken, `customers/${cleanId}/assets:mutate`, "POST", { operations: [{ create: { name: `Promotion: ${promotionTarget} ${Date.now()}`, finalUrls: [finalUrl], promotionAsset } }] }, login) as any;
+        const assetRn = created.results?.[0]?.resourceName;
+        if (!assetRn) throw new Error("No asset resource name returned");
+        await callGoogleApi(account.accessToken, `customers/${cleanId}/campaignAssets:mutate`, "POST", { operations: [{ create: { campaign: campId, asset: assetRn, fieldType: "PROMOTION" } }] }, login);
+        return { content: [{ type: "text" as const, text: JSON.stringify({ message: `Promotion "${promotionTarget}" (${moneyOff ? `${currency} ${moneyOff} off` : `${percentOff}% off`}) added to campaign ${campaignId}.`, asset_resource_name: assetRn }) }] };
       } catch (e: any) {
         return { content: [{ type: "text" as const, text: formatApiError("Google Ads", e) }], isError: true };
       }

@@ -142,7 +142,12 @@ export async function executeSteps(opts: {
       }
 
       if (!result.ok) {
-        if (step.optional) { await markDone(doneKey); return; }
+        if (step.optional) {
+          // Not fatal, but never silent: it goes on the reviewer's checklist.
+          entities.buildNotes = [...new Set([...((entities.buildNotes as string[] | undefined) ?? []),
+            `${step.title}${i >= 0 ? ` (${i + 1})` : ""} did not go through: ${result.text.replace(/\s+/g, " ").slice(0, 240)}. Add it in Google Ads or fix and rebuild.`])];
+          await markDone(doneKey); return;
+        }
         // Build steps write to the ad account. Re-running a step is only safe when the platform clearly refused it
         // (rate limit / quota: rule O6 "wait and retry"). After a timeout, dropped connection or 5xx the object may
         // already exist, so the run stops instead of re-sending the create (no duplicates, rule C6).

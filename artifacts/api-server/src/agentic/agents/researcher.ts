@@ -1,3 +1,4 @@
+import { fetchPublicPage } from "../../lib/safeFetch.js";
 import { callTool } from "../toolBridge.js";
 import type { Brief, PlaybookDefinition } from "../types.js";
 import type { Strategy } from "./strategist.js";
@@ -17,6 +18,8 @@ export interface Research {
   /** Meta location keys for the brief's places (cities / regions / countries). Optional: older runs lack it. */
   metaLocations?: { key: string; name: string; type: string; region?: string; countryCode?: string }[];
   warnings: string[];
+  /** Real facts for the ad text: readable text of the landing page and the official website (optional: older runs lack it). */
+  pageFacts?: { url: string; title: string; text: string }[];
   /** Account conversion data (B1/B2/B5), filled by the pipeline after research. */
   tracking?: import("../accountChecks.js").TrackingHealth;
 }
@@ -54,7 +57,11 @@ export async function runResearch(userId: string, brief: Brief, strategy: Strate
     const excluded = new Set(exc.hits.map((h) => h.id));
     out.locationPlan = { include: inc.hits.filter((h) => !excluded.has(h.id)), exclude: exc.hits, unresolved: [...inc.unresolved, ...exc.unresolved], presets: plan.presets, market: marketOf(brief) };
     await log("google_list_geo_targets (team location plan)", out.locationPlan);
-    if (out.locationPlan.unresolved.length) out.warnings.push(`Google did not recognise these places (left out): ${out.locationPlan.unresolved.join(", ")}`);
+    const pins = out.locationPlan.unresolved.filter((x) => /^\d{6}$/.test(x.trim()));
+    const names = out.locationPlan.unresolved.filter((x) => !pins.includes(x));
+    // Google Ads has no Indian PIN-code places (checked in its place list), so PIN codes can never be targeted.
+    if (pins.length) out.warnings.push(`PIN codes ${pins.join(", ")}: Google Ads cannot target Indian PIN codes, so they were left out. The ads cover the city / sector places instead; for a tighter area add a radius (e.g. 5-10 km around the project) in Google Ads → Locations.`);
+    if (names.length) out.warnings.push(`Google did not recognise these places (left out): ${names.join(", ")}`);
     if (!out.locationPlan.include.length) out.warnings.push(`No Google geo targets found for: ${brief.locations.join(", ")}`);
   } else if (def.research.googleGeo || def.research.googleKeywords) {
     const geo = await callTool(ctx, "google_list_geo_targets", { locationNames: brief.locations });
@@ -103,5 +110,27 @@ export async function runResearch(userId: string, brief: Brief, strategy: Strate
     await log("meta_search_targeting (locations)", { places: brief.locations, found: out.metaLocations!.length });
   }
 
+  await addPageFacts(brief, out, log);
   return out;
+}
+
+/**
+ * Real facts for the descriptions (amenities, specs, location advantages, offers): the landing page and the builder's
+ * official site. Google gives no API for other advertisers' ad text, so these are the sources. Also used when a
+ * revision re-uses older research that has none.
+ */
+export async function addPageFacts(brief: Brief, out: Research, log?: (msg: string, data?: unknown) => Promise<void>): Promise<void> {
+  const pages = [brief.landingPageUrl, brief.officialWebsite].filter((u): u is string => !!u);
+  out.pageFacts = (await Promise.all(pages.map(async (u) => {
+    try { const p = await fetchPublicPage(u, 6000); return { url: p.url, title: p.title, text: decodeEntities(p.text).replace(/-->|<!--/g, " ").replace(/\s+/g, " ").trim() }; }
+    catch (e) { out.warnings = [...(out.warnings ?? []), `Could not read ${u} for ad facts: ${(e as Error).message.slice(0, 120)}`]; return null; }
+  }))).filter((x): x is { url: string; title: string; text: string } => !!x && x.text.length > 80);
+  if (out.pageFacts.length && log) await log(`Read ${out.pageFacts.map((p) => new URL(p.url).hostname).join(" + ")} for ad facts (${out.pageFacts.reduce((a, p) => a + p.text.length, 0)} characters)`);
+}
+
+/** "&amp;" → "&", "&#9990;" → its character, "&bull;" → "•" (page text for the AI). */
+function decodeEntities(t: string): string {
+  const named: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", bull: "•", rsquo: "'", lsquo: "'", ldquo: '"', rdquo: '"', ndash: "-", mdash: "-", hellip: "...", rupee: "₹" };
+  return t.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&([a-z]+);/gi, (m, n) => named[n.toLowerCase()] ?? m);
 }

@@ -84,6 +84,7 @@ export const BriefSchema = z.object({
   nearbyPlaces: z.array(z.string()).optional(),    // e.g. ["5 min to Hitec City", "Near Metro"]
   market: z.enum(["india", "nri", "uae"]).optional(), // nri = one NRI campaign (all NRI countries, India excluded); uae = Dubai/UAE project
   campaignFocus: z.enum(["brand", "competitor"]).optional(), // competitor = only when the user asks; needs 15+ competitor projects
+  officialWebsite: z.string().url().optional(),    // builder's official site: the engine reads it (and the landing page) for real ad facts
   whatsappPhone: z.string().optional(),            // WhatsApp number for the message asset (defaults to phone)
   conversionTracking: z.boolean().optional(),
   // Free-form notes the trainer/user wants honoured

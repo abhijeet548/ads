@@ -37,7 +37,7 @@ const ALIASES: Record<string, string> = {
   videourls: "videoUrls", youtubevideourl: "youtubeVideoUrl", metapageid: "metaPageId", pageid: "metaPageId", leadformid: "leadFormId",
   pixelid: "pixelId", language: "language", objective: "objective", notes: "notes", competitors: "competitors",
   startingprice: "startingPrice", price: "startingPrice", typology: "typology", bhk: "typology", amenities: "amenities",
-  nearbyplaces: "nearbyPlaces", nearby: "nearbyPlaces", market: "market", campaignfocus: "campaignFocus", whatsapp: "whatsappPhone", whatsappphone: "whatsappPhone",
+  nearbyplaces: "nearbyPlaces", nearby: "nearbyPlaces", market: "market", campaignfocus: "campaignFocus", whatsapp: "whatsappPhone", whatsappphone: "whatsappPhone", officialwebsite: "officialWebsite", builderwebsite: "officialWebsite", officialsite: "officialWebsite",
   conversiontracking: "conversionTracking", startdate: "startDate", enddate: "endDate", allowduplicate: "allowDuplicate",
 };
 const keyOf = (h: string) => ALIASES[h.toLowerCase().replace(/[\s_\-.]/g, "")] ?? h.trim();
@@ -65,6 +65,7 @@ export const SHEET_FIELDS: { key: string; label: string }[] = [
   { key: "amenities", label: "Amenities (| between)" }, { key: "nearbyPlaces", label: "Nearby places (| between)" },
   { key: "market", label: "Market (india / nri / uae)" }, { key: "campaignFocus", label: "Campaign focus (brand / competitor)" },
   { key: "whatsappPhone", label: "WhatsApp number" },
+  { key: "officialWebsite", label: "Official website" },
   { key: "conversionTracking", label: "Conversion tracking (yes/no)" }, { key: "startDate", label: "Start date" }, { key: "endDate", label: "End date" },
   { key: "allowDuplicate", label: "Allow duplicate (yes/no)" }, { key: "notes", label: "Notes" },
 ];
@@ -84,7 +85,7 @@ const GUESS: [RegExp, string][] = [
   [/logo/, "logoUrl"], [/square/, "squareImageUrls"], [/youtube/, "youtubeVideoUrl"], [/video/, "videoUrls"], [/image|creative|banner|landscape/, "imageUrls"],
   [/url|link|website|landing|^site$|web ?page/, "landingPageUrl"],
   [/city|cities|location|geo|area|region|state|pincode|pin code/, "locations"],
-  [/whatsapp/, "whatsappPhone"], [/phone|mobile|contact/, "phone"], [/amenit/, "amenities"], [/nearby|near by|connectivity|landmark/, "nearbyPlaces"],
+  [/whatsapp/, "whatsappPhone"], [/official.*(site|web)|builder.*(site|web)/, "officialWebsite"], [/phone|mobile|contact/, "phone"], [/amenit/, "amenities"], [/nearby|near by|connectivity|landmark/, "nearbyPlaces"],
   [/starting ?price|^price|price ?start|cost/, "startingPrice"], [/typolog|bhk|configuration|unit type/, "typology"], [/usp|highlight|feature/, "usps"], [/offer|discount|scheme offer/, "offers"],
   [/audience|target|persona/, "audience"], [/lead ?form/, "leadFormId"], [/page ?id|fb ?page|facebook ?page/, "metaPageId"], [/pixel/, "pixelId"],
   [/language|^lang$/, "language"], [/objective|goal/, "objective"], [/competitor/, "competitors"], [/tracking/, "conversionTracking"],

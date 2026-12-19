@@ -587,3 +587,11 @@ broad scopes) with a new classic token with only "repo".
   runId (full or 8 chars) and up to 20 tasks, and says independent tasks can run in parallel; (4) landing-page photos download 6 at a time;
   (5) builder runs forEach items 4 at a time (AGENTIC_BUILD_PARALLEL), saves serialized as snapshots (resume-safe), CONCURRENT_MODIFICATION retried.
   Dummy-account test, 6 ad groups: 19.7 s → 10.5 s, every keyword and ad in the right group, test campaigns removed.
+- Cocoa review fixes (19 Dec): (1) Descriptions: the ad writer never saw the landing page. Research now reads the landing page + new brief field
+  officialWebsite (pageFacts, HTML entities decoded); it is also added at compose time for revisions/copies. The composer gets a D1-D4 template
+  (every one names the project, real facts only, no filler), and compliance errors on any description without the project name. Google has no API for
+  other advertisers' ad text, so competitor ads are not read (scraping Google results breaks its terms). (2) Photos: both projects' sites share
+  files (gal-4.jpg), and landing-media reuse picked the Queens Royale copies, which the project check refused; reuse is now per project. Brand assets
+  (business name + logo + images) crashed on one null photo; nulls are now skipped. Optional steps that fail go on the checklist, and the post-build check no longer
+  says "everything built as planned" when they did. (3) Call asset: the number goes in without +91 (nationalPhone, also used for WhatsApp); checked on the dummy account.
+  WhatsApp WAS on the Cocoa campaign (Message asset, under review). PIN codes: Google Ads has no Indian PIN-code places; a clear warning suggests a radius.

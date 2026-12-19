@@ -966,12 +966,13 @@ const FIELD_LABELS: Record<string, [string, string?]> = {
   maxCpc: ["Max cost per click", "e.g. 63 (team default for Google Search)"],
   startingPrice: ["Starting price", "Exactly as the client says, e.g. ₹1.25 Cr*"], typology: ["Typology", "e.g. 2 & 3 BHK Apartments"],
   amenities: ["Amenities", "Comma separated, e.g. Clubhouse, Pool, Gym"], nearbyPlaces: ["Nearby places", "Comma separated, e.g. 5 min to metro, Near IT park"],
-  whatsappPhone: ["WhatsApp number", "For the WhatsApp button (defaults to the phone number)"], market: ["Market", "india (default) / nri / uae"],
+  whatsappPhone: ["WhatsApp number", "For the WhatsApp button (defaults to the phone number)"],
+  officialWebsite: ["Official website", "The builder's own site: the ads take real facts from it and the landing page"], market: ["Market", "india (default) / nri / uae"],
   campaignFocus: ["Campaign focus", "brand (default) / competitor (needs 15+ competitor projects)"],
   startDate: ["Start date", "YYYY-MM-DD"], endDate: ["End date", "YYYY-MM-DD"], notes: ["Anything else the AI should know"], language: ["Ad language", "e.g. en, hi"],
 };
 const BASIC_FIELDS = ["businessName", "product", "landingPageUrl", "dailyBudget", "locations"];
-const OPTIONAL_FIELDS = ["builderName", "projectName", "sublocation", "propertyType", "startingPrice", "typology", "amenities", "nearbyPlaces", "whatsappPhone", "market", "campaignFocus", "maxCpc", "vertical", "reraNumber", "reraWebsite", "reraQrOnImages", "audience", "usps", "offers", "phone", "competitors", "monthlyBudget", "language", "startDate", "endDate", "notes"];
+const OPTIONAL_FIELDS = ["builderName", "projectName", "sublocation", "propertyType", "startingPrice", "typology", "amenities", "nearbyPlaces", "whatsappPhone", "officialWebsite", "market", "campaignFocus", "maxCpc", "vertical", "reraNumber", "reraWebsite", "reraQrOnImages", "audience", "usps", "offers", "phone", "competitors", "monthlyBudget", "language", "startDate", "endDate", "notes"];
 const LIST_FIELDS = new Set(["locations", "imageUrls", "squareImageUrls", "usps", "competitors", "videoUrls", "amenities", "nearbyPlaces"]);
 
 function BriefForm() {

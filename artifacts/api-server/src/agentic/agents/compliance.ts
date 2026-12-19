@@ -138,6 +138,11 @@ export function applyCompliance(platform: string, brief: Brief, specIn: unknown)
       if (h.length && projectWords.length && !projectWords.some((w) => h[0].toLowerCase().includes(w))) errors.push(`adGroups[${i}].rsa.headlines[0] (H1, pinned 1st) must be developer + project name, e.g. "${blocked ? "" : `${brief.builderName ?? brief.businessName} `}${brief.projectName ?? brief.product}"`);
       if (h.length >= 6 && ![h[2], h[5]].every((x) => /₹|price|cost/i.test(x ?? ""))) errors.push(`adGroups[${i}].rsa: H3 and H6 (pinned 3rd) must be pricing headlines${price ? ` with ${price}` : ' (no price given: price-intent text such as "Get the Price List")'}`);
       if (price && g.rsa?.descriptions?.[0] && !/₹/.test(g.rsa.descriptions[0])) errors.push(`adGroups[${i}].rsa.descriptions[0] (D1) must carry developer + project + typology + price ${price} + location`);
+      // Trainer: every description names the project (not only D1); generic lines without it are refused.
+      const projWords = (brief.projectName ?? brief.product ?? "").toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3);
+      if (projWords.length) (g.rsa?.descriptions ?? []).forEach((d, k) => {
+        if (!projWords.some((w) => d.toLowerCase().includes(w))) errors.push(`adGroups[${i}].rsa.descriptions[${k}] (D${k + 1}) must name the project "${brief.projectName ?? brief.product}" and carry a real fact from the landing page / official website`);
+      });
       const dki = h.filter((x) => /\{keyword:/i.test(x)).length;
       if (dki > 1) errors.push(`adGroups[${i}].rsa.headlines: at most one {KeyWord:...} headline (H4)`);
     });

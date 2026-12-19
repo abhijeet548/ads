@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { db, chatFiles } from "@workspace/db";
 import { fetchPublicBytes, fetchPublicPage } from "../lib/safeFetch.js";
 import { PUBLIC_UPLOADS } from "./chat/assistant.js";
@@ -40,7 +40,10 @@ export interface LandingMedia { landscape: string[]; square: string[]; logo: str
 
 /** Saves a (cropped) picture as a Library file of this project, so the reviewer and the media guard see it. Reused on re-runs. */
 async function store(userId: string, project: string | null, name: string, buf: Buffer): Promise<string> {
-  const [hit] = await db.select().from(chatFiles).where(and(eq(chatFiles.userId, userId), eq(chatFiles.name, name), eq(chatFiles.size, buf.length))).limit(1);
+  // Reuse only this project's own copy: two projects' sites often share the same photo files (gal-4.jpg), and a copy
+  // tagged for another project is refused by the project check at build time.
+  const [hit] = await db.select().from(chatFiles).where(and(eq(chatFiles.userId, userId), eq(chatFiles.name, name), eq(chatFiles.size, buf.length),
+    project ? eq(chatFiles.project, project) : isNull(chatFiles.project))).limit(1);
   if (hit?.publicUrl) return hit.publicUrl;
   const storedName = `${randomUUID().replace(/-/g, "")}.jpg`;
   await fs.mkdir(PUBLIC_UPLOADS, { recursive: true });

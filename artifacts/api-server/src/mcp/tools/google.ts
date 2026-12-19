@@ -31,6 +31,16 @@ async function getGoogleAccount(userId: string) {
  * When accessing a client account managed by an MCC, the Google Ads API requires
  * the login-customer-id header set to the MCC ID, not the client account ID.
  */
+/** National number for Google's phone fields: digits only, the country code taken off (+91 98… → 98…, 098… → 98…). */
+export function nationalPhone(raw: string, countryCode: string): string {
+  let d = raw.replace(/[^\d]/g, "");
+  const cc: Record<string, string> = { IN: "91", AE: "971", US: "1", GB: "44", SG: "65", AU: "61", CA: "1", SA: "966", QA: "974" };
+  const p = cc[countryCode.toUpperCase()];
+  if (p && d.startsWith(p) && d.length > p.length + 6) d = d.slice(p.length);
+  if (countryCode.toUpperCase() === "IN") d = d.replace(/^0(?=\d{10}$)/, "");
+  return d;
+}
+
 type Device = "MOBILE" | "TABLET" | "DESKTOP";
 /** Google's fixed device criterion ids on every campaign. */
 const DEVICE_CRITERION: Record<Device, number> = { MOBILE: 30001, TABLET: 30002, DESKTOP: 30000 };
@@ -1440,10 +1450,13 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       campaignId: z.string().describe("Campaign ID"),
       businessName: z.string().max(25).optional().describe("Business name, max 25 characters"),
       logoAssetResourceName: z.string().optional().describe("Image asset resource name of the square (1:1) logo"),
-      imageAssetResourceNames: z.array(z.string()).max(20).optional().describe("Image asset resource names (square 1:1 or landscape 1.91:1, no text on the image)"),
-      landscapeAssetResourceNames: z.array(z.string()).max(20).optional().describe("More image asset resource names (landscape 1.91:1); added the same way"),
+      imageAssetResourceNames: z.array(z.string().nullable()).max(20).optional().describe("Image asset resource names (square 1:1 or landscape 1.91:1, no text on the image)"),
+      landscapeAssetResourceNames: z.array(z.string().nullable()).max(20).optional().describe("More image asset resource names (landscape 1.91:1); added the same way"),
     },
-    async ({ customerId, campaignId, businessName, logoAssetResourceName, imageAssetResourceNames, landscapeAssetResourceNames }) => {
+    async ({ customerId, campaignId, businessName, logoAssetResourceName, imageAssetResourceNames: imgIn, landscapeAssetResourceNames: landIn }) => {
+      // A photo whose upload failed arrives as null: skip it, add the rest (one bad photo must not drop the logo and name).
+      const imageAssetResourceNames = imgIn?.filter((x): x is string => !!x);
+      const landscapeAssetResourceNames = landIn?.filter((x): x is string => !!x);
       const account = await getGoogleAccount(auth.userId);
       if (!account) return noAccount();
       try {
@@ -1514,10 +1527,12 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     {
       customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
       campaignId: z.string().describe("Campaign ID to add the call extension to"),
-      phoneNumber: z.string().describe("Phone number in E.164 format e.g. +919326939713"),
+      phoneNumber: z.string().describe("Phone number, e.g. 9326939713 (a +91 / country code is taken off; the country goes in countryCode)"),
       countryCode: z.string().default("IN").describe("Two-letter country code e.g. IN, US, AE"),
     },
-    async ({ customerId, campaignId, phoneNumber, countryCode }) => {
+    async ({ customerId, campaignId, phoneNumber: rawPhone, countryCode }) => {
+      // Team rule: the number without the country code (+91), the country is set separately.
+      const phoneNumber = nationalPhone(rawPhone, countryCode);
       const account = await getGoogleAccount(auth.userId);
       if (!account) return noAccount();
       try {
@@ -1560,7 +1575,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         const cleanId = activeId.replace(/-/g, "");
         if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set. Use google_switch_account first." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
-        const digits = phoneNumber.replace(/[^\d]/g, "").replace(countryCode === "IN" ? /^91(?=\d{10}$)/ : /^$/, "");
+        const digits = nationalPhone(phoneNumber, countryCode);
         const info = { countryCode, phoneNumber: digits };
         const create = (withCta: boolean) => ({ name: `${provider === "WHATSAPP" ? "WhatsApp" : "SMS"}: ${digits} ${Date.now()}`, type: "BUSINESS_MESSAGE",
           businessMessageAsset: {

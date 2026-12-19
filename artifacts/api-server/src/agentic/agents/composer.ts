@@ -37,7 +37,8 @@ ${def.validation.bannedPhrases.length ? `- Never use: ${def.validation.bannedPhr
 ${opts.platform === "google_ads" ? "- Google editorial: no emoji, no ALL-CAPS words, no repeated punctuation, no '!' in headlines/callouts/sitelinks, no phone numbers in text." : "- Meta: emojis and line breaks are fine in primary text; no bold/HTML."}
 - No claims (#1, cheapest, guaranteed, % returns, better/cheaper than) unless the brief states them; never name competitors.
 ${brief.reraNumber && opts.platform !== "google_ads" ? `- Mention the RERA number ${brief.reraNumber} in the primary text where it fits.` : ""}
-- Never use the words home, homes, house or houses (team rule). Prices only from brief.startingPrice / offers, written exactly as given. Never put 8+ digits in a row in ad text (headlines, descriptions, callouts, sitelinks): Google refuses it as a phone number, so write "RERA Registered" and leave long RERA numbers to the landing page.
+${opts.platform === "google_ads" && (brief.vertical ?? "").toLowerCase().replace(/[\s-]/g, "_") === "real_estate" ? `- DESCRIPTIONS (each max 90 chars, EVERY one names the project "${brief.projectName ?? brief.product}"): D1 developer + project + typology + price + location; D2 project + 2-3 real amenities or specifications; D3 project + a real location advantage (named roads, metro, schools, offices, malls, travel minutes); D4 project + an offer, payment plan, possession or construction status + a call to action. Take the facts from research.pageFacts (the landing page and official website) and the brief, nowhere else. Never generic filler ("Enquire now for location details", "instant callback", "get brochure today") in place of a fact.
+` : ""}- Never use the words home, homes, house or houses (team rule). Prices only from brief.startingPrice / offers, written exactly as given. Never put 8+ digits in a row in ad text (headlines, descriptions, callouts, sitelinks): Google refuses it as a phone number, so write "RERA Registered" and leave long RERA numbers to the landing page.
 ${opts.knowledge ? `\nAPPROVED KNOWLEDGE (trainer-approved datasets — follow it):\n${opts.knowledge}` : ""}`;
 
   const researchForPrompt = {
@@ -46,6 +47,7 @@ ${opts.knowledge ? `\nAPPROVED KNOWLEDGE (trainer-approved datasets — follow i
     metaInterests: research.metaInterests.slice(0, 40),
     ...(research.metaLocations ? { metaLocations: research.metaLocations.slice(0, 40) } : {}),
     warnings: research.warnings,
+    ...(research.pageFacts?.length ? { pageFacts: research.pageFacts } : {}),
     // Real account conversion data: choose bidding from the approved table (B1/B2), never from instinct.
     accountTracking: research.tracking ?? null,
     ...(research.locationPlan ? { locationPlan: `The engine targets ${research.locationPlan.include.length} team places and excludes ${research.locationPlan.exclude.length}: put any ids from geoTargets in locationIds, they are replaced by code.` } : {}),

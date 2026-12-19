@@ -7,7 +7,7 @@ import { enqueue, type Job } from "./queue.js";
 import { getPlaybookById } from "./playbooks/store.js";
 import { BriefSchema, fillBriefAliases, type Brief, type Entities, type PlaybookDefinition, type Stage } from "./types.js";
 import { runStrategist, type Strategy } from "./agents/strategist.js";
-import { runResearch, type Research } from "./agents/researcher.js";
+import { addPageFacts, runResearch, type Research } from "./agents/researcher.js";
 import { runComposer } from "./agents/composer.js";
 import { missingBriefFields, validateSpec } from "./agents/validator.js";
 import { applyCompliance } from "./agents/compliance.js";
@@ -177,9 +177,15 @@ export async function processJob(job: Job): Promise<void> {
     }
 
     case "compose": {
+      // Revisions / copies re-use older research: give the writer the site facts if they are missing.
+      const research = (run.research ?? { geoTargets: [], keywordIdeas: [], metaInterests: [], warnings: [] }) as Research;
+      if (!research.pageFacts && run.platform === "google_ads") {
+        await addPageFacts(brief, research, (m) => log("info", m));
+        await updateRun(run.id, { research: research as never });
+      }
       const { spec, usage } = await runComposer({
         userId: run.userId, runId: run.id, platform: run.platform, knowledge: await knowledge(), brief, def,
-        strategy: run.strategy as Strategy, research: run.research as Research,
+        strategy: run.strategy as Strategy, research,
         reviewerNotes: run.reviewNotes, previousSpec: run.spec,
         onAttempt: async (attempt, errors) => {
           if (errors.length) await log("validation", `Composer attempt ${attempt}: ${errors.length} issue(s), self-repairing`, errors);
@@ -299,7 +305,9 @@ export async function processJob(job: Job): Promise<void> {
         if (snap) entities = { ...entities, __snapshot: snap };
         if (verification.checked) {
           if (!verification.campaignFound || !verification.paused) await log("error", "Post-build check: campaign missing or not paused", verification);
-          if (verification.complete) await log("info", "Post-build check: everything built as planned", verification.found);
+          const notes = (entities.buildNotes as string[] | undefined) ?? [];
+          if (verification.complete && !notes.length) await log("info", "Post-build check: everything built as planned", verification.found);
+          else if (verification.complete) await log("error", `Post-build check: built, but ${notes.length} item(s) did not go through (on your checklist): ${notes.slice(0, 5).join(" | ").slice(0, 900)}`, verification.found);
           else await log("error", `Post-build check: PARTIAL build — ${(verification.gaps ?? []).join("; ")}`, verification);
         }
         const preflight = await runPreflight({ ...fresh, createdEntities: entities });

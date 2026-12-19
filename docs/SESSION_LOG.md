@@ -595,3 +595,6 @@ broad scopes) with a new classic token with only "repo".
   (business name + logo + images) crashed on one null photo; nulls are now skipped. Optional steps that fail go on the checklist, and the post-build check no longer
   says "everything built as planned" when they did. (3) Call asset: the number goes in without +91 (nationalPhone, also used for WhatsApp); checked on the dummy account.
   WhatsApp WAS on the Cocoa campaign (Message asset, under review). PIN codes: Google Ads has no Indian PIN-code places; a clear warning suggests a radius.
+- Trainer note 3 (19 Dec): official website found automatically (findOfficialSite: candidates, DNS pre-check, 5 at a time, scored, early stop,
+  runs alongside research, ~10-15 s). Node's 4-slot DNS pool made 24 parallel fetches time out (sobha.com), which is why it now goes 5 at a time. PIN codes → 5 km radius
+  (new tool google_add_radius_targets, step radius_pins, process pinRadiusKm). Cocoa research test: 6 pins → radius, countygroup.in found, 8.2k chars of facts.

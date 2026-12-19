@@ -1,3 +1,4 @@
+import { resolve4 as dnsResolve } from "dns/promises";
 import { fetchPublicPage } from "../../lib/safeFetch.js";
 import { callTool } from "../toolBridge.js";
 import type { Brief, PlaybookDefinition } from "../types.js";
@@ -11,6 +12,8 @@ import { locationPlan, marketOf } from "../playbooks/presets.js";
 
 export interface Research {
   /** Team location presets resolved to Google IDs (agents/process.ts forces them into the spec). */
+  /** 6-digit PIN codes Google cannot target as places: the engine adds a radius around each instead. */
+  radiusPins?: string[];
   locationPlan?: { include: { name: string; id: number }[]; exclude: { name: string; id: number }[]; unresolved: string[]; presets: string[]; market: string };
   geoTargets: { criteria_id: number; name: string; canonical_name?: string; country_code?: string; target_type?: string }[];
   keywordIdeas: { keyword: string; avgMonthlySearches: number; competition: string; suggestedBidMicros: number }[];
@@ -20,6 +23,8 @@ export interface Research {
   warnings: string[];
   /** Real facts for the ad text: readable text of the landing page and the official website (optional: older runs lack it). */
   pageFacts?: { url: string; title: string; text: string }[];
+  /** The builder's official site the engine found (verified by opening it). */
+  officialWebsite?: string;
   /** Account conversion data (B1/B2/B5), filled by the pipeline after research. */
   tracking?: import("../accountChecks.js").TrackingHealth;
 }
@@ -28,6 +33,8 @@ export async function runResearch(userId: string, brief: Brief, strategy: Strate
   log: (msg: string, data?: unknown) => Promise<void>): Promise<Research> {
   const out: Research = { geoTargets: [], keywordIdeas: [], metaInterests: [], metaLocations: [], warnings: [] };
   const ctx = { userId, allowGoLive: false };
+  // Site facts + official-site search run alongside the keyword / place research (they only read public pages).
+  const facts = addPageFacts(brief, out, log, strategy.officialWebsite).catch((e) => { out.warnings.push(`Ad facts not read: ${(e as Error).message.slice(0, 120)}`); });
 
   if ((def.research.googleGeo || def.research.googleKeywords) && (def.defaults as { process?: { locationPresets?: boolean } }).process?.locationPresets) {
     // Team presets (city sets, one NRI list, Dubai include/exclude) + the strategist's extra places, each resolved by Google.
@@ -59,8 +66,10 @@ export async function runResearch(userId: string, brief: Brief, strategy: Strate
     await log("google_list_geo_targets (team location plan)", out.locationPlan);
     const pins = out.locationPlan.unresolved.filter((x) => /^\d{6}$/.test(x.trim()));
     const names = out.locationPlan.unresolved.filter((x) => !pins.includes(x));
-    // Google Ads has no Indian PIN-code places (checked in its place list), so PIN codes can never be targeted.
-    if (pins.length) out.warnings.push(`PIN codes ${pins.join(", ")}: Google Ads cannot target Indian PIN codes, so they were left out. The ads cover the city / sector places instead; for a tighter area add a radius (e.g. 5-10 km around the project) in Google Ads → Locations.`);
+    // Google Ads has no Indian PIN-code places, so each included PIN code becomes a radius around it (Google places the
+    // code itself; checked: 122002 → Gurugram). The size is the playbook's pinRadiusKm (default 5 km).
+    out.radiusPins = [...new Set(inc.unresolved.filter((x) => /^\d{6}$/.test(x.trim())).map((x) => x.trim()))];
+    if (pins.length) out.warnings.push(`PIN codes ${pins.join(", ")}: Google Ads has no PIN-code places, so each is targeted as a radius around the code instead.`);
     if (names.length) out.warnings.push(`Google did not recognise these places (left out): ${names.join(", ")}`);
     if (!out.locationPlan.include.length) out.warnings.push(`No Google geo targets found for: ${brief.locations.join(", ")}`);
   } else if (def.research.googleGeo || def.research.googleKeywords) {
@@ -110,7 +119,7 @@ export async function runResearch(userId: string, brief: Brief, strategy: Strate
     await log("meta_search_targeting (locations)", { places: brief.locations, found: out.metaLocations!.length });
   }
 
-  await addPageFacts(brief, out, log);
+  await facts;
   return out;
 }
 
@@ -119,8 +128,16 @@ export async function runResearch(userId: string, brief: Brief, strategy: Strate
  * official site. Google gives no API for other advertisers' ad text, so these are the sources. Also used when a
  * revision re-uses older research that has none.
  */
-export async function addPageFacts(brief: Brief, out: Research, log?: (msg: string, data?: unknown) => Promise<void>): Promise<void> {
-  const pages = [brief.landingPageUrl, brief.officialWebsite].filter((u): u is string => !!u);
+export async function addPageFacts(brief: Brief, out: Research, log?: (msg: string, data?: unknown) => Promise<void>, suggestedSite?: string): Promise<void> {
+  // Nobody types the builder's site: find it (AI suggestion, links on the landing page, the usual domain names) and keep
+  // only a page that names the builder and talks about projects.
+  let official = brief.officialWebsite;
+  if (!official && (brief.builderName || brief.businessName)) {
+    official = (await findOfficialSite(brief, suggestedSite)) ?? undefined;
+    if (official) { out.officialWebsite = official; if (log) await log(`Found the builder's official website: ${official}`); }
+    else out.warnings = [...(out.warnings ?? []), `Builder's official website not found automatically: the ad facts come from the landing page only.`];
+  }
+  const pages = [brief.landingPageUrl, official].filter((u): u is string => !!u);
   out.pageFacts = (await Promise.all(pages.map(async (u) => {
     try { const p = await fetchPublicPage(u, 6000); return { url: p.url, title: p.title, text: decodeEntities(p.text).replace(/-->|<!--/g, " ").replace(/\s+/g, " ").trim() }; }
     catch (e) { out.warnings = [...(out.warnings ?? []), `Could not read ${u} for ad facts: ${(e as Error).message.slice(0, 120)}`]; return null; }
@@ -133,4 +150,76 @@ function decodeEntities(t: string): string {
   const named: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", bull: "•", rsquo: "'", lsquo: "'", ldquo: '"', rdquo: '"', ndash: "-", mdash: "-", hellip: "...", rupee: "₹" };
   return t.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
     .replace(/&([a-z]+);/gi, (m, n) => named[n.toLowerCase()] ?? m);
+}
+
+const PARKED = /domain (is )?for sale|buy this domain|domain parking|parked free|this domain may be for sale|hugedomains|sedo\.com|godaddy\.com\/domainsearch/i;
+const REAL_ESTATE = /project|apartment|residen|real estate|realty|developer|township|villa|plot|commercial|construction|properties/i;
+
+/** The builder's own website, verified by opening it. Null when none of the candidates is clearly the builder's. */
+export async function findOfficialSite(brief: Brief, suggested?: string): Promise<string | null> {
+  const name = (brief.builderName ?? brief.businessName ?? "").toLowerCase().replace(/\b(pvt|private|ltd|limited|llp|group|developers?|builders?|realty|properties|infra(structure)?)\b\.?/g, "").trim();
+  const words = name.split(/[^a-z0-9]+/).filter((w) => w.length >= 3);
+  if (!words.length) return null;
+  const compact = words.join("");
+  let landingHost = "";
+  const cands: string[] = [];
+  if (suggested) cands.push(suggested);
+  try {
+    const lp = await fetchPublicPage(brief.landingPageUrl, 500, true);
+    landingHost = new URL(lp.url).hostname.replace(/^www\./, "");
+    for (const m of (lp.html ?? "").matchAll(/href=["'](https?:\/\/[^"'#\s]+)["']/gi)) {
+      try { const h = new URL(m[1]).hostname.replace(/^www\./, ""); if (h !== landingHost && words.some((w) => h.includes(w))) cands.push(`https://${new URL(m[1]).hostname}`); } catch { /* bad link */ }
+    }
+  } catch { /* landing page unreadable: guesses only */ }
+  // The full name first ("Godrej Properties" → godrejproperties.com before godrej.com).
+  const full = (brief.builderName ?? brief.businessName ?? "").toLowerCase().replace(/\b(pvt|private|ltd|limited|llp)\b\.?/g, "").replace(/[^a-z0-9]/g, "");
+  if (full && full !== compact) for (const tld of [".com", ".in"]) cands.push(`https://www.${full}${tld}`);
+  for (const suffix of ["", "group", "developers", "realty", "builders", "properties", "infra"]) for (const tld of [".com", ".in", ".co.in"]) {
+    if (cands.length < 22) cands.push(`https://www.${compact}${suffix}${tld}`);
+  }
+  const unique = [...new Set(cands.map((c) => c.replace(/\/$/, "")))].filter((c) => { try { return new URL(c).hostname.replace(/^www\./, "") !== landingHost; } catch { return false; } });
+  // Fast check that a domain exists (c-ares, not Node's 4-slot lookup pool) so dead guesses cost no page timeouts.
+  const live = await Promise.all(unique.map((u) => {
+    const h = new URL(u).hostname;
+    return Promise.race([
+      dnsResolve(h).then((a) => a.length > 0, () => dnsResolve(h.replace(/^www\./, "")).then((a) => a.length > 0, () => false)),
+      new Promise<boolean>((r) => setTimeout(() => r(false), 4000)),
+    ]);
+  }));
+  unique.splice(0, unique.length, ...unique.filter((_, k) => live[k]));
+  // Score every page that names the builder: the project on the page is the strongest sign (+4), a developer-style title
+  // (+2) and a domain starting with the builder's name (+1); partner / broker / consultant wording means not the builder (-6).
+  const projectWords = (brief.projectName ?? brief.product ?? "").toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !words.includes(w));
+  // 5 at a time, most likely first: Node looks up only 4 domain names at once, and 24 parallel lookups made real
+  // sites time out (sobha.com did) while dead domains held the queue.
+  const scored: ({ url: string; score: number; order: number } | null)[] = new Array(unique.length).fill(null);
+  let nextIdx = 0;
+  const check = async (u: string, order: number) => {
+    try {
+      // One more try when a real site was slow or refused for a moment (not when the domain does not exist).
+      const p = await fetchPublicPage(u, 8000).catch(async (e) => {
+        if (/ENOTFOUND|EAI_AGAIN|ENODATA|timeout|aborted|Only |not allowed|private/i.test(String((e as Error)?.message ?? e) + String((e as { cause?: { code?: string } })?.cause?.code ?? ""))) throw e;
+        await new Promise((r) => setTimeout(r, 1000 + order * 50));
+        return fetchPublicPage(u, 8000);
+      });
+      const t = `${p.title} ${p.text}`.toLowerCase();
+      const host = new URL(p.url).hostname.replace(/^www\./, "");
+      if (p.text.length < 300 || PARKED.test(t) || !words.every((w) => t.includes(w)) || !REAL_ESTATE.test(t) || host === landingHost) return null;
+      let score = 0;
+      const hitProject = projectWords.filter((w) => t.includes(w)).length;
+      if (projectWords.length && hitProject === projectWords.length) score += 4; else if (hitProject) score += 3;
+      if (words.some((w) => p.title.toLowerCase().includes(w)) && /developer|builders?|limited|ltd|group|realty|properties|real estate company|infra/i.test(p.title)) score += 2;
+      if (host.startsWith(compact)) score += 1;
+      if (/^[a-z0-9]+\.(com|in|co\.in)$/.test(host) && host.split(".")[0] === compact) score += 1;   // the plain brand domain (sobha.com)
+      // A partner / reseller site (official sites often have a "Channel Partner" sign-up link, so that alone is not counted).
+      if (/real estate partner|property consultant|property advisor|not the official|we are (an )?authori[sz]ed|authori[sz]ed (marketing|sales) partner/i.test(t)) score -= 6;
+      return { url: new URL(p.url).origin, score, order };
+    } catch { return null; }
+  };
+  await Promise.all(Array.from({ length: Math.min(5, unique.length) }, async () => {
+    // Stop early on a clear match: the project is on the page and it is plainly the builder's site (score 6+).
+    while (nextIdx < unique.length && !scored.some((x) => x && x.score >= 6)) { const k = nextIdx++; scored[k] = await check(unique[k], k); }
+  }));
+  const best = scored.filter((x): x is { url: string; score: number; order: number } => !!x && x.score >= 2).sort((x, y) => y.score - x.score || x.order - y.order)[0];
+  return best?.url ?? null;
 }

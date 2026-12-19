@@ -239,3 +239,9 @@ Applied in the engine: the rules are in `artifacts/api-server/src/agentic/playbo
 | 3 | AI Max disabled | Already set (checked in Google). |
 | 4 | Audience segments: Observation | Already set (checked in Google). |
 | 5 | Theme new keywords into new ad groups | New rule T11, checked by code after the AI writes the plan: builder+project(+location) → core group; builder+location → builder_location; project+location → project_location. The trainer's Vaibhavlaxmi example now comes out exactly as given. Brand groups may hold 1-2 keywords (the minimum per group went from 3 to 1). |
+
+## Trainer update (19 Dec 2026, third note)
+| Trainer said | What the engine does now |
+|---|---|
+| The user will not give the official website: find it | Research finds the builder's site itself from the AI's suggestion, links on the landing page and the usual domains (name, name+group/developers/realty/…, .com/.in/.co.in). Each candidate is opened and scored: project on the page +4, developer-style title +2, brand domain +1/+1, partner / consultant wording -6. Checked: godrejproperties.com, vaibhavlaxmidevelopers.com, countygroup.in, sobha.com, prestigegroup.com. The landing page and that site feed the descriptions. |
+| Use a radius for PIN codes | Google Ads has no Indian PIN-code places, so every PIN code in the brief or plan becomes a 5 km radius around it (Google places the code itself; checked: 122002 → Gurugram). Search and Display. |

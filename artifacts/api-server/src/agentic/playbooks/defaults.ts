@@ -67,6 +67,11 @@ const googleCampaignLocations: BuildStep = {
   id: "locations", title: "Set location targeting", tool: "google_set_location_targeting",
   args: { customerId: G, campaignId: "{{entities.campaignId}}", locations: "{{spec.locationIds}}" },
 };
+/** PIN codes Google has no place for: a radius around each (set by code from research, never by the AI). */
+const googleRadiusPins: BuildStep = {
+  id: "radius_pins", title: "Add radius around PIN codes", tool: "google_add_radius_targets", when: "spec.radiusPins", optional: true,
+  args: { customerId: G, campaignId: "{{entities.campaignId}}", postalCodes: "{{spec.radiusPins}}", countryCode: "IN", radiusKm: "{{spec.radiusKm}}" },
+};
 
 /** Upload brief images to Google as image assets: landscape (imageUrls), square (squareImageUrls), logo (logoUrl). */
 const googleImageUploads: BuildStep[] = [
@@ -136,7 +141,7 @@ const googleSearch: PlaybookDefinition = {
       manualCpc: { amount: 63, currency: "INR" },
       displayPaths: ["site-visit", "enquire-now"],
       sitelinkAnchors: true,
-      headlinePins: [1, 2, 3, 1, 2, 3], themeSplit: true,
+      headlinePins: [1, 2, 3, 1, 2, 3], themeSplit: true, pinRadiusKm: 5,
       defaultNegatives: true,
       locationPresets: true,
       reraCallout: true,
@@ -183,6 +188,7 @@ const googleSearch: PlaybookDefinition = {
       save: { key: "campaignId", from: "campaign_id" },
     },
     googleCampaignLocations,
+    googleRadiusPins,
     {
       id: "location_exclusions", title: "Exclude locations", tool: "google_set_location_targeting", when: "spec.excludedLocationIds", optional: true,
       args: { customerId: G, campaignId: "{{entities.campaignId}}", locations: "{{spec.excludedLocationIds}}", type: "LOCATION_EXCLUSION" },
@@ -280,6 +286,7 @@ const googlePmax: PlaybookDefinition = {
       save: { key: "campaignId", from: "campaign_id" },
     },
     googleCampaignLocations,
+    googleRadiusPins,
     {
       id: "search_themes", title: "Add search themes", tool: "google_add_pmax_search_themes", when: "spec.searchThemes", optional: true,
       args: { customerId: G, campaignId: "{{entities.campaignId}}", themes: "{{spec.searchThemes}}" },
@@ -294,7 +301,7 @@ const googleDisplay: PlaybookDefinition = {
   specKind: "google_display",
   requiredBriefFields: ["adAccountId", "businessName", "product", "landingPageUrl", "dailyBudget", "locations", "imageUrls", "squareImageUrls", "logoUrl"],
   defaults: {
-    process: { locationPresets: true },
+    process: { locationPresets: true, pinRadiusKm: 5 },
     // Team display targeting (trainer doc 19 Dec 2026); edit the lists here or in Campaigns → Settings → Playbooks.
     display: { ...DISPLAY_DEFAULTS, placements: DISPLAY_DEFAULTS.placements, excludedPlacements: DISPLAY_DEFAULTS.excludedPlacements },
   },
@@ -317,6 +324,7 @@ const googleDisplay: PlaybookDefinition = {
       save: { key: "campaignId", from: "campaign_id" },
     },
     googleCampaignLocations,
+    googleRadiusPins,
     {
       id: "ad_group", title: "Create display ad group", tool: "google_create_ad_group",
       args: { customerId: G, campaignId: "{{entities.campaignId}}", adGroupName: "{{spec.adGroupName}}", cpcBidMicros: "{{spec.cpcBidMicros}}", adGroupType: "DISPLAY_STANDARD" },

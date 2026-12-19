@@ -57,6 +57,7 @@ export const PROMPT_LIBRARY: LibraryPrompt[] = [
   { tool: "google_upload_asset", category: "Extensions", text: "Upload this image URL as a reusable Google Ads image asset" },
   { tool: "google_create_image_asset", category: "Extensions", text: "Upload my product hero image as a reusable image asset for Display campaigns" },
   { tool: "google_set_location_targeting", category: "Targeting", text: "Update location targeting for my 'US National' campaign to only target New York and Los Angeles" },
+  { tool: "google_add_radius_targets", category: "Targeting", text: "Add a 5 km radius around PIN codes 122002 and 122018 to my Gurugram Search campaign (it stays paused)" },
   { tool: "google_set_device_bids", category: "Targeting", text: "Set a -30% bid adjustment for mobile devices in my 'Display Prospecting' campaign" },
   { tool: "google_set_ad_schedule", category: "Targeting", text: "Set ad schedule for my 'Lead Gen' campaign — only run ads Monday–Friday 8am–6pm EST" },
   { tool: "google_list_geo_targets", category: "Targeting", text: "Search for available geo targets matching 'San Francisco Bay Area'" },

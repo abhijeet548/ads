@@ -14,6 +14,8 @@ export const StrategySchema = z.object({
   risks: z.array(z.string().max(300)).max(10).default([]),
   // Google: more places worth targeting beyond the brief and the team presets (nearby cities, posh areas, 6-digit pin codes of posh areas).
   extraLocations: z.array(z.string().max(80)).max(25).default([]),
+  // Real estate: the builder's official website if you know it. Code opens it and keeps it only if it is the builder's site.
+  officialWebsite: z.string().url().max(200).optional().catch(undefined),
 });
 export type Strategy = z.infer<typeof StrategySchema>;
 
@@ -32,7 +34,9 @@ Produce a strategy JSON:
   "risks": string[] (policy or data gaps the human reviewer should know),
   "extraLocations": string[] (Google only, optional: up to 25 more places worth targeting that the brief does not name, e.g. nearby
     cities buyers come from and the posh areas / 6-digit pin codes of this city, written "Banjara Hills, Hyderabad, Telangana, India"
-    or "500034". Only real places you are sure of; the engine checks every one against Google and drops the unknown.) }`;
+    or "500034". Only real places you are sure of; the engine checks every one against Google and drops the unknown.),
+  "officialWebsite": string (optional, real estate: the builder's own official website if you know it, e.g. "https://www.godrejproperties.com";
+    the engine opens it and keeps it only when the page is that builder's site) }`;
 
   const { data, usage } = await generateJson({
     userId, tier: "strategy", system,

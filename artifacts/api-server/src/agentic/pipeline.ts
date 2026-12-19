@@ -180,7 +180,7 @@ export async function processJob(job: Job): Promise<void> {
       // Revisions / copies re-use older research: give the writer the site facts if they are missing.
       const research = (run.research ?? { geoTargets: [], keywordIdeas: [], metaInterests: [], warnings: [] }) as Research;
       if (!research.pageFacts && run.platform === "google_ads") {
-        await addPageFacts(brief, research, (m) => log("info", m));
+        await addPageFacts(brief, research, (m) => log("info", m), (run.strategy as Strategy | null)?.officialWebsite);
         await updateRun(run.id, { research: research as never });
       }
       const { spec, usage } = await runComposer({

@@ -40,6 +40,8 @@ export interface ProcessConfig {
    * {project}_{location}. Keywords with any other word (amenities, 2 bhk, price …) stay where the AI put them.
    */
   themeSplit?: boolean;
+  /** Radius in km around each PIN code Google cannot target as a place (research.radiusPins). */
+  pinRadiusKm?: number;
   /** Name for competitor campaigns (brief.campaignFocus = competitor). */
   competitorCampaignName?: string;
 }
@@ -90,6 +92,12 @@ export function applyProcess(config: ProcessConfig | undefined, brief: Brief, sp
       g.keywords = g.keywords.filter((k: any) => { const key = String(k.text ?? "").toLowerCase().trim(); if (seen.has(key)) return false; seen.add(key); return true; });
     }
     if (changed) notes.push(`${changed} keyword(s) set to ${config.keywordMatchType} match (team rule)`);
+  }
+
+  if (config.pinRadiusKm && research?.radiusPins?.length) {
+    spec.radiusPins = research.radiusPins.slice(0, 100);
+    spec.radiusKm = config.pinRadiusKm;
+    notes.push(`PIN codes targeted as ${config.pinRadiusKm} km radius each (Google has no PIN-code places): ${spec.radiusPins.join(", ")}`);
   }
 
   if (config.themeSplit && builder && projectOnly && groups.length) {

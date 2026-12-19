@@ -953,6 +953,36 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
   );
 
   server.tool(
+    "google_add_radius_targets",
+    "Target a radius around each PIN / postal code (Google finds the spot from the code), e.g. 5 km around 122002. Use it for PIN codes, which Google Ads cannot target as places.",
+    {
+      customerId: z.string().optional().describe("Google Ads customer ID — defaults to your currently active account"),
+      campaignId: z.string().describe("Campaign ID"),
+      postalCodes: z.array(z.string().regex(/^[A-Za-z0-9 -]{3,10}$/)).min(1).max(100).describe("PIN / postal codes, e.g. ['122002', '122018']"),
+      countryCode: z.string().length(2).default("IN"),
+      radiusKm: z.number().min(1).max(50).default(5).describe("Radius in km around each code"),
+    },
+    async ({ customerId, campaignId, postalCodes, countryCode, radiusKm }) => {
+      const account = await getGoogleAccount(auth.userId);
+      if (!account) return noAccount();
+      const cleanId = (customerId ?? account.googleCustomerId ?? "").replace(/-/g, "");
+      if (!cleanId) return { content: [{ type: "text" as const, text: "No customer ID provided and no active account set. Use google_switch_account first, or pass a customer ID explicitly." }], isError: true };
+      const login = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
+      const done: string[] = []; const failed: string[] = [];
+      for (const code of [...new Set(postalCodes.map((c) => c.trim()))]) {
+        try {
+          await callGoogleApi(account.accessToken, `customers/${cleanId}/campaignCriteria:mutate`, "POST", { operations: [{ create: {
+            campaign: `customers/${cleanId}/campaigns/${campaignId}`,
+            proximity: { address: { postalCode: code, countryCode: countryCode.toUpperCase() }, radius: radiusKm, radiusUnits: "KILOMETERS" },
+          } }] }, login);
+          done.push(`${code} (${radiusKm} km)`);
+        } catch (e: any) { failed.push(`${code}: ${String(e?.message ?? e).slice(0, 160)}`); }
+      }
+      return { content: [{ type: "text" as const, text: JSON.stringify({ campaignId, done, failed }, null, 2) }], ...(done.length ? {} : { isError: true }) };
+    }
+  );
+
+  server.tool(
     "google_set_device_bids",
     "Set device bid adjustments for a Google Ads campaign, in percent: +5 raises bids 5%, -90 lowers them 90% (-100 = never show on that device).",
     {

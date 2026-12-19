@@ -217,7 +217,8 @@ router.get("/notifications", requireSession, async (req, res) => {
   }
   for (const r of failed.rows) items.push({ id: `failed:${r.id}`, type: "error", href: "/factory", title: `${name(r.brief)}: build stopped`,
     message: (r.error ?? "Open it on the Campaigns page to see why and retry.").slice(0, 200), createdAt: r.updated_at.toISOString() });
-  const n = brain.rows[0]?.n ?? 0;
+  const { nextBrainTasks } = await import("../agentic/llm/brain.js");
+  const n = access.full ? (brain.rows[0]?.n ?? 0) : (await nextBrainTasks(a.workspaceId, 500, (r) => runAllowed(access, r))).length;
   if (n) items.push({ id: `brain:${n}`, type: "warning", href: "/chat", title: `${n} AI step${n > 1 ? "s are" : " is"} waiting`,
     message: "Open the chat (or the Claude app with our connector) and say \"continue\" so the campaign keeps building.", createdAt: brain.rows[0]?.last?.toISOString() });
   const now = Date.now();

@@ -75,12 +75,16 @@ export async function getBrainTask(userId: string, taskId: number) {
   return rows[0] ?? null;
 }
 
-export async function nextBrainTasks(userId: string, limit: number) {
+export async function nextBrainTasks(userId: string, limit: number, allowed?: (run: { platform: string | null; adAccountId: string | null }) => boolean) {
+  // With a team-access filter: only steps of campaigns the person may work on (learner tasks stay with the owner).
   const { rows } = await pool.query(
-    `SELECT id, run_id, stage, kind, status, system, prompt, output_guide, errors, attempts, created_at
-     FROM brain_tasks WHERE user_id = $1 AND status IN ('pending','rejected')
-     ORDER BY (status = 'rejected') DESC, id ASC LIMIT $2`, [userId, limit]);
-  return rows;
+    `SELECT t.id, t.run_id, t.stage, t.kind, t.status, t.system, t.prompt, t.output_guide, t.errors, t.attempts, t.created_at,
+            r.platform, r.ad_account_id
+     FROM brain_tasks t LEFT JOIN agent_runs r ON r.id = t.run_id
+     WHERE t.user_id = $1 AND t.status IN ('pending','rejected')
+     ORDER BY (t.status = 'rejected') DESC, t.id ASC LIMIT $2`, [userId, allowed ? 500 : limit]);
+  if (!allowed) return rows;
+  return rows.filter((r: any) => r.run_id && allowed({ platform: r.platform, adAccountId: r.ad_account_id })).slice(0, limit);
 }
 
 export async function countBrainTasks(userId: string): Promise<number> {

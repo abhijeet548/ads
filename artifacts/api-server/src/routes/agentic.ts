@@ -164,11 +164,21 @@ router.post("/chat", async (req, res) => {
 
 router.get("/batches", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
-  const batches = await db.select().from(agentBatches).where(eq(agentBatches.userId, user.id)).orderBy(desc(agentBatches.createdAt)).limit(100);
+  let batches = await db.select().from(agentBatches).where(eq(agentBatches.userId, user.id)).orderBy(desc(agentBatches.createdAt)).limit(100);
   const ids = batches.map((b) => b.id);
-  const counts = ids.length ? (await pool.query(
+  let counts: any[] = [];
+  if (ids.length && !user.access.full) {
+    // Team access: only batches (and counts) of campaigns this person may see.
+    const runs = (await pool.query(`SELECT batch_id, status, platform, ad_account_id FROM agent_runs WHERE batch_id = ANY($1) AND kind <> 'optimize'`, [ids])).rows
+      .filter((r: any) => runAllowed(user.access, { platform: r.platform, adAccountId: r.ad_account_id }));
+    const m = new Map<string, number>();
+    for (const r of runs) m.set(`${r.batch_id}|${r.status}`, (m.get(`${r.batch_id}|${r.status}`) ?? 0) + 1);
+    counts = [...m].map(([k, n]) => ({ batch_id: k.split("|")[0], status: k.split("|")[1], n }));
+    const keep = new Set(counts.map((c) => c.batch_id));
+    batches = batches.filter((b) => keep.has(b.id));
+  } else if (ids.length) counts = (await pool.query(
     `SELECT batch_id, status, COUNT(*)::int AS n FROM agent_runs WHERE batch_id = ANY($1) AND kind <> 'optimize' GROUP BY batch_id, status`, [ids],
-  )).rows : [];
+  )).rows;
   res.json({
     batches: batches.map((b) => ({
       ...b,
@@ -335,6 +345,7 @@ router.get("/brain/status", async (req, res) => {
 
 router.post("/brain/work", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
+  if (!user.access.full) { res.status(403).json({ error: "AI steps for the whole workspace are run by the account owner (or from your chat for your own campaigns)." }); return; }
   const cur = brainJobs.get(user.id);
   if (cur?.running) { res.status(409).json({ error: "Already working on it.", job: cur }); return; }
   if (!(await pendingBrain(user.id))) { res.status(409).json({ error: "Nothing is waiting for the AI right now." }); return; }
@@ -505,7 +516,9 @@ router.post("/knowledge", async (req, res) => {
   if (!DATASETS.some((d) => d.key === dataset) || !title || !content) { res.status(400).json({ error: "dataset, title and content are required" }); return; }
   const [row] = await db.insert(knowledgeItems).values({
     ownerUserId: user.id, dataset, scope: String(scope || "all").slice(0, 80), title: String(title).slice(0, 200),
-    content: String(content), source: String(source || "trainer").slice(0, 300), status: "approved", decidedBy: user.id, decidedAt: new Date(),
+    // A member's note waits for the owner / a reviewer (it would change everyone's campaigns).
+    content: String(content), source: String(source || "trainer").slice(0, 300),
+    ...(user.role === "member" ? { status: "proposed" } : { status: "approved", decidedBy: user.id, decidedAt: new Date() }),
   }).returning();
   res.status(201).json({ item: row });
 });
@@ -549,8 +562,16 @@ router.get("/stream", async (req, res) => {
 
 router.get("/stats", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
-  const { rows } = await pool.query(
+  let { rows } = await pool.query(
     `SELECT status, COUNT(*)::int AS n, COALESCE(SUM(llm_cost_micros),0)::bigint AS cost FROM agent_runs WHERE user_id = $1 GROUP BY status`, [user.id]);
+  if (!user.access.full) {
+    // Team access: counts only over the person's campaigns.
+    const all = (await pool.query(`SELECT status, platform, ad_account_id, COALESCE(llm_cost_micros,0)::bigint AS cost FROM agent_runs WHERE user_id = $1`, [user.id])).rows
+      .filter((r: any) => runAllowed(user.access, { platform: r.platform, adAccountId: r.ad_account_id }));
+    const m = new Map<string, { n: number; cost: number }>();
+    for (const r of all) { const x = m.get(r.status) ?? { n: 0, cost: 0 }; x.n++; x.cost += Number(r.cost); m.set(r.status, x); }
+    rows = [...m].map(([status, x]) => ({ status, n: x.n, cost: x.cost }));
+  }
   res.json({
     runs: Object.fromEntries(rows.map((r: any) => [r.status, r.n])),
     llmCostUsd: rows.reduce((s: number, r: any) => s + Number(r.cost), 0) / 1_000_000,

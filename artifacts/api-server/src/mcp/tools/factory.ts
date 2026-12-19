@@ -28,11 +28,16 @@ export function registerFactoryTools(server: McpServer, auth: AuthContext) {
     "Campaign Factory status: open brain tasks waiting for you, runs by status, review queue, campaigns changed outside the engine. Call this first when the user asks about campaigns or to 'process' / 'run' the factory.",
     {},
     async () => {
-      const { rows } = await pool.query(`SELECT status, COUNT(*)::int AS n FROM agent_runs WHERE user_id = $1 GROUP BY status`, [auth.userId]);
-      const drift = await pool.query(`SELECT COUNT(*)::int AS n FROM agent_runs WHERE user_id = $1 AND drift_at > NOW() - INTERVAL '7 days'`, [auth.userId]);
+      // Team access: a member's overview counts only their own platforms / accounts.
+      const acc = auth.actorId && auth.actorId !== auth.userId ? await accessOf(auth.actorId) : null;
+      const all = (await pool.query(`SELECT status, platform, ad_account_id, (drift_at > NOW() - INTERVAL '7 days') AS drifted FROM agent_runs WHERE user_id = $1`, [auth.userId])).rows
+        .filter((r: any) => !acc || runAllowed(acc, { platform: r.platform, adAccountId: r.ad_account_id }));
+      const byStatus = new Map<string, number>(); for (const r of all) byStatus.set(r.status, (byStatus.get(r.status) ?? 0) + 1);
+      const rows = [...byStatus].map(([status, n]) => ({ status, n }));
+      const drift = { rows: [{ n: all.filter((r: any) => r.drifted).length }] };
       const proposals = await pool.query(`SELECT COUNT(*)::int AS n FROM knowledge_items WHERE status = 'proposed' AND (owner_user_id = $1 OR owner_user_id IS NULL)`, [auth.userId]);
       return text({
-        brainTasksWaiting: await countBrainTasks(auth.userId),
+        brainTasksWaiting: acc && !acc.full ? (await nextBrainTasks(auth.userId, 500, (r) => runAllowed(acc, r))).length : await countBrainTasks(auth.userId),
         runs: Object.fromEntries(rows.map((r: any) => [r.status, r.n])),
         campaignsChangedOutsideEngineLast7d: drift.rows[0].n,
         knowledgeProposalsWaiting: proposals.rows[0].n,
@@ -46,7 +51,8 @@ export function registerFactoryTools(server: McpServer, auth: AuthContext) {
     "Get AI steps waiting for you (strategy, campaign spec, change proposal, weekly learning). Each task has a system prompt, input and the exact JSON shape expected. Follow the system prompt as your instructions for that task, produce the JSON, and submit it with factory_submit_brain_result. Tasks with `errors` were rejected by validation: fix every error and resubmit.",
     { limit: z.number().int().min(1).max(5).default(2) },
     async ({ limit }) => {
-      const tasks = await nextBrainTasks(auth.userId, limit);
+      const memberAccess = auth.actorId && auth.actorId !== auth.userId ? await accessOf(auth.actorId) : null;
+      const tasks = await nextBrainTasks(auth.userId, limit, memberAccess && !memberAccess.full ? (r) => runAllowed(memberAccess, r) : undefined);
       if (!tasks.length) return text("No brain tasks waiting.");
       return text(tasks.map((t: any) => ({
         taskId: t.id, runId: t.run_id, stage: t.stage, kind: t.kind, attempts: t.attempts,
@@ -62,6 +68,13 @@ export function registerFactoryTools(server: McpServer, auth: AuthContext) {
     async ({ taskId, result }) => {
       const task = await getBrainTask(auth.userId, taskId);
       if (!task) return err("Task not found");
+      if (auth.actorId && auth.actorId !== auth.userId) {
+        const acc = await accessOf(auth.actorId);
+        if (!acc.full) {
+          const [r] = task.run_id ? await db.select({ platform: agentRuns.platform, adAccountId: agentRuns.adAccountId }).from(agentRuns).where(eq(agentRuns.id, task.run_id)).limit(1) : [];
+          if (!r || !runAllowed(acc, r)) return err("No access to this campaign. The account owner can change your access on the Team page.");
+        }
+      }
       if (!(await submitBrainResult(auth.userId, taskId, result))) return err(`Task is ${task.status}; nothing to submit`);
 
       // Weekly learner: no run behind it — validate and file proposals directly.

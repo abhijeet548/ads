@@ -517,3 +517,9 @@ broad scopes) with a new classic token with only "repo".
     open; Library in the member menu and its video note per access; AI activity lines in plain words
     ("AI: list campaigns (Google)").
   - Note: pm2 keeps old env values on reload; source .env before `pm2 reload --update-env` when a setting changes.
+- Leak sweep (19 Dec, owner: "all leak gap fill?"): every member-reachable route checked with a member limited to
+  7104880929 vs the owner. Fixed: /agentic/batches and /agentic/stats now per access; AI-step queue
+  (factory_next_brain_tasks, factory_submit_brain_result, factory_overview, bell count) only the member's
+  campaigns; /agentic/brain/work (whole-workspace AI steps) owner-only for limited members; trainer knowledge added
+  by a member is "proposed" (waits for owner/reviewer) instead of approved. Verified: runs 28 vs 35, stats live 24
+  vs 31, accounts 1 vs all, team/logins/admin 403, playbook edit 403, brain/work 403, member knowledge = proposed.

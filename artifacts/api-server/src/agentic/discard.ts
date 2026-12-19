@@ -21,6 +21,12 @@ export async function unfinishedOfChat(userId: string, sessionId: string): Promi
 }
 
 /** Discard the given runs if they are unfinished. Returns how many moved to Discarded. */
+/** How many campaigns started from this chat are already built (they stay untouched when the chat goes). */
+export async function builtOfChat(userId: string, sessionId: string): Promise<number> {
+  const { rows } = await pool.query(`SELECT COUNT(*)::int AS n FROM agent_runs WHERE user_id = $1 AND chat_session_id = $2 AND NOT (status = ANY($3)) AND status <> 'discarded'`, [userId, sessionId, UNFINISHED]);
+  return rows[0]?.n ?? 0;
+}
+
 export async function discardRuns(userId: string, runIds: string[], reason: string): Promise<number> {
   if (!runIds.length) return 0;
   const { rows } = await pool.query<{ id: string }>(

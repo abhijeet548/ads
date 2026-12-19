@@ -537,3 +537,14 @@ broad scopes) with a new classic token with only "repo".
     the built v2 (fc77e6fd, PAUSED campaign 24656682883) refused to discard, as intended.
   - Tested in the browser on 7104880929: submit → linked, bar shows, "discard" typed → discarded + reply,
     Discarded section → Restore → building again, delete chat popup → discarded. Test run removed afterwards.
+- Popups + Library (19 Dec):
+  - All popups wrap long text/URLs ([overflow-wrap:anywhere], min-w-0) and scroll instead of clipping (confirm
+    and ask popups had overflow-hidden); smaller icon/padding on phones. Delete-chat popup: lists unfinished work,
+    says how many built campaigns from the chat stay untouched, and that its files stay in the Library.
+    Tested with a chat holding 1 built + 1 live + 1 unfinished run (panel rows only): after delete, built and live
+    unchanged, only the unfinished one discarded (desktop + 320 px phone).
+  - Library: 1-2-3 steps, filters (Photos / Videos / Documents / Needs a project), warning for photos without a
+    project, every file shows who uploaded it and when, "From chat <title>" (own chats only; opens /chat?c=) or
+    uploaded here, "In N campaigns" / "Not used yet"; click a file for a large preview with details, copy / open /
+    change project / delete; delete warns with the campaigns that use it. GET /api/assistant/files adds by, from,
+    chatId/chatTitle, usedIn (per team access). Verified in the browser; test files, run and chat removed.

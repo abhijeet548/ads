@@ -72,8 +72,12 @@ export default function ChatPage() {
   });
   const [toDelete, setToDelete] = useState<Session | null>(null);
   // Unfinished campaign work of the chat being deleted (shown in the popup; it moves to Discarded).
-  const { data: delData } = useQuery({ queryKey: ["chat-unfinished", toDelete?.id], enabled: !!toDelete, queryFn: () => api<{ runs: { id: string; name: string; status: string }[] }>(`/sessions/${toDelete!.id}/unfinished`) });
+  const { data: delData } = useQuery({ queryKey: ["chat-unfinished", toDelete?.id], enabled: !!toDelete, queryFn: () => api<{ runs: { id: string; name: string; status: string }[]; built: number }>(`/sessions/${toDelete!.id}/unfinished`) });
   const delUnfinished = toDelete ? (delData?.runs ?? []) : [];
+  const delBuilt = toDelete ? (delData?.built ?? 0) : 0;
+  const filesNote = " Photos and files from this chat stay in the Library.";
+  const builtNote0 = delBuilt ? ` ${delBuilt} campaign${delBuilt > 1 ? "s" : ""} from this chat ${delBuilt > 1 ? "are" : "is"} already built: ${delBuilt > 1 ? "they stay" : "it stays"} exactly as ${delBuilt > 1 ? "they are" : "it is"} (Campaigns page and ad account).` : " Campaigns already built are not touched.";
+  const builtNote = builtNote0 + filesNote;
   // Long chat lists: search + 30 at a time ("Show more").
   const [chatQ, setChatQ] = useState("");
   const [chatLimit, setChatLimit] = useState(30);
@@ -140,9 +144,9 @@ export default function ChatPage() {
       <ConfirmDialog open={!!toDelete} onOpenChange={(o) => { if (!o) setToDelete(null); }}
         title="Delete this chat?" confirmLabel={delUnfinished.length ? `Delete chat and discard ${delUnfinished.length}` : "Delete chat"} requirePassword
         description={delUnfinished.length
-          ? `The conversation is removed for good. ${delUnfinished.length} campaign${delUnfinished.length > 1 ? "s" : ""} from this chat ${delUnfinished.length > 1 ? "are" : "is"} not built yet: ${delUnfinished.length > 1 ? "they" : "it"} will stop and move to Campaigns → Discarded (you can restore from there). Campaigns already built are not touched.`
-          : "The conversation and its messages are removed for good. Campaigns already built are not touched."}
-        details={toDelete && <div className="min-w-0"><div className="truncate font-medium">{toDelete.title}</div><div className="text-xs text-muted-foreground">Last used {new Date(toDelete.updatedAt).toLocaleString()}</div>
+          ? `The conversation is removed for good. ${delUnfinished.length} campaign${delUnfinished.length > 1 ? "s" : ""} from this chat ${delUnfinished.length > 1 ? "are" : "is"} not built yet: ${delUnfinished.length > 1 ? "they" : "it"} will stop and move to Campaigns → Discarded (you can restore from there).${builtNote}`
+          : `The conversation and its messages are removed for good.${builtNote}`}
+        details={toDelete && <div className="min-w-0"><div className="line-clamp-3 font-medium">{toDelete.title}</div><div className="text-xs text-muted-foreground">Last used {new Date(toDelete.updatedAt).toLocaleString()}</div>
           {delUnfinished.length > 0 && <ul className="mt-2 list-disc space-y-0.5 pl-4 text-xs text-amber-800 dark:text-amber-300">{delUnfinished.slice(0, 6).map((r) => <li key={r.id}>{r.name} <span className="text-muted-foreground">(not built yet)</span></li>)}{delUnfinished.length > 6 && <li>… and {delUnfinished.length - 6} more</li>}</ul>}</div>}
         onConfirm={(pw) => deleteChat(toDelete!.id, pw)} />
 

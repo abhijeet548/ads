@@ -45,12 +45,12 @@ function TextAsk({ req, onDone }: { req: TextReq; onDone: (v: string | null) => 
   const ok = () => { if (v.trim()) onDone(v.trim()); };
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onDone(null); }}>
-      <DialogContent className="overflow-hidden p-0 sm:max-w-md">
+      <DialogContent className="overflow-x-hidden overflow-y-auto p-0 sm:max-w-md">
         <div className="h-1.5 w-full rounded-t-2xl bg-gradient-to-r from-blue-500 to-indigo-500" />
-        <div className="space-y-4 px-6 pb-6 pt-5">
-          <div className="flex items-start gap-4">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-blue-100 text-blue-600 ring-8 ring-blue-50 dark:bg-blue-950/60 dark:ring-blue-950/30 dark:text-blue-300"><Pencil className="h-5 w-5" /></div>
-            <div className="min-w-0 pt-0.5">
+        <div className="space-y-4 px-4 pb-5 pt-4 sm:px-6 sm:pb-6 sm:pt-5">
+          <div className="flex items-start gap-3 sm:gap-4">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full ring-4 sm:h-12 sm:w-12 sm:ring-8 bg-blue-100 text-blue-600 ring-8 ring-blue-50 dark:bg-blue-950/60 dark:ring-blue-950/30 dark:text-blue-300"><Pencil className="h-5 w-5" /></div>
+            <div className="min-w-0 flex-1 pt-0.5">
               <DialogTitle className="text-lg font-semibold leading-tight">{req.title}</DialogTitle>
               {req.description && <DialogDescription className="mt-1.5 text-sm text-muted-foreground">{req.description}</DialogDescription>}
             </div>

@@ -1,8 +1,8 @@
 import express, { Router, type Request, type Response } from "express";
-import { discardChatWork, linkRunsToChat, unfinishedOfChat } from "../agentic/discard.js";
+import { builtOfChat, discardChatWork, linkRunsToChat, unfinishedOfChat } from "../agentic/discard.js";
 /** Typed alone in a chat: discard its unfinished campaign work. */
 const DISCARD_WORDS = /^\s*(discard|discard (it|all|this|karo|kar do|kardo|kr do)|build discard (karo|kar do)|cancel (the )?build|stop (the )?build)\s*[.!]*\s*$/i;
-import { ACCESS_PLATFORMS, PLATFORM_LABEL, accessOf, accessSummary, accountAllowed, platformAllowed, checkOperationsAccess, cleanAccess, forgetAccess } from "../lib/access.js";
+import { ACCESS_PLATFORMS, PLATFORM_LABEL, accessOf, accessSummary, accountAllowed, platformAllowed, runAllowed, checkOperationsAccess, cleanAccess, forgetAccess } from "../lib/access.js";
 import fs from "fs/promises";
 import path from "path";
 import { randomUUID } from "crypto";
@@ -63,7 +63,29 @@ router.get("/files", async (req, res) => {
   const team = await db.select({ id: users.id }).from(users).where(eq(users.teamOwnerId, a.workspaceId));
   const ids = [a.workspaceId, ...team.map((u) => u.id)];
   const rows = await db.select().from(chatFiles).where(inArray(chatFiles.userId, ids)).orderBy(desc(chatFiles.createdAt)).limit(5000);
-  res.json({ files: rows.map((f) => ({ fileId: f.id, name: f.name, mime: f.mime, size: f.size, url: f.publicUrl ?? undefined, project: f.project ?? undefined, createdAt: f.createdAt, mine: f.userId === a.actorId })) });
+  // Plain context for the Library: who uploaded it, in which of *your* chats, and which campaigns use it.
+  const people = new Map((await db.select({ id: users.id, name: users.name, email: users.email }).from(users).where(inArray(users.id, ids))).map((u) => [u.id, u.name || u.email]));
+  const sids = [...new Set(rows.map((f) => f.sessionId).filter(Boolean) as string[])];
+  const chats = new Map(sids.length ? (await db.select({ id: chatSessions.id, title: chatSessions.title, userId: chatSessions.userId }).from(chatSessions).where(inArray(chatSessions.id, sids))).map((c) => [c.id, c]) : []);
+  const access = await accessOf(a.actorId);
+  const { rows: runs } = await pool.query<{ id: string; status: string; platform: string; ad_account_id: string | null; name: string; brief: string }>(
+    `SELECT id, status, platform, ad_account_id, COALESCE(brief->>'campaignName', brief->>'projectName', brief->>'product', 'Campaign') AS name, brief::text AS brief
+     FROM agent_runs WHERE user_id = $1 AND status NOT IN ('discarded','cancelled','rejected')`, [a.workspaceId]);
+  const used = new Map<string, { id: string; name: string; status: string }[]>();
+  for (const r of runs) {
+    if (!runAllowed(access, { platform: r.platform, adAccountId: r.ad_account_id })) continue;
+    for (const u of new Set(r.brief.match(/https?:\/\/[^"\\\s]+/g) ?? [])) used.set(u, [...(used.get(u) ?? []), { id: r.id, name: r.name, status: r.status }]);
+  }
+  res.json({ files: rows.map((f) => {
+    const chat = f.sessionId ? chats.get(f.sessionId) : undefined;
+    return {
+      fileId: f.id, name: f.name, mime: f.mime, size: f.size, url: f.publicUrl ?? undefined, project: f.project ?? undefined, createdAt: f.createdAt,
+      mine: f.userId === a.actorId, by: people.get(f.userId) ?? "Someone",
+      // "chat" = uploaded in a chat; the title only for your own chats (others' chats stay private).
+      from: f.sessionId ? "chat" : "library", chatId: chat && chat.userId === a.actorId ? chat.id : undefined, chatTitle: chat && chat.userId === a.actorId ? chat.title : undefined,
+      usedIn: f.publicUrl ? (used.get(f.publicUrl) ?? []).slice(0, 10) : [],
+    };
+  }) });
 });
 
 router.delete("/files/:id", async (req, res) => {
@@ -147,7 +169,7 @@ router.get("/sessions/:id/unfinished", async (req, res) => {
   const a = await actorOr401(req, res); if (!a) return;
   const s = await ownSession(a.actorId, req.params.id);
   if (!s) { res.status(404).json({ error: "Chat not found" }); return; }
-  res.json({ runs: await unfinishedOfChat(a.workspaceId, s.id) });
+  res.json({ runs: await unfinishedOfChat(a.workspaceId, s.id), built: await builtOfChat(a.workspaceId, s.id) });
 });
 
 router.post("/sessions/:id/discard", async (req, res) => {

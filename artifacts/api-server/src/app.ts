@@ -9,6 +9,7 @@ import connectPgSimple from "connect-pg-simple";
 import { fileURLToPath } from "url";
 import path from "path";
 import fs from "fs";
+import zlib from "zlib";
 import router from "./routes/index.js";
 import oauthServerRouter from "./routes/oauth-server.js";
 import { logger } from "./lib/logger.js";
@@ -154,6 +155,30 @@ if (isProd) {
   if (fs.existsSync(staticDir)) {
     // Hashed build files (/assets/*-<hash>.js|css) never change: cache 1 year. index.html must always be fresh,
     // or after a deploy a browser keeps an old page that asks for deleted files (blank screen).
+    // Compressed copies of the script / style files (brotli, else gzip), made once and kept in memory, so the
+    // first visitor after a deploy does not wait for the full files (the CDN only compresses what it has cached).
+    const assetsDir = path.join(staticDir, "assets");
+    const packed = new Map<string, { br: Buffer; gz: Buffer }>();
+    app.get("/assets/{*file}", (req, res, next) => {
+      const name = path.basename(req.path);
+      if (!/\.(js|css|svg|json)$/.test(name)) return next();
+      const enc = String(req.headers["accept-encoding"] ?? "");
+      const want = /\bbr\b/.test(enc) ? "br" : /\bgzip\b/.test(enc) ? "gzip" : null;
+      if (!want) return next();
+      let hit = packed.get(name);
+      if (!hit) {
+        const file = path.join(assetsDir, name);
+        if (!file.startsWith(assetsDir + path.sep) || !fs.existsSync(file)) return next();
+        const raw = fs.readFileSync(file);
+        hit = { br: zlib.brotliCompressSync(raw, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 9 } }), gz: zlib.gzipSync(raw, { level: 9 }) };
+        packed.set(name, hit);
+      }
+      res.setHeader("Content-Encoding", want);
+      res.setHeader("Vary", "Accept-Encoding");
+      res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+      res.type(path.extname(name));
+      res.end(want === "br" ? hit.br : hit.gz);
+    });
     app.use("/assets", express.static(path.join(staticDir, "assets"), { maxAge: "365d", immutable: true, index: false, fallthrough: false }));
     app.use(express.static(staticDir, {
       maxAge: "1d", etag: true, index: false,

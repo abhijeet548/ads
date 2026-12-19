@@ -22,7 +22,7 @@ import { logger } from "../lib/logger.js";
 
 export type Operation =
   | { type: "create"; brief: unknown }
-  | { type: "edit"; runId: string; instruction: string }
+  | { type: "edit"; runId: string; instruction: string; briefChanges?: Record<string, unknown> }
   | { type: "optimize"; runId: string }
   | { type: "import"; platform: "google_ads" | "meta_ads"; adAccountId?: string };
 
@@ -299,7 +299,15 @@ async function submitOperationsUnlocked(userId: string, ops: Operation[], batchN
   for (let i = 0; i < ops.length; i++) {
     const o = ops[i];
     try {
-      if (o.type === "edit") results.push({ index: i, type: o.type, ok: true, runId: await createEdit(userId, o.runId, o.instruction) });
+      if (o.type === "edit") {
+        // A new campaign still waiting for review is not edited in place: the change becomes "Request changes"
+        // (a corrected copy, built PAUSED), exactly like the button on its review page.
+        const target = await ownRun(userId, o.runId);
+        if (target && target.status === "awaiting_review" && !CHANGE_KINDS_SVC.has(target.kind) && target.kind !== "import") {
+          const r = await review(userId, target, "revise", o.instruction, o.briefChanges);
+          results.push({ index: i, type: "revise", ok: true, runId: (r as { runId: string }).runId });
+        } else results.push({ index: i, type: o.type, ok: true, runId: await createEdit(userId, o.runId, o.instruction) });
+      }
       else if (o.type === "optimize") { await triggerOptimize(userId, o.runId); results.push({ index: i, type: o.type, ok: true, runId: o.runId }); }
       else if (o.type === "import") results.push({ index: i, type: o.type, ok: true, imported: await importCampaigns(userId, o.platform, o.adAccountId) });
     } catch (e) {
@@ -313,14 +321,31 @@ export type Decision = "approve" | "reject" | "revise";
 
 const CHANGE_KINDS_SVC = new Set(["edit", "optimize"]);
 
-export async function review(userId: string, run: AgentRun, decision: Decision, notes: string | undefined) {
+export async function review(userId: string, run: AgentRun, decision: Decision, notes: string | undefined, briefChanges?: Record<string, unknown>) {
   return withWorkspaceLock(run.userId, async () => {
     // Re-read inside the lock: another reviewer may have decided a moment ago.
     const [fresh] = await db.select().from(agentRuns).where(eq(agentRuns.id, run.id)).limit(1);
-    return reviewUnlocked(userId, fresh ?? run, decision, notes);
+    return reviewUnlocked(userId, fresh ?? run, decision, notes, briefChanges);
   });
 }
-async function reviewUnlocked(userId: string, run: AgentRun, decision: Decision, notes: string | undefined) {
+
+/** Fields a change request may not touch (they decide which account / campaign type it is). */
+const FIXED_FIELDS = new Set(["adAccountId", "campaignType", "platform", "currency"]);
+/** Fields whose change only affects the ads / budget step: no new plan or research needed. */
+const LIGHT_FIELDS = new Set(["dailyBudget", "maxCpc", "phone", "whatsappPhone", "offers", "typologyPrices", "startingPrice", "usps", "notes", "amenities", "nearbyPlaces", "audience"]);
+
+/** Applies settings changes of a "Request changes" to the brief, checked by the brief schema. */
+function changedBrief(run: AgentRun, changes: Record<string, unknown> | undefined): { brief: Brief; keys: string[] } {
+  const cur = run.brief as Brief;
+  const keys = Object.keys(changes ?? {}).filter((k) => changes![k] !== undefined && JSON.stringify(changes![k]) !== JSON.stringify((cur as any)[k]));
+  if (!keys.length) return { brief: cur, keys: [] };
+  const fixed = keys.filter((k) => FIXED_FIELDS.has(k));
+  if (fixed.length) throw new Error(`${fixed.join(", ")} cannot change in a change request (start a new campaign for another account or type)`);
+  const next = BriefSchema.safeParse({ ...cur, ...Object.fromEntries(keys.map((k) => [k, changes![k]])) });
+  if (!next.success) throw new Error(`The change is not valid: ${next.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`);
+  return { brief: next.data, keys };
+}
+async function reviewUnlocked(userId: string, run: AgentRun, decision: Decision, notes: string | undefined, briefChanges?: Record<string, unknown>) {
   if (run.status !== "awaiting_review") throw new Error(`Run is ${run.status}, not awaiting review`);
   if (decision === "revise" && !notes?.trim()) throw new Error("Notes are required to request changes");
   // New campaigns are never switched on by the panel: the user turns them on in Google Ads / Meta, and the
@@ -364,16 +389,21 @@ async function reviewUnlocked(userId: string, run: AgentRun, decision: Decision,
     return { runId: run.id };
   }
   // revise → new paused build with the reviewer's notes; the old paused entities stay paused (recorded on the old run).
+  // Settings changes (budget, locations, phone…) go into the new brief; new places / project facts need a fresh plan + research.
+  const { brief: newBrief, keys } = changedBrief(run, briefChanges);
+  const fresh = keys.some((k) => !LIGHT_FIELDS.has(k));
+  const startStage = fresh ? "strategize" : "compose";
+  const changeNote = keys.length ? `\nSettings changed: ${keys.map((k) => `${k} → ${JSON.stringify((newBrief as any)[k])}`).join("; ")}` : "";
   const newId = randomUUID();
   await db.insert(agentRuns).values({
     id: newId, batchId: run.batchId, userId: run.userId, kind: "recreate", platform: run.platform, campaignType: run.campaignType,
-    playbookId: run.playbookId, adAccountId: run.adAccountId, brief: run.brief, strategy: run.strategy, research: run.research,
-    spec: run.spec, reviewNotes: notes!, sourceCampaignId: run.id, stage: "compose",
+    playbookId: run.playbookId, adAccountId: run.adAccountId, brief: newBrief, strategy: run.strategy, research: run.research,
+    spec: run.spec, reviewNotes: `${notes!}${changeNote}`, sourceCampaignId: run.id, stage: startStage, chatSessionId: run.chatSessionId,
   });
   await db.update(agentRuns).set({ status: "rejected", reviewNotes: `Superseded by revision ${newId}: ${notes}`, updatedAt: new Date() })
     .where(eq(agentRuns.id, run.id));
   await logEvent(run.id, "review", "info", `Revision ${newId} created. Paused entities from this run were left paused: ${JSON.stringify(run.createdEntities)}`);
-  await enqueue({ runId: newId, stage: "compose", priority: 60 });
+  await enqueue({ runId: newId, stage: startStage, priority: 60 });
   return { runId: newId };
 }
 

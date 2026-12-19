@@ -28,6 +28,11 @@ export function autoBrainStatus(personId: string) {
   return { enabled: ENABLED, parallel: PARALLEL, working: [...(active.get(personId) ?? [])], paused: p && p.until > Date.now() ? { until: new Date(p.until).toISOString(), reason: p.reason } : null };
 }
 
+/** Every campaign run an agent is working on right now (any person's plan). */
+export function autoBrainRuns(): Set<string> {
+  return new Set([...active.values()].flatMap((x) => [...x]));
+}
+
 /** Called when a step parks for the AI, and every 20 s as a safety net. */
 export function kickAutoBrain() {
   if (!ENABLED) return;

@@ -14,13 +14,6 @@ import {
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 
-const PLAN_LABELS: Record<string, { label: string; calls: number; color: string }> = {
-  free: { label: "Free", calls: 15, color: "bg-muted text-foreground/85" },
-  plus: { label: "Plus", calls: 150, color: "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300" },
-  pro:  { label: "Pro",  calls: 600, color: "bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300" },
-  max:  { label: "Max",  calls: 3000, color: "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300" },
-};
-
 export default function SettingsPage() {
   const { user, refresh } = useAuth();
   const { toast } = useToast();
@@ -96,10 +89,6 @@ export default function SettingsPage() {
   };
 
 
-  const plan = data?.user?.plan ?? user?.plan ?? "free";
-  const planInfo = PLAN_LABELS[plan] ?? PLAN_LABELS.free;
-  const usage = data?.usage ?? { used: 0, limit: planInfo.calls };
-  const usagePercent = Math.min(100, (usage.used / (usage.limit || 1)) * 100);
   const displayName = data?.user?.name ?? user?.name ?? "";
   const email = data?.user?.email ?? user?.email ?? "";
   const initials = (displayName || email || "U").charAt(0).toUpperCase();
@@ -137,9 +126,6 @@ export default function SettingsPage() {
                 <p className="font-semibold text-lg text-foreground leading-tight">
                   {displayName || "Digital Rubix Member"}
                 </p>
-                <Badge className={cn("text-xs font-semibold px-2 py-0.5 border-0", planInfo.color)}>
-                  {planInfo.label} Plan
-                </Badge>
               </div>
               <p className="text-muted-foreground text-xs sm:text-sm mt-0.5 truncate">{email}</p>
             </div>

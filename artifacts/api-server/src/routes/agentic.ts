@@ -7,7 +7,7 @@ import { explainError, looksTechnical } from "../utils/plainError.js";
 import { actorOf } from "../lib/team.js";
 import { processJob } from "../agentic/pipeline.js";
 import { ccIdentity, runBrainWork } from "../agentic/chat/claudeCode.js";
-import { autoBrainStatus } from "../agentic/autoBrain.js";
+import { autoBrainRuns, autoBrainStatus } from "../agentic/autoBrain.js";
 import { callTool } from "../agentic/toolBridge.js";
 import { listWorkspaceAccounts } from "../agentic/chat/scope.js";
 import express, { Router, type Request, type Response } from "express";
@@ -245,7 +245,8 @@ router.post("/runs/:id/review", async (req, res) => {
   if (!["approve", "reject", "revise"].includes(decision)) { res.status(400).json({ error: "decision must be approve | reject | revise" }); return; }
   if (decision === "approve" && !user.canApprove) { res.status(403).json({ error: "Only the account owner or a reviewer can approve go-live. Ask them to approve this run." }); return; }
   try {
-    res.json(await review(user.actorId, run, decision, req.body?.notes));
+    const changes = req.body?.briefChanges && typeof req.body.briefChanges === "object" ? req.body.briefChanges as Record<string, unknown> : undefined;
+    res.json(await review(user.actorId, run, decision, req.body?.notes, decision === "revise" ? changes : undefined));
   } catch (e) {
     res.status(409).json({ error: (e as Error).message });
   }
@@ -346,7 +347,22 @@ async function pendingBrain(workspaceId: string): Promise<number> {
 router.get("/brain/status", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
   const cc = await ccIdentity({ actorId: user.actorId, email: user.email });
-  res.json({ pending: await pendingBrain(user.id), canRun: !!cc, job: brainJobs.get(user.id) ?? null, auto: autoBrainStatus(user.actorId) });
+  // Build steps (plan, ads, requested changes) run by themselves; improvement checks of live campaigns wait for a click.
+  const { rows } = await pool.query<{ run_id: string | null; optimise: boolean }>(
+    `SELECT t.run_id, (t.stage = 'optimize' OR t.kind = 'learner' OR r.kind = 'optimize' OR t.run_id IS NULL) AS optimise
+     FROM brain_tasks t LEFT JOIN agent_runs r ON r.id = t.run_id WHERE t.user_id = $1 AND t.status IN ('pending','rejected')`, [user.id]);
+  const working = autoBrainRuns();
+  const auto = autoBrainStatus(user.actorId);
+  res.json({
+    pending: rows.length,
+    buildPending: rows.filter((r) => !r.optimise).length,
+    optimisePending: rows.filter((r) => r.optimise).length,
+    autoWorking: new Set(rows.filter((r) => r.run_id && working.has(r.run_id)).map((r) => r.run_id)).size,
+    canRun: !!cc && user.access.full,
+    hasClaude: !!cc,
+    job: brainJobs.get(user.id) ?? null,
+    auto,
+  });
 });
 
 router.post("/brain/work", async (req, res) => {

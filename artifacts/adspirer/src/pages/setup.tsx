@@ -245,12 +245,15 @@ export default function SetupPage() {
   const [newlyGeneratedKey, setNewlyGeneratedKey] = useState<string | null>(null);
   const queryClient = useQueryClient();
   // Live tool count (same data as the Prompt Library), never a hard-coded number.
-  const { data: toolLib } = useQuery<{ totalTools: number }>({
+  const { data: toolLib } = useQuery<{ totalTools: number; platforms?: { platform: string; tools: unknown[] }[] }>({
     queryKey: ["prompt-library"],
     queryFn: async () => { const r = await fetch("/api/user/prompt-library", { credentials: "include" }); if (!r.ok) throw new Error("tools"); return r.json(); },
     staleTime: 10 * 60_000,
   });
   const toolCount = toolLib?.totalTools ?? 0;
+  // Platform names come from the live tool list (never hard-coded).
+  const platformNames = (toolLib?.platforms ?? []).filter((x) => x.tools.length && x.platform !== "utilities")
+    .map((x) => x.platform.replace(/_ads$/, "").replace(/^chatgpt$/, "ChatGPT").replace(/^tiktok$/, "TikTok").replace(/^linkedin$/, "LinkedIn").replace(/^\w/, (c) => c.toUpperCase()));
 
   const { data: meData } = useQuery({
     queryKey: ["me"],
@@ -329,7 +332,7 @@ export default function SetupPage() {
           </Badge>
         </div>
         <p className="text-sm text-muted-foreground mt-1.5 max-w-2xl">
-          Connect your favorite AI assistant to Digital Rubix in 30 seconds. Your AI will gain {toolCount || "all"} live tools across Google, Meta, LinkedIn, TikTok, Amazon, ChatGPT, and Microsoft Ads.
+          Connect your favorite AI assistant to Digital Rubix in 30 seconds. Your AI will gain {toolCount || "all"} live tools{platformNames.length ? ` across ${platformNames.join(", ")}` : ""}.
         </p>
       </div>
 
@@ -481,14 +484,12 @@ export default function SetupPage() {
                       <span>Live Tools Count</span>
                       <span className="font-semibold text-blue-600 dark:text-blue-400">{toolCount ? `${toolCount} Tools` : "All tools"}</span>
                     </div>
-                    <div className="flex items-center justify-between">
-                      <span>Connected Networks</span>
-                      <span className="font-semibold text-emerald-700 dark:text-emerald-400">7 Platforms</span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span>Looker Studio Engine</span>
-                      <span className="text-foreground">Supported (v1.2)</span>
-                    </div>
+                    {platformNames.length > 0 && (
+                      <div className="flex items-center justify-between">
+                        <span>Ad platforms</span>
+                        <span className="font-semibold text-emerald-700 dark:text-emerald-400">{platformNames.length}</span>
+                      </div>
+                    )}
                   </div>
                 </div>
               </CardContent>

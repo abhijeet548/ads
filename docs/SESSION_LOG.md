@@ -616,3 +616,22 @@ broad scopes) with a new classic token with only "repo".
 - Connections (19 Dec): removed the "X uses <name>'s login, not yours / Switch to my login" banner. Owner: any Google / Meta
   login is fine if it can see the ad accounts, and the product must not carry messages made for one chat. Each card already
   shows "Signed in as …" and has its own reconnect.
+- Panel audit (19 Dec), every page and tab read as the owner (no page errors). Fixed:
+  - Campaigns AI banner: build steps run by themselves (green "AI agents are writing N campaigns"); "Do it now" only for
+    optimiser checks and only for the owner (members were refused before). /brain/status gives buildPending,
+    optimisePending, autoWorking, hasClaude, canRun (= Claude + full access).
+  - AI keys tab: removed the old "say Process factory tasks" text; describes auto mode.
+  - My account: removed the SaaS "Max Plan" badge and plan/usage leftovers.
+  - Setup: platform names and count come from the live tool list (no hard-coded "7 Platforms" / "Looker Studio v1.2").
+  - Help: introduction, how it works, quick start and examples now describe the panel (chat → built PAUSED →
+    switch on yourself), not "a hosted MCP server"; links to Prompt library and Use from Claude.
+  - Chat change of a campaign still awaiting review (was refused): an edit operation now becomes "Request changes",
+    with briefChanges (budget, locations, phone, offers… schema-checked; account / type / currency locked). Changes
+    beyond budget-type fields restart at strategize (new plan + research). Review page: "New daily budget" and
+    "Locations" boxes. MCP factory_review gains briefChanges. Dummy test: ₹300 → ₹450 read back from Google; removed.
+  - Panel chat (Claude Code) CLAUDE.md in /opt/ads-assistant is now written by code (claudeCode.ts ASSISTANT_GUIDE);
+    the old hand-kept file said go-live is approved in the panel Review queue.
+  - Static assets are brotli / gzip compressed by the API (472 KB → 137 KB main script) so the first load after a
+    deploy is not slow on a CDN miss.
+  Left as is: Google accounts list on Ad accounts loads on Refresh (1,982 accounts); Needs you still lists old test /
+  suspended-account builds (owner's decision).

@@ -123,7 +123,7 @@ export function registerFactoryTools(server: McpServer, auth: AuthContext) {
 
   server.tool(
     "factory_submit_operations",
-    "Start work in bulk: create campaigns from briefs, edit or optimize existing ones, or import campaigns from an ad account. operations[]: {type:'create', brief:{campaignType, businessName, product, landingPageUrl, dailyBudget, locations[], adAccountId, vertical, builderName, projectName, sublocation, typology, startingPrice, amenities[], nearbyPlaces[], phone, whatsappPhone, officialWebsite, typologyPrices[], offers, market:'india'|'nri'|'uae', campaignFocus:'brand'|'competitor', competitors[], reraNumber, reraWebsite, imageUrls[], squareImageUrls[], logoUrl, metaPageId, leadFormId, ...}} | {type:'edit', runId, instruction} | {type:'optimize', runId} | {type:'import', platform:'google_ads'|'meta_ads', adAccountId?}. Confirm the list with the user before calling. Everything is built PAUSED.",
+    "Start work in bulk: create campaigns from briefs, edit or optimize existing ones, or import campaigns from an ad account. operations[]: {type:'create', brief:{campaignType, businessName, product, landingPageUrl, dailyBudget, locations[], adAccountId, vertical, builderName, projectName, sublocation, typology, startingPrice, amenities[], nearbyPlaces[], phone, whatsappPhone, officialWebsite, typologyPrices[], offers, market:'india'|'nri'|'uae', campaignFocus:'brand'|'competitor', competitors[], reraNumber, reraWebsite, imageUrls[], squareImageUrls[], logoUrl, metaPageId, leadFormId, ...}} | {type:'edit', runId, instruction, briefChanges?:{dailyBudget, locations[], phone, offers, typologyPrices[], …}} (a campaign still awaiting review becomes Request changes: a corrected copy built PAUSED; put budget / location / phone changes in briefChanges) | {type:'optimize', runId} | {type:'import', platform:'google_ads'|'meta_ads', adAccountId?}. Confirm the list with the user before calling. Everything is built PAUSED.",
     { operations: z.array(z.record(z.unknown())).min(1).max(1000), name: z.string().optional() },
     async ({ operations, name }) => {
       const results = await submitOperations(auth.userId, operations as unknown as Operation[], name ?? `Claude ${new Date().toISOString().slice(0, 16)}`);
@@ -171,13 +171,14 @@ export function registerFactoryTools(server: McpServer, auth: AuthContext) {
       runIds: z.array(z.string()).min(1).max(200),
       decision: z.enum(["approve", "reject", "revise"]),
       notes: z.string().optional(),
+      briefChanges: z.record(z.unknown()).optional().describe("For revise: settings to change in the new copy, e.g. {dailyBudget: 800, locations: [\"Delhi NCR\"]}"),
       userExplicitlyDecided: z.literal(true).describe("Must be true: the user stated this decision in the conversation"),
     },
-    async ({ runIds, decision, notes }) => {
+    async ({ runIds, decision, notes, briefChanges }) => {
       const runs = await db.select().from(agentRuns).where(and(eq(agentRuns.userId, auth.userId), inArray(agentRuns.id, runIds)));
       const results = [];
       for (const run of runs) {
-        try { const r = await review(auth.actorId ?? auth.userId, run, decision, notes ? `${notes} (via Claude)` : "via Claude"); results.push({ runId: run.id, ok: true, resultRunId: r.runId }); }
+        try { const r = await review(auth.actorId ?? auth.userId, run, decision, notes ? `${notes} (via Claude)` : "via Claude", decision === "revise" ? briefChanges : undefined); results.push({ runId: run.id, ok: true, resultRunId: r.runId }); }
         catch (e) { results.push({ runId: run.id, ok: false, error: (e as Error).message }); }
       }
       return text(results);

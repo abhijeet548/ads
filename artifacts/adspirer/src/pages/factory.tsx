@@ -163,13 +163,19 @@ export default function FactoryPage() {
 
 // ───────────── AI work waiting ─────────────
 
-/** Parked AI steps (plans, ad copy, improvement ideas). One click works them on the person's own Claude plan. */
+/** AI steps. Campaign builds and requested changes run by themselves (auto agents, side by side); improvement checks of
+ *  live campaigns wait for one click, so they never use up the Claude plan unasked. */
+type BrainStatus = {
+  pending: number; buildPending: number; optimisePending: number; autoWorking: number; canRun: boolean; hasClaude: boolean;
+  job: { running: boolean; step: string; accepted: number; error?: string; finishedAt?: number } | null;
+  auto: { enabled: boolean; parallel: number; paused: { until: string; reason: string } | null };
+};
 function AiWorkBanner() {
   const qc = useQueryClient();
   const { toast } = useToast();
-  const { data, refetch } = useQuery<{ pending: number; canRun: boolean; job: { running: boolean; step: string; accepted: number; error?: string; finishedAt?: number } | null }>({
+  const { data, refetch } = useQuery<BrainStatus>({
     queryKey: ["brain-status"], queryFn: () => api("/brain/status"),
-    refetchInterval: (q) => (q.state.data?.job?.running ? 3000 : 30000),
+    refetchInterval: (q) => (q.state.data?.job?.running || q.state.data?.autoWorking ? 3000 : 20000),
   });
   const start = useMutation({
     mutationFn: () => api("/brain/work", { method: "POST" }),
@@ -185,22 +191,43 @@ function AiWorkBanner() {
       if (seen !== undefined) toast(job.error ? { title: "AI work stopped", description: job.error, variant: "destructive" } : { title: `AI work done: ${job.accepted} task(s)`, description: "Check Home → Needs you." });
     }
   }, [job?.finishedAt]);
-  if (!data || (!data.pending && !job?.running && !(job?.error && Date.now() - (job.finishedAt ?? 0) < 600_000))) return null;
+  if (!data) return null;
+  const autoOn = data.auto.enabled;
+  const buildWaiting = autoOn ? Math.max(0, data.buildPending - data.autoWorking) : data.buildPending;
+  // What still needs a person: optimiser checks always; build steps only when auto mode cannot take them.
+  const manual = data.optimisePending + (autoOn && data.hasClaude && !data.auto.paused ? 0 : buildWaiting);
+  const recentError = job?.error && Date.now() - (job.finishedAt ?? 0) < 600_000;
+  if (!data.autoWorking && !manual && !job?.running && !recentError) return null;
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-violet-300 bg-violet-50 p-4 text-sm dark:border-violet-900 dark:bg-violet-950/30 sm:flex-row sm:items-center">
-      <Sparkles className="h-5 w-5 shrink-0 text-violet-600 dark:text-violet-300" />
-      <div className="min-w-0 flex-1">
-        {job?.running ? (
-          <><b>The AI is working…</b> {job.step} <span className="text-muted-foreground">(you can leave this page; it carries on)</span></>
-        ) : (
-          <><b>{data.pending} AI task{data.pending === 1 ? "" : "s"} waiting.</b> The AI still has to write something: a campaign plan, the ads, or improvement ideas for a live campaign. Nothing goes live from this.
-            {job?.error && <div className="mt-1 text-red-700 dark:text-red-400">Last try stopped: {job.error}</div>}
-            {!data.canRun && <div className="mt-1">To let the panel do it, connect your Claude plan in <Link href="/chat" className="underline">Ads Assistant</Link> → “1. Your Claude (My Claude)”.</div>}</>
-        )}
-      </div>
-      {job?.running ? <Loader2 className="h-5 w-5 animate-spin text-violet-600 dark:text-violet-300" /> :
-        data.canRun ? <Button onClick={() => start.mutate()} disabled={start.isPending}><Sparkles className="mr-1 h-4 w-4" />Do it now</Button>
-          : <Link href="/chat"><Button variant="outline">Connect Claude</Button></Link>}
+    <div className="space-y-2">
+      {data.autoWorking > 0 && (
+        <div className="flex items-center gap-3 rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-sm dark:border-emerald-900 dark:bg-emerald-950/30">
+          <Loader2 className="h-4 w-4 shrink-0 animate-spin text-emerald-600 dark:text-emerald-300" />
+          <span><b>AI agents are writing {data.autoWorking} campaign{data.autoWorking === 1 ? "" : "s"}</b> by themselves, side by side. Nothing to click; each shows its progress below.</span>
+        </div>
+      )}
+      {(manual > 0 || job?.running || recentError) && (
+        <div className="flex flex-col gap-3 rounded-xl border border-violet-300 bg-violet-50 p-4 text-sm dark:border-violet-900 dark:bg-violet-950/30 sm:flex-row sm:items-center">
+          <Sparkles className="h-5 w-5 shrink-0 text-violet-600 dark:text-violet-300" />
+          <div className="min-w-0 flex-1">
+            {job?.running ? (
+              <><b>The AI is working…</b> {job.step} <span className="text-muted-foreground">(you can leave this page; it carries on)</span></>
+            ) : (
+              <><b>{manual} AI task{manual === 1 ? "" : "s"} waiting.</b>{" "}
+                {data.optimisePending > 0 && buildWaiting === 0
+                  ? "Improvement ideas for live campaigns. They wait for your click so they never use up the Claude plan unasked. Nothing changes in the ad account from this."
+                  : "The AI still has to write something: a campaign plan, the ads, or improvement ideas. Nothing goes live from this."}
+                {data.auto.paused && <div className="mt-1 text-amber-800 dark:text-amber-300">Automatic AI work is paused until {new Date(data.auto.paused.until).toLocaleTimeString()}: {data.auto.paused.reason}</div>}
+                {recentError && <div className="mt-1 text-red-700 dark:text-red-400">Last try stopped: {job!.error}</div>}
+                {!data.hasClaude && <div className="mt-1">To let the panel do it, connect your Claude plan in <Link href="/chat" className="underline">Ads Assistant</Link> → “1. Your Claude (My Claude)”.</div>}
+                {data.hasClaude && !data.canRun && <div className="mt-1 text-muted-foreground">The workspace owner starts these.</div>}</>
+            )}
+          </div>
+          {job?.running ? <Loader2 className="h-5 w-5 animate-spin text-violet-600 dark:text-violet-300" /> :
+            data.canRun ? <Button onClick={() => start.mutate()} disabled={start.isPending}><Sparkles className="mr-1 h-4 w-4" />Do it now</Button>
+              : !data.hasClaude ? <Link href="/chat"><Button variant="outline">Connect Claude</Button></Link> : null}
+        </div>
+      )}
     </div>
   );
 }
@@ -591,6 +618,16 @@ function RunSheet({ runId, onClose, onOpen, runs, accounts, playbooks }: {
   const { toast } = useToast();
   const qc = useQueryClient();
   const [notes, setNotes] = useState("");
+  const [reviseBudget, setReviseBudget] = useState("");
+  const [reviseLocations, setReviseLocations] = useState("");
+  // Settings a "Request changes" carries into the new copy (checked by the server).
+  const reviseChanges = (() => {
+    const c: Record<string, unknown> = {};
+    if (reviseBudget && Number(reviseBudget) > 0) c.dailyBudget = Number(reviseBudget);
+    const locs = reviseLocations.split(",").map((x) => x.trim()).filter(Boolean);
+    if (locs.length) c.locations = locs;
+    return Object.keys(c).length ? c : undefined;
+  })();
   const [change, setChange] = useState("");
   const { data } = useQuery<any>({
     queryKey: ["agentic-run", runId], queryFn: () => api(`/runs/${runId}`), enabled: !!runId,
@@ -662,10 +699,20 @@ function RunSheet({ runId, onClose, onOpen, runs, accounts, playbooks }: {
                       <Button size="sm" variant="outline" className="ml-auto" onClick={() => act.mutate({ path: "check-live" })} disabled={act.isPending}>I switched it on — check now</Button>
                     </div>
                   )}
-                  <Textarea placeholder={isChange ? "Note (optional)" : "What should be different? e.g. add Hinjewadi to locations, more family-focused headlines"} value={notes} onChange={(e) => setNotes(e.target.value)} />
+                  <Textarea placeholder={isChange ? "Note (optional)" : "What should be different? e.g. more family-focused headlines, mention the clubhouse"} value={notes} onChange={(e) => setNotes(e.target.value)} />
+                  {!isChange && (
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <label className="text-xs text-muted-foreground">New daily budget (optional)
+                        <Input className="mt-1" inputMode="numeric" placeholder={`now ${(run.brief as any)?.dailyBudget ?? "—"}`} value={reviseBudget} onChange={(e) => setReviseBudget(e.target.value.replace(/[^\d.]/g, ""))} />
+                      </label>
+                      <label className="text-xs text-muted-foreground">Locations (optional, comma separated; replaces the list)
+                        <Input className="mt-1" placeholder={`now ${((run.brief as any)?.locations ?? []).join(", ") || "—"}`} value={reviseLocations} onChange={(e) => setReviseLocations(e.target.value)} />
+                      </label>
+                    </div>
+                  )}
                   <div className="flex flex-wrap gap-2">
                     {isChange && <Button onClick={() => act.mutate({ path: "review", body: { decision: "approve", notes } })} disabled={act.isPending || me?.canApprove === false} title={me?.canApprove === false ? APPROVER_ONLY : undefined}><CheckCircle2 className="mr-1 h-4 w-4" />Apply this change</Button>}
-                    {!isChange && <Button variant="outline" onClick={() => act.mutate({ path: "review", body: { decision: "revise", notes } })} disabled={act.isPending || !notes.trim()} title={!notes.trim() ? "Write what should change first" : undefined}><RotateCcw className="mr-1 h-4 w-4" />Request changes</Button>}
+                    {!isChange && <Button variant="outline" onClick={() => act.mutate({ path: "review", body: { decision: "revise", notes: notes.trim() || "Settings changed (see below)", briefChanges: reviseChanges } })} disabled={act.isPending || (!notes.trim() && !reviseChanges)} title={!notes.trim() && !reviseChanges ? "Write what should change first" : undefined}><RotateCcw className="mr-1 h-4 w-4" />Request changes</Button>}
                     <Button variant="ghost" onClick={() => act.mutate({ path: "review", body: { decision: "reject", notes } })} disabled={act.isPending}><XCircle className="mr-1 h-4 w-4" />{isChange ? "Reject" : "Don't use it"}</Button>
                   </div>
                 </CardContent>
@@ -870,12 +917,12 @@ function AiKeys() {
     <div className="space-y-4">
     <div className="grid gap-3 rounded-lg border bg-muted/50 p-3 text-sm md:grid-cols-3">
       <div><div className="font-medium">Panel chat (Ads Assistant)</div><p className="text-muted-foreground">Runs on <b>Claude Code</b>. Order for each person: (1) their own Claude plan (My Claude, in the chat), (2) <b>Claude keys added here</b>, shared by your team, used one after another if one runs out, (3) Gemini keys as backup.</p></div>
-      <div><div className="font-medium">Campaigns (AI work)</div><p className="text-muted-foreground">Runs on your <b>Claude subscription</b> through the connector: open Claude and say "Process factory tasks" when the Factory says it is waiting.</p></div>
+      <div><div className="font-medium">Campaigns (AI work)</div><p className="text-muted-foreground">Runs <b>by itself</b> on Claude Code: each campaign on the Claude plan of the person who asked for it (else the owner's), several side by side. Improvement checks of live campaigns wait for <b>Do it now</b> on Campaigns → Home. With an AI key added here, the key is used instead.</p></div>
       <div><div className="font-medium">Free Gemini key (2 min)</div><p className="text-muted-foreground">Open <a className="underline" href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer">aistudio.google.com → Get API key</a> → Create API key → copy → paste here with provider "Google Gemini". Free tier: Google may use the chats to improve its products, so avoid personal data of customers in chat.</p></div>
     </div>
     <div className="grid gap-4 lg:grid-cols-3">
       <Card>
-        <CardHeader><CardTitle className="text-base">Add AI key</CardTitle><CardDescription>Optional. With no key, the agents run on your Claude subscription through the Digital Rubix connector (runs show "awaiting brain" until Claude picks them up). Keys are encrypted; when one hits a limit the next is used.</CardDescription></CardHeader>
+        <CardHeader><CardTitle className="text-base">Add AI key</CardTitle><CardDescription>Optional. With no key, campaign work runs by itself on your team's Claude plans (see left). Keys are encrypted; when one hits a limit the next is used.</CardDescription></CardHeader>
         <CardContent className="space-y-2">
           <Select value={form.provider} onValueChange={(v) => setForm({ ...form, provider: v })}>
             <SelectTrigger><SelectValue /></SelectTrigger>

@@ -19,7 +19,7 @@ import { scopePrompt, sessionScope, type ChatScope } from "./scope.js";
  * personal Claude subscription. Owner-only by design: a personal subscription must not serve other people.
  * Workspace /opt/ads-assistant (CLAUDE.md = ads rules). Tools are fixed per call from its .claude/settings.json:
  * Digitalrubix connector read + Factory tools allowed; enable tools, Bash, Edit, Write and reading the app/secrets denied.
- * Everything still goes through the Factory (built PAUSED, go-live approved in the panel).
+ * Everything still goes through the Factory (built PAUSED; new campaigns are switched on by the person in the ad account).
  */
 
 export const CC_DIR = process.env.CLAUDE_CODE_WORKSPACE ?? "/opt/ads-assistant";
@@ -30,7 +30,47 @@ export function claudeCodeEnabled(): boolean {
   return (process.env.CHAT_CLAUDE_CODE ?? "off").toLowerCase() === "on";
 }
 
+/**
+ * The Claude Code workspace's CLAUDE.md, kept in code so it always matches how the panel works
+ * (written at the first turn after each start when it differs). Generic rules only, never facts from one chat.
+ */
+const ASSISTANT_GUIDE = `# Digital Rubix Ads — ads assistant
+
+You are the agency's ads assistant inside the Digital Rubix panel (and the Claude app with the connector).
+Reply in Hinglish when the person writes Hinglish. Short, practical, numbered steps.
+
+## How to work
+- Use the Digitalrubix connector tools for everything (Google, Meta and other ad accounts).
+- Create, edit and optimize campaigns only through the Campaign Factory (factory_submit_operations). The factory builds
+  everything PAUSED with the trainer playbooks and the launch checklist. Its AI steps run by themselves; you do not
+  need to process brain tasks unless the person asks you to.
+- Never enable or activate anything (those tools are blocked). New campaigns are switched on by the person themselves in
+  Google Ads / Meta; the panel sees it and marks them Live. Never say they go live from the panel.
+- A campaign built but still waiting for review: send the change as an edit operation (budget, locations, phone or
+  offer changes in briefChanges, e.g. {dailyBudget: 800}); it becomes "Request changes"
+  (a corrected copy, built PAUSED). Edits of live or imported campaigns become a proposal the person approves in
+  Campaigns. Call factory_review only when the person explicitly says approve / reject / request changes.
+- Ask one short question at a time with a suggested answer. Look things up yourself (accounts, pages, lead forms,
+  pixels, landing page). Show a short summary (what, where, daily + monthly budget, account) and ask before submitting.
+- Google campaigns go in CLIENT accounts, never a manager (MCC) account. Budgets are daily in the account currency
+  (₹ for INR); show the monthly figure too.
+- Indian real estate: RERA number required; RERA QR on all creatives where the state needs it (Maharashtra, UP).
+- Images: use the person's uploads (factory_list_uploads), only for their own project.
+- Never invent IDs, URLs, prices, phone numbers, RERA numbers or claims.
+- You cannot run commands or edit files here (blocked on purpose).
+- If something needs an action outside your tools, give the exact click path in the panel.
+`;
+let guideChecked = false;
+async function ensureAssistantGuide() {
+  if (guideChecked) return;
+  guideChecked = true;
+  const f = path.join(CC_DIR, "CLAUDE.md");
+  const cur = await fs.readFile(f, "utf8").catch(() => "");
+  if (cur !== ASSISTANT_GUIDE) await fs.writeFile(f, ASSISTANT_GUIDE).catch((e) => logger.warn({ err: e }, "Could not write the assistant CLAUDE.md"));
+}
+
 async function permissionLists(): Promise<{ allow: string[]; deny: string[] }> {
+  await ensureAssistantGuide();
   const s = JSON.parse(await fs.readFile(path.join(CC_DIR, ".claude/settings.json"), "utf8"));
   // The panel connects straight to this server's MCP (server "drx"), not through the claude.ai connector.
   const local = (r: string) => r.replace(/^mcp__claude_ai_Digitalrubix_MCP__/, "mcp__drx__");
@@ -252,6 +292,7 @@ export async function runClaudeCodeTurn(opts: { userId: string; sessionId: strin
 const BRAIN_TOOLS = ["mcp__drx__factory_next_brain_tasks", "mcp__drx__factory_submit_brain_result"];
 
 export async function runBrainWork(cc: CcIdentity, onProgress: (step: string) => void, only?: { runId: string }): Promise<{ submitted: number; accepted: number; text: string }> {
+  await ensureAssistantGuide();
   const mcp = await turnMcpKey(cc.actorId, null);
   const env = await childEnv(cc, mcp.raw);
   const prompt = [

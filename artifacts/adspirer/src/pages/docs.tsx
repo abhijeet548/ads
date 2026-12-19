@@ -359,23 +359,23 @@ export default function DocsPage() {
               </div>
               <div>
                 <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">Documentation</h1>
-                <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">Complete guide to Digital Rubix — Ads Automation Suite</p>
+                <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">How the Digital Rubix Ads panel works</p>
               </div>
             </div>
 
             <div className="bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/60 dark:border-blue-900/50 rounded-2xl p-4 sm:p-6 mb-8 shadow-2xs">
               <h2 className="text-lg sm:text-xl font-bold text-foreground mt-0 mb-3 break-words">What is Digital Rubix?</h2>
               <p className="text-foreground/85 leading-relaxed text-sm">
-                Digital Rubix is a hosted <strong>MCP (Model Context Protocol) server</strong> with <strong>production tools</strong> for Google Ads, Meta Ads, LinkedIn Ads and TikTok Ads (Amazon Ads, ChatGPT Ads and Microsoft Ads are coming soon) — plus a built-in <strong>Looker Studio link generator</strong> that opens pre-wired dashboards in one click. It connects your advertising accounts to modern AI assistants — Claude, Cursor, ChatGPT, Claude Code, Windsurf, Gemini CLI, and VS Code. Once connected, you can manage campaigns, audit wasted budget, and launch creatives through natural language.
+                Digital Rubix Ads is our team's panel for <strong>Google and Meta campaigns</strong>. You tell the <strong>Ads Assistant</strong> what you need, in your own words (Hinglish is fine). AI agents plan the campaign, write the ads and build it in the ad account following the trainer playbooks, always <strong>PAUSED</strong>. You check it in <strong>Campaigns</strong> and switch it on yourself in Google Ads or Meta. Live campaigns are then watched and improved, but only with your OK.
               </p>
             </div>
 
-            <h2 className="text-xl font-bold text-foreground mb-4">How MCP works</h2>
+            <h2 className="text-xl font-bold text-foreground mb-4">How it works</h2>
             <div className="grid md:grid-cols-3 gap-4 mb-8">
               {[
-                { step: "1", title: "Connect ad accounts", desc: "You authorize Digital Rubix via OAuth to read and manage your ad accounts. We store only encrypted tokens, never your credentials." },
-                { step: "2", title: "AI calls MCP tools", desc: "When you ask Claude or ChatGPT a question, it calls Digital Rubix's MCP tools to fetch or update data on your behalf." },
-                { step: "3", title: "Results returned", desc: "Digital Rubix fetches real-time data from the ad platforms and returns it to your AI, which presents the answer in natural language." },
+                { step: "1", title: "Tell it what you need", desc: "In the Ads Assistant chat, a short form, or a spreadsheet for many campaigns (Campaigns → New campaign). Attach photos, PDFs or Excel right in the chat." },
+                { step: "2", title: "It builds it PAUSED and checks it", desc: "Plan, keywords, ads and assets, then a launch checklist. Several campaigns are built side by side. Nothing spends money." },
+                { step: "3", title: "You switch it on", desc: "Check it in Campaigns → Home → Needs you, then turn it on yourself in Google Ads or Meta. The panel sees it, marks it Live and suggests improvements for your OK." },
               ].map(({ step, title, desc }) => (
                 <div key={step} className="bg-card border border-border rounded-2xl p-5 shadow-2xs">
                   <div className="w-7 h-7 bg-blue-600 text-white rounded-full flex items-center justify-center text-xs font-bold mb-3">{step}</div>
@@ -389,10 +389,10 @@ export default function DocsPage() {
             <div className="space-y-3 mb-8">
               {[
                 "Get a login from your admin (Team), then sign in at digitalrubix.co",
-                "Go to Setup → Ad accounts and connect at least one ad account via OAuth",
-                "Go to Advanced → Use from Claude / ChatGPT and create an API key",
-                "Go to Advanced → Use from Claude / ChatGPT, pick your AI client (Claude, Claude Code, ChatGPT, Cursor, Gemini CLI, Windsurf, VS Code, Cline, or Zed), and follow the steps",
-                'Ask your AI: "List my Google Ads campaigns" to confirm it works',
+                "The owner connects Google and Meta once in Setup → Ad accounts (any login that can see the ad accounts works)",
+                "Open Ads Assistant, pick the ad account at the top of the chat, and connect your own Claude plan there if you have one (optional)",
+                'Say what you need, e.g. "Cocoa ke liye Search campaign banao, ₹1,000/day, Gurugram"; check the summary and click Submit',
+                "Open Campaigns → Home → Needs you, check the campaign, then switch it on yourself in Google Ads / Meta",
               ].map((text, i) => (
                 <div key={i} className="flex items-start gap-3">
                   <div className="w-6 h-6 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 flex items-center justify-center text-xs font-bold flex-shrink-0 mt-0.5">{i + 1}</div>
@@ -402,15 +402,15 @@ export default function DocsPage() {
             </div>
 
             <div className="bg-muted/50 border border-border rounded-2xl p-5 shadow-2xs">
-              <h3 className="font-semibold text-foreground mb-3">Example prompts to try:</h3>
+              <h3 className="font-semibold text-foreground mb-3">Things you can say in the Ads Assistant:</h3>
               <div className="grid md:grid-cols-2 gap-2">
                 {[
-                  '"List my Google Ads campaigns sorted by spend"',
-                  '"Pause all Meta campaigns with CTR below 0.5%"',
-                  '"Show me TikTok performance for the last 30 days"',
-                  '"What is my LinkedIn Ads total spend this month?"',
-                  '"Create a Google Ads campaign named \'Summer Sale\'"',
-                  '"Increase the budget on my top Meta campaigns by 20%"',
+                  '"Create a Google Search campaign for <project> in <city>, ₹1,500/day"',
+                  '"How are my campaigns doing in the last 7 days? Give me a simple summary"',
+                  '"Which campaigns spent the most and got the fewest leads this month?"',
+                  '"I am attaching an Excel of projects: one Meta Leads campaign per row"',
+                  '"Change the Cocoa campaign budget to ₹800/day" (it asks before anything changes)',
+                  '"Optimise my live campaign <name>"',
                 ].map((p, i) => (
                   <div key={i} className="flex items-start gap-2 bg-card border border-border rounded-xl p-3 shadow-2xs">
                     <span className="text-primary text-sm flex-shrink-0">→</span>
@@ -420,6 +420,10 @@ export default function DocsPage() {
               </div>
             </div>
           </section>
+
+          <p className="-mt-12 mb-16 text-sm text-muted-foreground">
+            More ready-made requests: <Link href="/prompts" className="underline">Prompt library</Link>. Prefer the Claude or ChatGPT app? That is optional: <Link href="/setup" className="underline">Use from Claude / ChatGPT</Link> (the guides below).
+          </p>
 
           {/* AD PLATFORMS */}
           <section id="ad-platforms" className="mb-16 scroll-mt-20">

@@ -1,3 +1,4 @@
+import { startAccountHealth } from "./accountHealth.js";
 import { startEmailAlerts } from "./emailAlerts.js";
 import { kickAutoBrain, startAutoBrain } from "./autoBrain.js";
 import { hostname } from "os";
@@ -153,6 +154,7 @@ export function startWorkers(concurrency = CONCURRENCY) {
   logger.info({ concurrency, worker: base }, "Agentic workers started");
   startAutoBrain();
   startEmailAlerts();
+  startAccountHealth();
 }
 
 export function stopWorkers() { running = false; }

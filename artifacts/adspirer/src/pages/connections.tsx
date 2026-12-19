@@ -691,6 +691,144 @@ function PlatformCard({ platform, isConnected, account, onConnect, onDisconnect,
   );
 }
 
+type AccStatus = { platform: string; accountId: string; name: string | null; status: string; statusWords: string; changedAt: string; inUse: boolean;
+  sinceFirstCheck: boolean; note: string | null; noteBy: string | null; noteAt: string | null };
+type AccChange = { platform: string; accountId: string; name: string | null; from: string; to: string; toStatus: string; seenAt: string; prevCheckAt: string | null; inUse: boolean };
+type AccStatusData = { checkedAt: string | null; total: number; active: number; suspended: number; inUseProblems: AccStatus[]; otherProblems: AccStatus[]; history: AccChange[]; canNote?: boolean };
+const when = (d: string) => new Date(d).toLocaleString([], { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+/** Google gives no exact date: the change happened between the previous check and the one that saw it. */
+const between = (prev: string | null, seen: string) => prev ? `between ${when(prev)} and ${when(seen)}` : `noticed ${when(seen)}`;
+const fmtId = (id: string) => id.replace(/^(\d{3})(\d{3})(\d{4})$/, "$1-$2-$3");
+
+/** Ad account status: suspended / cancelled / closed accounts. In-use ones (campaigns in the panel) first. Read-only. */
+function AccountStatusSection() {
+  const { toast } = useToast();
+  const qc = useQueryClient();
+  const [showOther, setShowOther] = useState(false);
+  const [q, setQ] = useState("");
+  const [onlySuspended, setOnlySuspended] = useState(true);
+  const [showLog, setShowLog] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [noteText, setNoteText] = useState("");
+  const saveNote = useMutation({
+    mutationFn: async (a: { platform: string; accountId: string; note: string }) => { const r = await fetch("/api/agentic/account-status/note", { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify(a) }); const j = await r.json(); if (!r.ok) throw new Error(j.error ?? "Not saved"); return j; },
+    onSuccess: (j: any) => { qc.setQueryData(["account-status"], j); setEditing(null); toast({ title: "Note saved" }); },
+    onError: (e: Error) => toast({ title: "Note not saved", description: e.message, variant: "destructive" }),
+  });
+  const { data } = useQuery<AccStatusData>({
+    queryKey: ["account-status"],
+    queryFn: () => fetch("/api/agentic/account-status", { credentials: "include" }).then((r) => r.json()),
+    refetchInterval: 10 * 60_000,
+  });
+  const check = useMutation({
+    mutationFn: async () => { const r = await fetch("/api/agentic/account-status/check", { method: "POST", credentials: "include" }); const j = await r.json(); if (!r.ok) throw new Error(j.error ?? "Check failed"); return j; },
+    onSuccess: (j: any) => { qc.setQueryData(["account-status"], j); qc.invalidateQueries({ queryKey: ["user", "notifications"] }); toast({ title: "Account status checked", description: `${j.checked} Google Ads accounts read. Nothing was changed in them.` }); },
+    onError: (e: Error) => toast({ title: "Could not check", description: e.message, variant: "destructive" }),
+  });
+  useEffect(() => { if (window.location.hash === "#account-status") document.getElementById("account-status")?.scrollIntoView({ behavior: "smooth" }); }, [data?.checkedAt]);
+  if (!data) return null;
+  const canNote = !!data.canNote;   // the owner (full access) writes reasons; members read them
+  const other = data.otherProblems.filter((a) => (!onlySuspended || a.status === "SUSPENDED")
+    && (!q.trim() || `${a.name ?? ""} ${a.accountId} ${fmtId(a.accountId)}`.toLowerCase().includes(q.trim().toLowerCase())));
+  const lastChange = (a: AccStatus) => data?.history.find((h) => h.accountId === a.accountId && h.platform === a.platform);
+  const Row = ({ a }: { a: AccStatus }) => {
+    const key = a.platform + a.accountId;
+    const ch = lastChange(a);
+    return (
+      <div className="border-b border-border/60 py-2 text-sm last:border-0">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="min-w-0 flex-1 truncate"><b>{a.name || "Account"}</b> <span className="font-mono text-xs text-muted-foreground">{fmtId(a.accountId)}</span></span>
+          <span className={cn("rounded-full px-2 py-0.5 text-xs font-semibold", a.status === "SUSPENDED" ? "bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300" : "bg-muted text-muted-foreground")}>{a.statusWords}</span>
+        </div>
+        <div className="mt-0.5 text-xs text-muted-foreground">
+          {a.sinceFirstCheck ? <>Already {a.statusWords.charAt(0).toLowerCase() + a.statusWords.slice(1)} at the panel's first check ({when(a.changedAt)}); Google does not give the exact date.</>
+            : <>{a.statusWords}: {ch ? between(ch.prevCheckAt, ch.seenAt) : `noticed ${when(a.changedAt)}`}.</>}
+        </div>
+        <div className="mt-1 text-xs">
+          {editing === key ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <Input className="h-8 max-w-md flex-1" maxLength={500} placeholder="Reason, e.g. unpaid balance / suspicious payment / circumventing systems; what Google support said" value={noteText} onChange={(e) => setNoteText(e.target.value)} />
+              <Button size="sm" onClick={() => saveNote.mutate({ platform: a.platform, accountId: a.accountId, note: noteText })} disabled={saveNote.isPending}>Save</Button>
+              <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>Cancel</Button>
+            </div>
+          ) : a.note ? (
+            <span><b>Reason:</b> {a.note} <span className="text-muted-foreground">({a.noteBy ?? "team"}{a.noteAt ? `, ${new Date(a.noteAt).toLocaleDateString()}` : ""})</span>
+              {canNote && <button className="ml-2 text-primary hover:underline" onClick={() => { setEditing(key); setNoteText(a.note ?? ""); }}>edit</button>}</span>
+          ) : canNote ? (
+            <button className="text-primary hover:underline" onClick={() => { setEditing(key); setNoteText(""); }}>+ Add the reason</button>
+          ) : <span className="text-muted-foreground">Reason not noted yet (ask the owner).</span>}
+        </div>
+      </div>
+    );
+  };
+  return (
+    <div id="account-status" className="scroll-mt-20 rounded-2xl border border-border bg-card p-4 sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-base font-semibold">Account status</h2>
+          <p className="text-xs text-muted-foreground">
+            {data.checkedAt ? <>Google Ads, checked {new Date(data.checkedAt).toLocaleString()} (every 6 hours). </> : "Not checked yet. "}
+            {data.total > 0 && <>{data.active} active · {data.suspended} suspended · {data.total - data.active - data.suspended} cancelled or closed. </>}
+            Only read from Google; nothing is changed.
+          </p>
+        </div>
+        <Button variant="outline" size="sm" onClick={() => check.mutate()} disabled={check.isPending}>{check.isPending ? "Checking…" : "Check now"}</Button>
+      </div>
+
+      <div className="mt-3">
+        <div className="mb-1 text-sm font-medium">Accounts with campaigns in the panel</div>
+        {data.inUseProblems.length === 0
+          ? <p className="rounded-lg bg-emerald-50 p-2 text-sm text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">All active. No account you use is suspended or closed.</p>
+          : <div className="rounded-lg border border-red-200 bg-red-50/60 px-3 dark:border-red-900/60 dark:bg-red-950/30">
+              {data.inUseProblems.map((a) => <Row key={a.platform + a.accountId} a={a} />)}
+              <p className="py-2 text-xs text-muted-foreground">Campaigns in a suspended account cannot run. Google shows the reason only inside Google Ads (open the account: red banner) or through Google Ads support, so note it here for the team. The panel only reads the status.</p>
+            </div>}
+      </div>
+
+
+      {data.history.length > 0 && (
+        <div className="mt-3">
+          <button className="text-sm font-medium text-primary underline-offset-2 hover:underline" onClick={() => setShowLog(!showLog)}>
+            {showLog ? "Hide" : "Show"} history ({data.history.length} change{data.history.length === 1 ? "" : "s"} in 180 days)
+          </button>
+          {showLog && (
+            <div className="mt-2 max-h-80 overflow-y-auto rounded-lg border px-3">
+              {data.history.map((h, i) => (
+                <div key={i} className="flex flex-wrap items-center gap-x-3 border-b border-border/60 py-2 text-sm last:border-0">
+                  <span className="min-w-0 flex-1 truncate"><b>{h.name || "Account"}</b> <span className="font-mono text-xs text-muted-foreground">{fmtId(h.accountId)}</span>{h.inUse && <span className="ml-1 text-xs text-muted-foreground">· in use</span>}</span>
+                  <span className={cn("text-xs font-semibold", h.toStatus === "SUSPENDED" ? "text-red-700 dark:text-red-300" : h.toStatus === "ENABLED" ? "text-emerald-700 dark:text-emerald-300" : "text-muted-foreground")}>{h.from} → {h.to}</span>
+                  <span className="text-xs text-muted-foreground">{between(h.prevCheckAt, h.seenAt)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {data.otherProblems.length > 0 && (
+        <div className="mt-3">
+          <button className="text-sm font-medium text-primary underline-offset-2 hover:underline" onClick={() => setShowOther(!showOther)}>
+            {showOther ? "Hide" : "Show"} other accounts with a problem ({data.otherProblems.filter((a) => a.status === "SUSPENDED").length} suspended, {data.otherProblems.length} in all)
+          </button>
+          {showOther && (
+            <div className="mt-2 space-y-2">
+              <div className="flex flex-wrap items-center gap-3">
+                <Input className="h-8 max-w-xs" placeholder="Search name or ID" value={q} onChange={(e) => setQ(e.target.value)} />
+                <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={onlySuspended} onChange={(e) => setOnlySuspended(e.target.checked)} /> Only suspended</label>
+              </div>
+              <div className="max-h-96 overflow-y-auto rounded-lg border px-3">
+                {other.slice(0, 300).map((a) => <Row key={a.platform + a.accountId} a={a} />)}
+                {other.length === 0 && <p className="py-2 text-sm text-muted-foreground">None.</p>}
+                {other.length > 300 && <p className="py-2 text-xs text-muted-foreground">Showing 300 of {other.length}; search to narrow it down.</p>}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function ConnectionsPage() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -834,6 +972,8 @@ export default function ConnectionsPage() {
           <span>Its app keys were removed in Admin → Integrations, so the AI, campaigns, sync and performance don't use it. Your login is kept: add the keys back to switch it on again (no reconnect needed).</span>
         </div>
       ))}
+
+      {workingPlatformIds.has("google_ads") && <AccountStatusSection />}
 
       {connectedCount === 0 && (
         <div className="rounded-2xl border border-dashed border-border p-8 text-center bg-card">

@@ -1,0 +1,30 @@
+import { pgTable, varchar, timestamp, primaryKey, boolean, serial, index } from "drizzle-orm/pg-core";
+
+/** Ad account status per workspace (suspended / cancelled / closed), refreshed every 6 h (agentic/accountHealth.ts). */
+export const adAccountStatus = pgTable("ad_account_status", {
+  workspaceId: varchar("workspace_id", { length: 36 }).notNull(),
+  platform: varchar("platform", { length: 30 }).notNull(),
+  accountId: varchar("account_id", { length: 40 }).notNull(),
+  name: varchar("name", { length: 300 }),
+  status: varchar("status", { length: 30 }).notNull(),
+  managerId: varchar("manager_id", { length: 40 }),
+  changedAt: timestamp("changed_at").notNull().defaultNow(),
+  checkedAt: timestamp("checked_at").notNull().defaultNow(),
+  sinceFirstCheck: boolean("since_first_check").notNull().default(true),
+  note: varchar("note", { length: 500 }),
+  noteBy: varchar("note_by", { length: 255 }),
+  noteAt: timestamp("note_at"),
+}, (t) => [primaryKey({ columns: [t.workspaceId, t.platform, t.accountId] })]);
+
+/** Every status change seen between two checks (suspended, active again, closed). */
+export const adAccountStatusLog = pgTable("ad_account_status_log", {
+  id: serial("id").primaryKey(),
+  workspaceId: varchar("workspace_id", { length: 36 }).notNull(),
+  platform: varchar("platform", { length: 30 }).notNull(),
+  accountId: varchar("account_id", { length: 40 }).notNull(),
+  name: varchar("name", { length: 300 }),
+  fromStatus: varchar("from_status", { length: 30 }).notNull(),
+  toStatus: varchar("to_status", { length: 30 }).notNull(),
+  seenAt: timestamp("seen_at").notNull().defaultNow(),
+  prevCheckAt: timestamp("prev_check_at"),
+}, (t) => [index("ad_account_status_log_ws_idx").on(t.workspaceId, t.seenAt.desc())]);

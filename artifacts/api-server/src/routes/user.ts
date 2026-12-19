@@ -257,6 +257,15 @@ router.get("/notifications", requireSession, async (req, res) => {
       title: left < 0 ? `${label} connection has expired` : `${label} connection expires in ${Math.max(1, Math.ceil(left / 864e5))} day(s)`,
       message: `Reconnect ${c.account_name ?? label} on the Connections page so campaigns keep working.` });
   }
+  // Suspended ad accounts that have campaigns in the panel (each person: only accounts they may use).
+  try {
+    const { accountStatusFor } = await import("../agentic/accountHealth.js");
+    const st = await accountStatusFor(a.workspaceId, a.actorId);
+    const susp = st.inUseProblems.filter((x) => x.status === "SUSPENDED");
+    if (susp.length) items.push({ id: `susp:${susp.map((x) => x.accountId).sort().join(",")}`, type: "error", href: "/connections#account-status",
+      title: susp.length === 1 ? `Google Ads account ${susp[0].name || susp[0].accountId} is suspended` : `${susp.length} Google Ads accounts you use are suspended`,
+      message: "Campaigns there cannot run until Google lifts it. See Ad accounts → Account status.", createdAt: susp[0].changedAt });
+  } catch { /* status not checked yet */ }
   for (const x of ann) items.push({ id: `ann:${x.id}`, type: (["info", "warning", "success", "error"].includes(x.type) ? x.type : "info") as Item["type"], title: x.title, message: x.message, createdAt: x.createdAt?.toISOString() });
   res.json({ notifications: items });
 });

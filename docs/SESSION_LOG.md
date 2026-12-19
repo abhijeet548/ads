@@ -641,3 +641,10 @@ broad scopes) with a new classic token with only "repo".
   Command palette "Users" → Team; sign-up-closed message and CLAUDE.md point to the Team page. "Don't use it" button
   checked live (dummy test build e8adcb24 rejected through the page).
 - Unwanted bits (19 Dec): Setup and Ad accounts no longer show Coming-soon platforms (Amazon, Microsoft, ChatGPT ads are not live integrations); 2 website-style prompt examples replaced with real-estate ones.
+- Email alerts (19 Dec): lib/mailer.ts (nodemailer, SMTP_HOST / SMTP_PORT / SMTP_USER / SMTP_PASS / MAIL_FROM in .env; off
+  when missing) + agentic/emailAlerts.ts (every 2 min; awaiting_review / needs_input / failed of create, recreate, edit,
+  optimize runs updated in the last 30 min; table email_alerts = each run+status once; one email per person per check;
+  to the chat person + the owner; users.email_alerts on/off). Automatic AI work paused → one email to that person.
+  My account: "Email alerts" card (switch + Send me a test email). Bell: the brain item now only counts improvement
+  checks (builds run by themselves). Tested through a local test SMTP server (subject, sender, escaping) and the alert
+  query in a rolled-back transaction. Waiting for the owner's SMTP settings.

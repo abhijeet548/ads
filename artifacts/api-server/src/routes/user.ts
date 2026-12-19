@@ -186,6 +186,32 @@ router.get("/announcements", requireSession, async (_req, res) => {
 
 // Bell: real things that need this person (campaigns to review, failed builds, AI steps waiting, broken connections)
 // plus the admin's team announcements. Ids change when the state changes, so a dismissed item comes back if it gets worse.
+// Email alerts (campaign ready / needs you / stopped): on or off per person, plus a test email.
+router.get("/email-alerts", requireSession, async (req, res) => {
+  const user = await getSessionUser(req);
+  if (!user) { res.status(401).json({ error: "Unauthorized" }); return; }
+  const { pool } = await import("@workspace/db");
+  const { mailEnabled } = await import("../lib/mailer.js");
+  const { rows } = await pool.query<{ email_alerts: boolean | null }>(`SELECT email_alerts FROM users WHERE id = $1`, [user.id]).catch(() => ({ rows: [] as { email_alerts: boolean | null }[] }));
+  res.json({ on: rows[0]?.email_alerts ?? true, serverReady: mailEnabled(), email: user.email });
+});
+router.post("/email-alerts", requireSession, async (req, res) => {
+  const user = await getSessionUser(req);
+  if (!user) { res.status(401).json({ error: "Unauthorized" }); return; }
+  const { pool } = await import("@workspace/db");
+  await pool.query(`UPDATE users SET email_alerts = $2 WHERE id = $1`, [user.id, !!req.body?.on]);
+  res.json({ on: !!req.body?.on });
+});
+router.post("/email-alerts/test", requireSession, async (req, res) => {
+  const user = await getSessionUser(req);
+  if (!user) { res.status(401).json({ error: "Unauthorized" }); return; }
+  const { sendMail, mailLayout, panelUrl } = await import("../lib/mailer.js");
+  const { html, text } = mailLayout("Test email from Digital Rubix Ads", [{ text: "Email alerts work", href: `${panelUrl()}/factory`, note: "You will get an email when a campaign is ready for your check, needs something from you, or stopped." }], "You can switch these emails off in My account.");
+  const err = await sendMail(user.email, "Test email from Digital Rubix Ads", html, text);
+  if (err) { res.status(400).json({ error: err }); return; }
+  res.json({ ok: true, to: user.email });
+});
+
 router.get("/notifications", requireSession, async (req, res) => {
   const user = await getSessionUser(req);
   if (!user) { res.status(401).json({ error: "Unauthorized" }); return; }
@@ -195,10 +221,11 @@ router.get("/notifications", requireSession, async (req, res) => {
   type Item = { id: string; title: string; message: string; type: "info" | "warning" | "success" | "error"; href?: string; createdAt?: string };
   const items: Item[] = [];
   const name = (b: any) => String(b?.projectName || b?.product || b?.businessName || "Campaign");
-  const [review, failed, brain, conns, ann] = await Promise.all([
+  const [review, failed, brain, conns, ann] = await Promise.all([  // brain = only steps that wait for a click (improvement checks); builds run by themselves
     pool.query<{ id: string; brief: any; updated_at: Date; platform: string | null; ad_account_id: string | null }>(`SELECT id, brief, updated_at, platform, ad_account_id FROM agent_runs WHERE user_id = $1 AND status = 'awaiting_review' ORDER BY updated_at DESC LIMIT 50`, [a.workspaceId]),
     pool.query<{ id: string; brief: any; error: string | null; updated_at: Date; platform: string | null; ad_account_id: string | null }>(`SELECT id, brief, error, updated_at, platform, ad_account_id FROM agent_runs WHERE user_id = $1 AND status = 'failed' AND updated_at > NOW() - INTERVAL '7 days' ORDER BY updated_at DESC LIMIT 5`, [a.workspaceId]),
-    pool.query<{ n: number; last: Date | null }>(`SELECT COUNT(*)::int AS n, MAX(updated_at) AS last FROM brain_tasks WHERE user_id = $1 AND status IN ('pending','rejected')`, [a.workspaceId]),
+    pool.query<{ n: number; last: Date | null }>(`SELECT COUNT(*)::int AS n, MAX(t.updated_at) AS last FROM brain_tasks t LEFT JOIN agent_runs r ON r.id = t.run_id
+      WHERE t.user_id = $1 AND t.status IN ('pending','rejected') AND (t.stage = 'optimize' OR t.kind = 'learner' OR r.kind = 'optimize' OR t.run_id IS NULL)`, [a.workspaceId]),
     pool.query<{ id: number; platform: string; account_name: string | null; token_expires_at: Date | null; has_refresh: boolean }>(
       `SELECT id, platform, account_name, token_expires_at, (refresh_token IS NOT NULL AND refresh_token <> '') AS has_refresh FROM connected_accounts WHERE user_id = $1`, [a.workspaceId]),
     db.select().from(systemAnnouncements).where(eq(systemAnnouncements.active, true)).orderBy(desc(systemAnnouncements.createdAt)).limit(5),
@@ -217,10 +244,9 @@ router.get("/notifications", requireSession, async (req, res) => {
   }
   for (const r of failed.rows) items.push({ id: `failed:${r.id}`, type: "error", href: "/factory", title: `${name(r.brief)}: build stopped`,
     message: (r.error ?? "Open it on the Campaigns page to see why and retry.").slice(0, 200), createdAt: r.updated_at.toISOString() });
-  const { nextBrainTasks } = await import("../agentic/llm/brain.js");
-  const n = access.full ? (brain.rows[0]?.n ?? 0) : (await nextBrainTasks(a.workspaceId, 500, (r) => runAllowed(access, r))).length;
-  if (n) items.push({ id: `brain:${n}`, type: "warning", href: "/chat", title: `${n} AI step${n > 1 ? "s are" : " is"} waiting`,
-    message: "Open the chat (or the Claude app with our connector) and say \"continue\" so the campaign keeps building.", createdAt: brain.rows[0]?.last?.toISOString() });
+  const n = access.full ? (brain.rows[0]?.n ?? 0) : 0;   // the owner starts improvement checks
+  if (n) items.push({ id: `brain:${n}`, type: "info", href: "/factory", title: `${n} improvement check${n > 1 ? "s" : ""} for live campaigns waiting`,
+    message: "Click Do it now at the top of the Campaigns page. Nothing changes in the ad account until you approve the ideas.", createdAt: brain.rows[0]?.last?.toISOString() });
   const now = Date.now();
   for (const c of conns.rows) {
     if (!c.token_expires_at || c.has_refresh) continue;   // Google refreshes itself; only tokens without refresh can run out

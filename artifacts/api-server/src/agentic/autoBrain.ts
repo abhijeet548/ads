@@ -1,6 +1,8 @@
 import { pool } from "@workspace/db";
 import { logger } from "../lib/logger.js";
 import { ccIdentity, runBrainWork } from "./chat/claudeCode.js";
+import { emailPerson } from "./emailAlerts.js";
+import { panelUrl } from "../lib/mailer.js";
 
 /**
  * Auto brain: when a campaign build waits for an AI step and there is no API key, the server starts Claude Code by
@@ -95,7 +97,12 @@ async function work(personId: string, runId: string, cc: NonNullable<Awaited<Ret
   } catch (e) {
     const msg = (e as Error).message;
     // Plan limit or expired login: stop starting agents for a while instead of retrying every 20 s.
-    if (/limit|expired|token|login/i.test(msg)) pausedUntil.set(personId, { until: Date.now() + BACKOFF_MS, reason: msg.slice(0, 200) });
+    if (/limit|expired|token|login/i.test(msg)) {
+      const was = pausedUntil.get(personId);
+      pausedUntil.set(personId, { until: Date.now() + BACKOFF_MS, reason: msg.slice(0, 200) });
+      // Tell the person once per pause (not every 15 minutes while it stays paused).
+      if (!was || was.until < Date.now() - BACKOFF_MS) void emailPerson(personId, "Automatic AI work paused", `${msg.slice(0, 300)} Campaign builds wait until it works again.`, `${panelUrl()}/factory`).catch(() => {});
+    }
     await pool.query(`INSERT INTO agent_run_events (run_id, stage, type, message) SELECT id, stage, 'error', $2 FROM agent_runs WHERE id = $1`,
       [runId, `AI agent stopped: ${msg.slice(0, 300)}`]).catch(() => {});
     logger.warn({ runId, err: msg }, "Auto brain agent stopped");

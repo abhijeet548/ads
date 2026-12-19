@@ -5,6 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { Link } from "wouter";
@@ -13,6 +14,43 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
+
+/** Email alerts: on / off for this person, and a test email. */
+function EmailAlertsCard() {
+  const { toast } = useToast();
+  const qc = useQueryClient();
+  const { data } = useQuery<{ on: boolean; serverReady: boolean; email: string }>({
+    queryKey: ["email-alerts"],
+    queryFn: () => fetch("/api/user/email-alerts", { credentials: "include" }).then((r) => r.json()),
+  });
+  const save = useMutation({
+    mutationFn: (on: boolean) => fetch("/api/user/email-alerts", { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on }) }).then((r) => r.json()),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["email-alerts"] }),
+  });
+  const test = useMutation({
+    mutationFn: async () => { const r = await fetch("/api/user/email-alerts/test", { method: "POST", credentials: "include" }); const j = await r.json(); if (!r.ok) throw new Error(j.error ?? "Not sent"); return j; },
+    onSuccess: (j: any) => toast({ title: "Test email sent", description: `Check the inbox of ${j.to} (and spam, the first time).` }),
+    onError: (e: Error) => toast({ title: "Test email not sent", description: e.message, variant: "destructive" }),
+  });
+  if (!data) return null;
+  return (
+    <Card className="shadow-xs border-border">
+      <CardHeader className="pb-4 border-b">
+        <CardTitle className="text-base font-semibold">Email alerts</CardTitle>
+        <CardDescription className="text-xs">An email to {data.email} when a campaign is ready for your check, a change waits for your approval, something is missing, or a build stopped. A spreadsheet of many campaigns sends one email, not one per row.</CardDescription>
+      </CardHeader>
+      <CardContent className="pt-5 space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <Label htmlFor="email-alerts" className="text-sm">Send me these emails</Label>
+          <Switch id="email-alerts" checked={data.on} onCheckedChange={(v) => save.mutate(v)} disabled={save.isPending} />
+        </div>
+        {data.serverReady
+          ? <Button variant="outline" size="sm" onClick={() => test.mutate()} disabled={test.isPending}>Send me a test email</Button>
+          : <p className="text-xs text-amber-700 dark:text-amber-300">Email is not set up on the server yet. The admin adds the mailbox settings (SMTP) to the server; until then no emails are sent.</p>}
+      </CardContent>
+    </Card>
+  );
+}
 
 export default function SettingsPage() {
   const { user, refresh } = useAuth();
@@ -187,12 +225,14 @@ export default function SettingsPage() {
               <Label className="text-xs font-semibold">Registered Email</Label>
               <p className="text-muted-foreground font-mono text-xs">{email}</p>
               <p className="text-[11px] text-muted-foreground/80">
-                Email address is locked to your OAuth or signup provider.
+                To change your email, ask your admin (Team page).
               </p>
             </div>
           </div>
         </CardContent>
       </Card>
+
+      <EmailAlertsCard />
 
       {/* Security Section */}
       <Card className="shadow-xs border-border">

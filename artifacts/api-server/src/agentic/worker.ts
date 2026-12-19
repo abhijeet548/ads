@@ -1,3 +1,4 @@
+import { startEmailAlerts } from "./emailAlerts.js";
 import { kickAutoBrain, startAutoBrain } from "./autoBrain.js";
 import { hostname } from "os";
 import { pool, db, agentRuns } from "@workspace/db";
@@ -151,6 +152,7 @@ export function startWorkers(concurrency = CONCURRENCY) {
   setInterval(maintenance, 5 * 60_000).unref();
   logger.info({ concurrency, worker: base }, "Agentic workers started");
   startAutoBrain();
+  startEmailAlerts();
 }
 
 export function stopWorkers() { running = false; }

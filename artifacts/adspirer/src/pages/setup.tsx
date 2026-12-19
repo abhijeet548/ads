@@ -12,39 +12,26 @@ import { cn } from "@/lib/utils";
 
 const CLAUDE_SKILL = `---
 name: digital-rubix-ads
-description: Autonomous cross-network ads manager for Google Ads, Meta Ads, LinkedIn Ads, TikTok Ads, Amazon Ads, ChatGPT Ads, and Microsoft Ads powered by the Digital Rubix MCP server. Use when the user wants to audit performance, uncover wasted spend, research keywords, build full campaigns, manage budgets, or optimize creatives.
+description: Ads manager for Google Ads and Meta Ads through the Digital Rubix MCP server. Use when the user wants to check performance, find wasted spend, research keywords, or build and change campaigns.
 ---
 
-Manage advertising campaigns on Google Ads, Meta Ads, LinkedIn Ads and TikTok Ads using the Digital Rubix MCP server (Google Ads 88, Meta Ads 44, LinkedIn Ads 50, TikTok Ads 38 and 19 platform utilities; Amazon, Microsoft and ChatGPT Ads tools are not available yet — say so, never invent their data). Covers Google Search/PMax/Display/Demand Gen/YouTube, Meta Reels/Feed/Story/Lead-Gen, LinkedIn Sponsored Content & InMail, TikTok In-Feed & Spark Ads, Amazon Sponsored Products & Brands with ACOS optimization, Microsoft Bing search with LinkedIn targeting, and ChatGPT conversational placements.
+Manage Google Ads and Meta Ads campaigns with the Digital Rubix MCP server. Platforms that are not switched on in the panel answer "not available": say so, never invent data.
 
-## Required Workflow Rules
+## Rules (always)
+- There is no default ad account. Ask which account to work on, then pass it on every call: Google \`customerId\` (10 digits), Meta \`accountId\` (act_…). \`google_list_accounts\` / \`meta_list_ad_accounts\` list them.
+- Money is always in the ad account's own currency (₹ for Indian accounts), never converted to USD.
+- New campaigns are always built PAUSED. Never switch a campaign on: the user does that in Google Ads or Meta.
+- Do not change live campaigns unless the user asks for that exact change.
 
-Follow these steps systematically:
-
-### Step 1: Health & Account Verification
-Always start by checking connection status:
-- Call \`get_connections_status\`
-- Returns connected ad accounts, tokens health, and native currencies
-- Call \`get_user_skills\` to load the user's custom brand rules, geo bounds, and bidding preferences.
-
-### Step 2: Understand Business Context
-If no profile is stored:
-- Call \`get_business_profile\` — if empty, prompt user or call \`save_business_profile\`
-- Params: businessName, industry, targetAudience, defaultCurrency, defaultLocation, brandVoice
-
-### Step 3: Performance & Wasted Spend Analysis
-- Google Ads: \`google_get_performance\`, \`google_analyze_wasted_spend\`, \`google_analyze_search_terms\`
-- Meta Ads: \`meta_get_insights\`, \`meta_analyze_wasted_spend\`, \`meta_detect_creative_fatigue\`
-- LinkedIn Ads: \`linkedin_get_analytics\`, \`linkedin_analyze_wasted_spend\`
-- TikTok Ads: \`tiktok_get_reports\`, \`tiktok_analyze_wasted_spend\`
-- Amazon Ads: \`amazon_get_performance\`, \`amazon_find_wasted_spend\`
-- Microsoft Ads: \`microsoft_get_performance\`
-- ChatGPT Ads: \`chatgpt_get_performance\`
-
-### Step 4: Campaign Creation Safeguards
-1. Never create a campaign without user confirmation of: Daily Budget, Target Locations, Objective, and Landing Page.
-2. Always check currency first with platform info tools (e.g. INR for Indian accounts, USD for global).
-3. Default bidding strategy: MAXIMIZE_CLICKS for new accounts without 30+ conversions; TARGET_CPA or MAXIMIZE_CONVERSIONS only with proven historical conversion data.
+## Workflow
+1. Check the connection: \`get_connections_status\`, then \`get_user_skills\` for the user's rules.
+2. Business context: \`get_business_profile\` (if empty, ask, then \`save_business_profile\`).
+3. Performance and wasted spend:
+   - Google Ads: \`google_get_performance\`, \`google_analyze_wasted_spend\`, \`google_analyze_search_terms\`
+   - Meta Ads: \`meta_get_insights\`, \`meta_analyze_wasted_spend\`, \`meta_detect_creative_fatigue\`
+4. New campaigns or changes: \`factory_submit_operations\` (the panel builds them PAUSED and checks them; the user reviews them under Campaigns).
+5. Before building, confirm with the user: daily budget, locations, goal and landing page.
+6. Bidding: Maximize Clicks for accounts without 30+ conversions; Target CPA / Maximize Conversions only with proven conversion data.
 `;
 
 interface ClientConfig {
@@ -81,7 +68,7 @@ const AI_CLIENTS: ClientConfig[] = [
       },
       {
         title: "Start Managing Ads",
-        desc: 'In any Claude chat, try: "Check all my connected ad platforms" or "Audit my Google Ads spend this month for wasted budget".',
+        desc: 'In any Claude chat, try: "Check my connected ad accounts" or "Find wasted spend this month in Google Ads account 123-456-7890".',
       },
     ],
   },
@@ -164,7 +151,7 @@ const AI_CLIENTS: ClientConfig[] = [
       },
       {
         title: "Start Chatting",
-        desc: "Open a new chat session and ask: 'What are my top performing LinkedIn and Google campaigns this week?'",
+        desc: "Open a new chat and ask: 'Which of my Google Ads campaigns in account 123-456-7890 did best this week?'",
       },
     ],
   },
@@ -253,7 +240,10 @@ export default function SetupPage() {
   });
   const toolCount = toolLib?.totalTools ?? 0;
   // Platform names come from the live tool list (never hard-coded).
-  const platformNames = (toolLib?.platforms ?? []).filter((x) => x.tools.length && x.platform !== "utilities" && !isComingSoon(x.platform))
+  // Only platforms that are switched on (app keys added in Administration → Keys & integrations).
+  const { data: meOff } = useQuery<{ platformsOff?: string[] }>({ queryKey: ["me"], queryFn: () => fetch("/api/user/me", { credentials: "include" }).then((r) => r.json()) });
+  const off = new Set(meOff?.platformsOff ?? []);
+  const platformNames = (toolLib?.platforms ?? []).filter((x) => x.tools.length && x.platform !== "utilities" && !isComingSoon(x.platform) && !off.has(x.platform))
     .map((x) => x.platform.replace(/_ads$/, "").replace(/^chatgpt$/, "ChatGPT").replace(/^tiktok$/, "TikTok").replace(/^linkedin$/, "LinkedIn").replace(/^\w/, (c) => c.toUpperCase()));
 
   const { data: meData } = useQuery({
@@ -610,7 +600,7 @@ export default function SetupPage() {
                   "List all my connected ad platforms and check their connection health.",
                   "Audit my Google Search campaigns and identify keywords with zero conversions.",
                   "Analyze my Meta ad sets for high frequency and creative fatigue.",
-                  "Compare my average cost per conversion across Google and LinkedIn ads.",
+                  "Compare my average cost per lead across Google and Meta ads.",
                   "Find high-converting search queries in Google Ads and add them to our keyword list.",
                   "Generate a Looker Studio executive dashboard for our active ad accounts.",
                 ].map((prompt, i) => (

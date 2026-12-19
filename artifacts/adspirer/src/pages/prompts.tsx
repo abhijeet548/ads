@@ -15,6 +15,7 @@ import {
 } from "@/components/platform-icons";
 import { Search, Copy, Check, Sparkles, MessageSquare, Hand, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { isComingSoon } from "@/lib/coming-soon";
 
 interface Prompt {
   text: string;
@@ -93,13 +94,16 @@ export default function PromptsPage() {
     },
     staleTime: 10 * 60_000,
   });
+  // Only platforms people can use now: not "coming soon", and switched on (app keys added).
+  const { data: me } = useQuery<{ platformsOff?: string[] }>({ queryKey: ["me"], queryFn: () => fetch("/api/user/me", { credentials: "include" }).then((r) => r.json()) });
+  const off = new Set(me?.platformsOff ?? []);
   const PLATFORMS: Platform[] = useMemo(
     () =>
       (data?.platforms ?? [])
-        .filter((g) => g.prompts.length > 0 && PLATFORM_META[g.platform])
+        .filter((g) => g.prompts.length > 0 && PLATFORM_META[g.platform] && !isComingSoon(g.platform) && !off.has(g.platform))
         .sort((a, b) => PLATFORM_META[a.platform].order - PLATFORM_META[b.platform].order)
         .map((g) => ({ id: g.platform, name: PLATFORM_META[g.platform].name, Icon: PLATFORM_META[g.platform].Icon, prompts: g.prompts })),
-    [data],
+    [data, me],
   );
   const [activeTab, setActiveTab] = useState(() => new URLSearchParams(window.location.search).get("p") || "google_ads");
   const [activeCategory, setActiveCategory] = useState("All");

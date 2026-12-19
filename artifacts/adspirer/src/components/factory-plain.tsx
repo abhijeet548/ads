@@ -165,15 +165,15 @@ export function SummaryCards({ runs, onPick }: { runs: PlainRun[]; onPick: (g: G
     { g: "live", title: "In your ad accounts", hint: liveHint, cls: "border-emerald-200 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/30", icon: <PlayCircle className="h-5 w-5 text-emerald-600 dark:text-emerald-300" /> },
   ];
   return (
-    <div className="grid gap-3 sm:grid-cols-3">
+    <div className="grid grid-cols-3 gap-2 sm:gap-3">
       {cards.map((c) => (
-        <button key={c.g} onClick={() => onPick(c.g)} className={`flex items-center gap-3 rounded-xl border p-4 text-left transition hover:shadow-sm ${c.cls}`}>
-          {c.icon}
-          <div className="min-w-0 flex-1">
-            <div className="text-sm font-medium">{c.title}</div>
-            <div className="text-xs text-muted-foreground">{c.hint}</div>
+        <button key={c.g} onClick={() => onPick(c.g)} className={`flex flex-col items-start gap-1 rounded-xl border p-2.5 text-left transition hover:shadow-sm sm:flex-row sm:items-center sm:gap-3 sm:p-4 ${c.cls}`}>
+          <span className="hidden sm:block">{c.icon}</span>
+          <div className="order-2 min-w-0 flex-1 sm:order-none">
+            <div className="text-xs font-medium sm:text-sm">{c.title}</div>
+            <div className="hidden text-xs text-muted-foreground sm:block">{c.hint}</div>
           </div>
-          <div className="text-3xl font-semibold tabular-nums">{count(c.g)}</div>
+          <div className="order-1 text-2xl font-semibold tabular-nums sm:order-none sm:text-3xl">{count(c.g)}</div>
         </button>
       ))}
     </div>
@@ -181,10 +181,21 @@ export function SummaryCards({ runs, onPick }: { runs: PlainRun[]; onPick: (g: G
 }
 
 /** One row of a campaign list: name, account, type, budget, status and the next step. */
+/** Google account ids Google has suspended (from Account status; shared cache, refreshed every 10 min). */
+export function useSuspendedAccounts(): Set<string> {
+  const { data } = useQuery<{ inUseProblems?: { accountId: string; status: string }[] }>({
+    queryKey: ["account-status"],
+    queryFn: () => fetch("/api/agentic/account-status", { credentials: "include" }).then((r) => r.json()),
+    staleTime: 10 * 60_000,
+  });
+  return new Set((data?.inUseProblems ?? []).filter((a) => a.status === "SUSPENDED").map((a) => a.accountId));
+}
+
 export function CampaignRow({ run, accounts, playbooks, pendingChanges, onOpen }: {
   run: PlainRun; accounts: Map<string, PlainAccount>; playbooks?: { key: string; name: string }[]; pendingChanges?: number; onOpen: (id: string) => void;
 }) {
   const s = plainStatus(run);
+  const suspended = useSuspendedAccounts().has(String(run.adAccountId ?? "").replace(/-/g, ""));
   const budget = run.brief?.dailyBudget ? `${money(run.brief.dailyBudget, run.brief.currency)}/day` : null;
   const kindNote = run.kind === "edit" ? "Edit" : run.kind === "optimize" ? "Optimisation" : null;
   return (
@@ -196,12 +207,14 @@ export function CampaignRow({ run, accounts, playbooks, pendingChanges, onOpen }
             <StatusPill run={run} />
             {!!pendingChanges && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900 dark:bg-amber-950/60 dark:text-amber-200">{pendingChanges} change{pendingChanges > 1 ? "s" : ""} waiting</span>}
             {run.driftAt && <span className="text-xs text-amber-700 dark:text-amber-400" title="Someone changed it directly in the ad platform">changed outside the panel</span>}
+            {suspended && <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-800 dark:bg-red-950/60 dark:text-red-300">Account suspended</span>}
           </div>
           <div className="mt-0.5 text-xs text-muted-foreground break-words">
             {[typeName(run, playbooks), accountLabel(run.adAccountId, run.platform, accounts), budget].filter(Boolean).join(" · ")}
           </div>
           <div className={`mt-1 text-xs ${s.tone === "red" ? "text-red-700 dark:text-red-400" : s.tone === "amber" ? "text-amber-800 dark:text-amber-300" : "text-muted-foreground"}`}>
-            {run.status === "needs_input" || run.status === "failed" ? (run.errorPlain?.plain ?? run.error?.slice(0, 160) ?? s.next) : s.next}
+            {suspended ? <span className="text-red-700 dark:text-red-400">Google suspended this ad account: it cannot run until Google lifts it (see Account status). Remove it with "Don't use it" if not needed.</span>
+              : run.status === "needs_input" || run.status === "failed" ? (run.errorPlain?.plain ?? run.error?.slice(0, 160) ?? s.next) : s.next}
           </div>
           {run.progress && <div className="mt-1.5"><BuildProgress p={run.progress} compact /></div>}
         </div>

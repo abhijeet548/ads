@@ -1,3 +1,4 @@
+import { pool } from "@workspace/db";
 import { callTool } from "./toolBridge.js";
 import { campaignIdOf, takeSnapshot, type Snapshot } from "./sync.js";
 import { missingBriefFields } from "./agents/validator.js";
@@ -241,6 +242,14 @@ export async function runPreflight(run: {
   } else {
     const facts = await getAccountFacts(run.userId, run.platform, run.adAccountId);
     const curOk = !currency || !facts.currency || facts.currency.toUpperCase() === currency.toUpperCase();
+    // Google's account read can still say ENABLED for a suspended account: the Account status list (customer_client) knows.
+    const { rows: st } = await pool.query<{ status: string }>(
+      `SELECT status FROM ad_account_status WHERE workspace_id = $1 AND platform = $2 AND account_id = $3`,
+      [run.userId, run.platform, String(run.adAccountId).replace(/-/g, "")]).catch(() => ({ rows: [] as { status: string }[] }));
+    if (st[0] && st[0].status !== "ENABLED" && !facts.notes.some((n) => n.includes(st[0].status))) {
+      facts.usable = false;
+      facts.notes.push(st[0].status === "SUSPENDED" ? "suspended by Google: campaigns cannot run until Google lifts it" : `account is ${st[0].status.toLowerCase()}`);
+    }
     items.push({
       id: "account", label: "Ad account",
       result: !facts.usable ? "fail" : !curOk ? "fail" : facts.notes.length ? "warn" : "pass",

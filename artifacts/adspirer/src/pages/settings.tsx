@@ -136,7 +136,7 @@ export default function SettingsPage() {
       {/* Header */}
       <div className="border-b pb-5">
         <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
-          Account Settings
+          My account
         </h1>
         <p className="text-sm text-muted-foreground mt-1">
           Your name, password and sign-in details.

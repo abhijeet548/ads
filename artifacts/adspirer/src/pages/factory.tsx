@@ -18,6 +18,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useToast } from "@/hooks/use-toast";
 import { Link, useSearch } from "wouter";
 import { Bot, CheckCircle2, XCircle, RotateCcw, Upload, KeyRound, BookOpen, Rocket, ListChecks, Factory, MessageSquare, FileText, Library, Megaphone, Download, Settings2, Sparkles, Loader2 } from "lucide-react";
+import { useSuspendedAccounts } from "@/components/factory-plain";
 import { BuildProgress, CHANGE, PLATFORM_NAME, CampaignRow, PlainProposal, PlainSpec, PlainTimeline, StatusPill, SummaryCards, accountLabel, campaignTitle, groupOf, plainStatus, typeName, useAccountMap, useCampaignFilters, type Group, type PlainAccount, type PlainRun } from "@/components/factory-plain";
 
 // ───────────── API ─────────────
@@ -130,6 +131,7 @@ export default function FactoryPage() {
   const runs = runsData?.runs ?? [];
   const playbooks = pb?.playbooks;
   const showList = (g: Group | "all") => { setListGroup(g); setTab("campaigns"); };
+  const needsYou = runs.filter((r) => groupOf(r) === "needs_you").length;
 
   return (
     <div className="space-y-4 sm:space-y-6">
@@ -138,14 +140,14 @@ export default function FactoryPage() {
           <h1 className="flex items-center gap-2 text-2xl font-semibold"><Factory className="h-6 w-6" /> Campaigns</h1>
           <p className="text-sm text-muted-foreground">Tell it what you need. It builds the campaign PAUSED and checks it. You switch it on yourself in {platformsOr}.</p>
         </div>
-        <span className="text-xs text-muted-foreground">{live ? "● Updates live" : "○ Reconnecting…"}</span>
+        <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><span className={`h-2 w-2 rounded-full ${live ? "bg-emerald-500" : "bg-amber-400"}`} />{live ? "Updates live" : "Reconnecting…"}</span>
       </div>
 
       <AiWorkBanner />
 
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="h-auto max-w-full flex-wrap justify-start gap-y-1">
-          <TabsTrigger value="home"><ListChecks className="mr-1 h-4 w-4" />Home</TabsTrigger>
+          <TabsTrigger value="home"><ListChecks className="mr-1 h-4 w-4" />Home{needsYou > 0 && <span className="ml-1.5 rounded-full bg-amber-500 px-1.5 text-[11px] font-semibold text-white">{needsYou}</span>}</TabsTrigger>
           <TabsTrigger value="new"><Rocket className="mr-1 h-4 w-4" />New campaign</TabsTrigger>
           <TabsTrigger value="campaigns"><Megaphone className="mr-1 h-4 w-4" />My campaigns</TabsTrigger>
           <TabsTrigger value="settings"><Settings2 className="mr-1 h-4 w-4" />Settings</TabsTrigger>
@@ -243,13 +245,13 @@ function Home({ runs, accounts, playbooks, onOpen, onList, onNew }: {
   return (
     <div className="space-y-4">
       <SummaryCards runs={runs} onPick={(g) => onList(g)} />
-      <div className="grid gap-2 rounded-xl border bg-muted/40 p-3 text-sm sm:grid-cols-3">
+      {runs.length === 0 && <div className="grid gap-2 rounded-xl border bg-muted/40 p-3 text-sm sm:grid-cols-3">
         {[["1", "Tell us what you need", "Chat, a short form, or a spreadsheet for many campaigns."],
           ["2", "We build it PAUSED and check it", "Plan, keywords, ads, then a launch checklist. Nothing spends."],
           ["3", "You switch it on", `In ${platformsOr}. The panel sees it, marks it Live and keeps improving it with your OK.`]].map(([n, h, b]) => (
           <div key={n} className="flex gap-2"><span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">{n}</span><div><div className="font-medium">{h}</div><div className="text-xs text-muted-foreground">{b}</div></div></div>
         ))}
-      </div>
+      </div>}
       <Card>
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
           <div><CardTitle className="text-base">Needs you ({todo.length})</CardTitle><CardDescription>Open one to see exactly what to do.</CardDescription></div>
@@ -309,7 +311,7 @@ function FactorySettings({ onOpen, aiCost }: { onOpen: (id: string) => void; aiC
         <TabsTrigger value="playbooks"><BookOpen className="mr-1 h-4 w-4" />Playbooks</TabsTrigger>
         <TabsTrigger value="keys"><KeyRound className="mr-1 h-4 w-4" />AI keys</TabsTrigger>
       </TabsList>
-      <p className="mt-2 text-xs text-muted-foreground">For admins and trainers. AI usage so far: ${aiCost.toFixed(2)} (billed by the AI provider in US dollars; ad spend is always in your account currency).</p>
+      <p className="mt-2 text-xs text-muted-foreground">For admins and trainers.{aiCost > 0 && <> AI usage so far: ${aiCost.toFixed(2)} (billed by the AI provider in US dollars; ad spend is always in your account currency).</>}</p>
       <TabsContent value="import"><ImportCampaigns /></TabsContent>
       <TabsContent value="activity"><RunsTable selectable onOpen={onOpen} /></TabsContent>
       <TabsContent value="knowledge"><Knowledge /></TabsContent>
@@ -629,11 +631,12 @@ function RunSheet({ runId, onClose, onOpen, runs, accounts, playbooks }: {
     return Object.keys(c).length ? c : undefined;
   })();
   const [change, setChange] = useState("");
-  const { data } = useQuery<any>({
-    queryKey: ["agentic-run", runId], queryFn: () => api(`/runs/${runId}`), enabled: !!runId,
+  const { data, isError } = useQuery<any>({
+    queryKey: ["agentic-run", runId], queryFn: () => api(`/runs/${runId}`), enabled: !!runId, retry: 1,
     refetchInterval: (q) => (((q.state.data as any)?.run?.progress?.percent ?? 100) < 100 ? 5000 : 60000),
   });
   const run = data?.run;
+  const suspendedIds = useSuspendedAccounts();
 
   const act = useMutation({
     mutationFn: ({ path, body }: { path: string; body?: object }) => api(`/runs/${runId}/${path}`, { method: "POST", body: JSON.stringify(body ?? {}) }),
@@ -658,15 +661,21 @@ function RunSheet({ runId, onClose, onOpen, runs, accounts, playbooks }: {
     <Sheet open={!!runId} onOpenChange={(o) => !o && onClose()}>
       <SheetContent className="w-full overflow-y-auto sm:max-w-3xl">
         <SheetHeader>
-          <SheetTitle className="pr-6 text-left">{run ? `${run.kind === "edit" ? "Edit: " : run.kind === "optimize" ? "Optimisation: " : ""}${campaignTitle({ ...run, campaignName: (run.spec as any)?.campaignName ?? run.createdEntities?.importedName } as PlainRun)}` : "Loading…"}</SheetTitle>
+          <SheetTitle className="pr-6 text-left">{run ? `${run.kind === "edit" ? "Edit: " : run.kind === "optimize" ? "Optimisation: " : ""}${campaignTitle({ ...run, campaignName: (run.spec as any)?.campaignName ?? run.createdEntities?.importedName } as PlainRun)}` : isError ? "Campaign not found" : "Loading…"}</SheetTitle>
           <SheetDescription asChild>
             <div className="flex flex-wrap items-center gap-2 text-left">
               {run && <><StatusPill run={run as PlainRun} /><span>{typeName(run, playbooks)} · {accountLabel(run.adAccountId, run.platform, accounts)}</span></>}
             </div>
           </SheetDescription>
         </SheetHeader>
+        {!run && isError && <p className="mt-4 rounded-xl border border-dashed p-4 text-sm text-muted-foreground">This link is old or the campaign is not in your accounts. Close this and pick it from the list.</p>}
         {run && plain && (
           <div className="mt-4 space-y-4">
+            {suspendedIds.has(String(run.adAccountId ?? "").replace(/-/g, "")) && (
+              <div className="rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-900 dark:border-red-900 dark:bg-red-950/30 dark:text-red-200">
+                <b>This ad account is suspended by Google.</b> Campaigns there cannot run until Google lifts it; the reason is shown inside Google Ads (red banner). <Link href="/account-status" className="underline">Account status</Link>
+              </div>
+            )}
             {/* What happens next, in one sentence */}
             <div className={`flex gap-3 rounded-xl border p-3 text-sm ${plain.tone === "red" ? "border-red-300 bg-red-50 dark:border-red-900 dark:bg-red-950/30" : plain.tone === "amber" ? "border-amber-300 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30" : plain.tone === "green" ? "border-emerald-200 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/30" : "bg-muted/40"}`}>
               <div className="pt-0.5">{plain.icon}</div>

@@ -26,7 +26,7 @@ function Table({ rows }: { rows: Acc[] }) {
       </div>
       {rows.map((a) => (
         <div key={a.platform + a.accountId} className="grid grid-cols-2 gap-x-3 gap-y-1 border-t px-3 py-2 text-sm first:border-t-0 sm:grid-cols-[1fr_9rem_11rem_8rem] sm:items-center">
-          <span className="col-span-2 truncate font-medium sm:col-span-1">{a.name || "Account"}</span>
+          <span className="col-span-2 truncate font-medium sm:col-span-1">{a.name && a.name.replace(/-/g, "") !== a.accountId ? a.name : "No name"}</span>
           <span className="font-mono text-xs text-muted-foreground">{fmtId(a.accountId)}</span>
           <span><span className={cn("rounded-full px-2 py-0.5 text-xs font-semibold", badge(a.status))}>{a.statusWords}</span></span>
           <span className="text-xs text-muted-foreground">{since(a)}</span>
@@ -101,7 +101,7 @@ export default function AccountStatusPage() {
                 {data.history.map((h, i) => (
                   <div key={i} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t px-3 py-2 text-sm first:border-t-0">
                     <span className="w-24 text-xs text-muted-foreground">{day(h.seenAt)}</span>
-                    <span className="min-w-0 flex-1 truncate"><b>{h.name || "Account"}</b> <span className="font-mono text-xs text-muted-foreground">{fmtId(h.accountId)}</span></span>
+                    <span className="min-w-0 flex-1 truncate"><b>{h.name && h.name.replace(/-/g, "") !== h.accountId ? h.name : "No name"}</b> <span className="font-mono text-xs text-muted-foreground">{fmtId(h.accountId)}</span></span>
                     <span className="text-xs">{h.from} → <span className={cn("rounded-full px-2 py-0.5 font-semibold", badge(h.toStatus))}>{h.to}</span></span>
                   </div>
                 ))}

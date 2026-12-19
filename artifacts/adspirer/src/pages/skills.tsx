@@ -325,12 +325,12 @@ export default function SkillsPage() {
         </p>
       </div>
 
-      {/* Search & Platform Filter Bar */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+      {/* Search & Platform Filter Bar (only once there are rules to search) */}
+      {skills.length > 0 && <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
         <div className="relative flex-1">
           <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <Input
-            placeholder="Search skills by name, instruction, or keyword..."
+            placeholder="Search rules by name or words in them"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="pl-9 text-xs sm:text-sm h-9 rounded-xl border-border"
@@ -350,7 +350,7 @@ export default function SkillsPage() {
             ))}
           </SelectContent>
         </Select>
-      </div>
+      </div>}
 
       {/* Tabs */}
       <Tabs defaultValue="custom" className="w-full">
@@ -382,7 +382,7 @@ export default function SkillsPage() {
                 <Brain className="w-6 h-6" />
               </div>
               <h3 className="text-base font-bold text-foreground">
-                {searchQuery || selectedCategory !== "all" ? "No skills match your filter" : "No Custom Rules Configured Yet"}
+                {searchQuery || selectedCategory !== "all" ? "No rules match your search" : "No Custom Rules Configured Yet"}
               </h3>
               <p className="text-xs sm:text-sm text-muted-foreground mt-1 max-w-md mx-auto mb-6">
                 {searchQuery || selectedCategory !== "all"

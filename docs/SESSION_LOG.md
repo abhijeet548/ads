@@ -613,3 +613,6 @@ broad scopes) with a new classic token with only "repo".
 - Health check (19 Dec): a live campaign showed "running" for hours while an optimiser check waited for the AI (Taj Sky View import
   168bd3b6). pipeline.ts no longer sets a live run to running for an optimize job; 168bd3b6 is set back to live. No crashes in
   the pm2 error log (the restarts are deploys).
+- Connections (19 Dec): removed the "X uses <name>'s login, not yours / Switch to my login" banner. Owner: any Google / Meta
+  login is fine if it can see the ad accounts, and the product must not carry messages made for one chat. Each card already
+  shows "Signed in as …" and has its own reconnect.

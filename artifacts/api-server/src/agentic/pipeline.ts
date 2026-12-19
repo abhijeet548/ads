@@ -1,7 +1,7 @@
 import { platformEnabled, platformOffMessage } from "../lib/platformKeys.js";
 import { skillsBlock } from "./skills.js";
 import { db, agentRuns, agentApprovals, type AgentRun } from "@workspace/db";
-import { and, eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { randomUUID } from "crypto";
 import { enqueue, type Job } from "./queue.js";
 import { getPlaybookById } from "./playbooks/store.js";
@@ -33,7 +33,8 @@ async function loadRun(runId: string): Promise<AgentRun> {
 }
 
 export async function updateRun(runId: string, patch: Partial<typeof agentRuns.$inferInsert>) {
-  await db.update(agentRuns).set({ ...patch, updatedAt: new Date() }).where(eq(agentRuns.id, runId));
+  // A discarded run stays discarded: a step that was already running when it was discarded can't revive it.
+  await db.update(agentRuns).set({ ...patch, updatedAt: new Date() }).where(and(eq(agentRuns.id, runId), ne(agentRuns.status, "discarded")));
 }
 
 export function accountGroupKey(run: Pick<AgentRun, "platform" | "adAccountId" | "userId">) {
@@ -41,6 +42,8 @@ export function accountGroupKey(run: Pick<AgentRun, "platform" | "adAccountId" |
 }
 
 async function next(run: AgentRun, stage: Stage, extra: { approvalId?: number; priority?: number } = {}) {
+  const [cur] = await db.select({ status: agentRuns.status }).from(agentRuns).where(eq(agentRuns.id, run.id)).limit(1);
+  if (cur?.status === "discarded") return; // discarded while this step ran: don't queue the next one
   await updateRun(run.id, { stage, status: "queued" });
   await enqueue({ runId: run.id, stage, groupKey: accountGroupKey(run), ...extra });
 }
@@ -70,7 +73,7 @@ export async function syncRun(run: AgentRun): Promise<Snapshot | null> {
 
 export async function processJob(job: Job): Promise<void> {
   const run = await loadRun(job.run_id);
-  if (["cancelled", "rejected"].includes(run.status)) return; // stale job for a stopped run
+  if (["cancelled", "rejected", "discarded"].includes(run.status)) return; // stale job for a stopped run
   // Platform switched off in Admin → Integrations: background passes skip quietly, real work stops with a plain reason.
   if (!platformEnabled(run.platform)) {
     if (["sync", "optimize"].includes(job.stage)) return;

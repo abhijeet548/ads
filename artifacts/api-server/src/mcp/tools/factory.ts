@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { linkRunsToChat } from "../../agentic/discard.js";
 import { accessOf, runAllowed } from "../../lib/access.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { db, pool, agentRuns, agentRunEvents, knowledgeItems, users, chatFiles } from "@workspace/db";
@@ -123,6 +124,7 @@ export function registerFactoryTools(server: McpServer, auth: AuthContext) {
     { operations: z.array(z.record(z.unknown())).min(1).max(1000), name: z.string().optional() },
     async ({ operations, name }) => {
       const results = await submitOperations(auth.userId, operations as unknown as Operation[], name ?? `Claude ${new Date().toISOString().slice(0, 16)}`);
+      if (auth.chatSessionId) await linkRunsToChat(results.map((r) => r.runId), auth.chatSessionId);
       return text({ results, next: "Then work brain tasks (factory_next_brain_tasks) until none remain." });
     },
   );

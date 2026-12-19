@@ -219,6 +219,8 @@ export async function runAgenticMigrations(): Promise<void> {
     -- Speed: indexes for the lists the panel loads most (campaign lists, files, admin activity log).
     CREATE INDEX IF NOT EXISTS agent_runs_user_updated_idx ON agent_runs (user_id, updated_at DESC);
     CREATE INDEX IF NOT EXISTS chat_files_user_created_idx ON chat_files (user_id, created_at DESC);
+    ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS chat_session_id VARCHAR(36);
+    CREATE INDEX IF NOT EXISTS agent_runs_chat_idx ON agent_runs (chat_session_id) WHERE chat_session_id IS NOT NULL;
     CREATE INDEX IF NOT EXISTS tool_calls_created_idx ON tool_calls (created_at DESC);
     CREATE INDEX IF NOT EXISTS tool_calls_user_created_idx ON tool_calls (user_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS user_skills_user_idx ON user_skills (user_id);

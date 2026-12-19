@@ -38,6 +38,8 @@ export const agentBatches = pgTable("agent_batches", {
 export const agentRuns = pgTable("agent_runs", {
   id: varchar("id", { length: 36 }).primaryKey(),
   batchId: varchar("batch_id", { length: 36 }),
+  /** The panel chat this work was started from (Discard in the chat / on chat delete). */
+  chatSessionId: varchar("chat_session_id", { length: 36 }),
   userId: varchar("user_id", { length: 36 }).notNull(),
   kind: varchar("kind", { length: 20 }).notNull().default("create"), // create | recreate | optimize
   platform: varchar("platform", { length: 30 }).notNull(),

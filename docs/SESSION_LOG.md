@@ -523,3 +523,17 @@ broad scopes) with a new classic token with only "repo".
   campaigns; /agentic/brain/work (whole-workspace AI steps) owner-only for limited members; trainer knowledge added
   by a member is "proposed" (waits for owner/reviewer) instead of approved. Verified: runs 28 vs 35, stats live 24
   vs 31, accounts 1 vs all, team/logins/admin 403, playbook edit 403, brain/work 403, member knowledge = proposed.
+- Discard (19 Dec, owner: half-built work from a chat kept building after discard / chat delete):
+  - agent_runs.chat_session_id links work to its chat (panel submit, bulk sheet submit, and the Claude Code
+    engine's factory_submit_operations via the per-turn MCP key name "Panel chat turn <sessionId>").
+  - New status "discarded" (agentic/discard.ts): only unfinished work (queued, running, awaiting_brain,
+    needs_input, failed); jobs cancelled, brain tasks marked discarded (AI can't submit them), updateRun/next()
+    can't revive it, duplicate check ignores it. Built work (awaiting_review, live, applied) is never discarded.
+  - Chat: bar "N being built · Discard", or type just "discard"; AI told to point to it. Delete chat: popup lists
+    the unfinished campaigns and says they move to Discarded; button "Delete chat and discard N".
+  - Campaigns: new "Discarded" filter; run detail: Discard (unfinished), Stop (built, unchanged), Restore
+    (discarded → continues from its step). If part was already created PAUSED in Google, the message names it.
+  - Owner's stuck run 82e8215f (BRAND_team4_lifespaces_aria_search, compose, nothing in Google) discarded;
+    the built v2 (fc77e6fd, PAUSED campaign 24656682883) refused to discard, as intended.
+  - Tested in the browser on 7104880929: submit → linked, bar shows, "discard" typed → discarded + reply,
+    Discarded section → Restore → building again, delete chat popup → discarded. Test run removed afterwards.

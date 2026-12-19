@@ -254,6 +254,7 @@ export function ScopeBar({ sessionId, scope }: { sessionId: string; scope: ChatS
         <b>Working on:</b> {label}
         {scope.mode === "accounts" && scope.accounts.length > 1 && <span className="text-muted-foreground"> — {scope.accounts.slice(0, 3).map((a) => a.name ?? fmtId(a)).join(", ")}{scope.accounts.length > 3 ? "…" : ""}</span>}
       </span>
+      <ChatBuilds sessionId={sessionId} />
       <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => setOpen(true)}>{scope.mode === "bulk" ? "New sheet / accounts" : "Accounts"}</Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-3xl">
@@ -314,5 +315,37 @@ export function BulkPanel({ sessionId, onAskFix }: { sessionId: string; onAskFix
         </div>
       )}
     </div>
+  );
+}
+
+/** Campaign work started from this chat that is not built yet, with one button to discard it (or type "discard"). */
+function ChatBuilds({ sessionId }: { sessionId: string }) {
+  const { toast } = useToast();
+  const qc = useQueryClient();
+  const { data } = useQuery({
+    queryKey: ["chat-unfinished", sessionId],
+    queryFn: () => api<{ runs: { id: string; name: string; status: string }[] }>(`/sessions/${sessionId}/unfinished`),
+    refetchInterval: 15_000,
+  });
+  const runs = data?.runs ?? [];
+  const discard = useMutation({
+    mutationFn: () => api<{ discarded: number }>(`/sessions/${sessionId}/discard`, { method: "POST" }),
+    onSuccess: (r) => {
+      toast({ title: r.discarded ? `${r.discarded} moved to Campaigns → Discarded` : "Nothing to discard", description: r.discarded ? "You can restore them there. Built campaigns are not touched." : undefined });
+      qc.invalidateQueries({ queryKey: ["chat-unfinished", sessionId] }); qc.invalidateQueries({ queryKey: ["agentic-runs"] });
+    },
+    onError: (e: Error) => toast({ title: "Not discarded", description: e.message, variant: "destructive" }),
+  });
+  if (!runs.length) return null;
+  return (
+    <span className="flex shrink-0 items-center gap-1.5">
+      <Link href="/factory?tab=campaigns" className="hidden items-center gap-1 rounded bg-blue-100 px-1.5 py-0.5 text-blue-800 hover:underline dark:bg-blue-950/60 dark:text-blue-300 sm:inline-flex" title={runs.map((r) => r.name).join("\n")}>
+        <Loader2 className="h-3 w-3 animate-spin" />{runs.length} being built
+      </Link>
+      <Button size="sm" variant="ghost" className="h-7 px-2 text-xs text-red-700 dark:text-red-300" disabled={discard.isPending}
+        onClick={async () => { if (await askConfirm({ title: `Discard ${runs.length} unfinished campaign${runs.length > 1 ? "s" : ""}?`, description: `${runs.slice(0, 5).map((r) => r.name).join(", ")}${runs.length > 5 ? "…" : ""}. They stop and move to Campaigns → Discarded (nothing is deleted; you can restore them). Campaigns already built are not touched. Tip: you can also type "discard" in this chat.`, confirmLabel: "Discard", tone: "danger" })) discard.mutate(); }}>
+        Discard{runs.length > 1 ? ` (${runs.length})` : ""}
+      </Button>
+    </span>
   );
 }

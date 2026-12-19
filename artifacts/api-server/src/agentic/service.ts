@@ -80,7 +80,7 @@ async function preSubmitChecks(userId: string, items: { index: number; brief: Br
   }
   const accts = [...new Set(items.map((x) => x.brief.adAccountId).filter(Boolean) as string[])];
   const existing = await db.select({ id: agentRuns.id, kind: agentRuns.kind, status: agentRuns.status, brief: agentRuns.brief, entities: agentRuns.createdEntities, platform: agentRuns.platform, campaignType: agentRuns.campaignType, adAccountId: agentRuns.adAccountId })
-    .from(agentRuns).where(and(eq(agentRuns.userId, userId), inArray(agentRuns.kind, ["create", "recreate", "import"]), notInArray(agentRuns.status, ["rejected", "failed", "cancelled"]),
+    .from(agentRuns).where(and(eq(agentRuns.userId, userId), inArray(agentRuns.kind, ["create", "recreate", "import"]), notInArray(agentRuns.status, ["rejected", "failed", "cancelled", "discarded"]),
       ...(accts.length ? [inArray(agentRuns.adAccountId, accts)] : [])));
   const prints = new Map(existing.map((r) => [briefFingerprint((r.brief ?? {}) as Brief, r.campaignType ?? "", r.platform), r]));
   for (const x of items) {

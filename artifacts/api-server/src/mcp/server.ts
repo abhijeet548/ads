@@ -34,6 +34,8 @@ export interface AuthContext {
   role?: "owner" | "member" | "reviewer";
   /** Panel-chat turn keys: the chat's accounts. Tools on other accounts are refused. */
   scope?: ChatScope | null;
+  /** Panel-chat turn keys: the chat this turn belongs to (work it submits is linked to that chat). */
+  chatSessionId?: string;
 }
 
 // Team members on the connector: the owner's accounts, but only reading tools and the Factory path
@@ -121,7 +123,7 @@ export async function authenticateMcpRequest(req: Request): Promise<AuthResult> 
   const keyHash = createHash("sha256").update(rawKey).digest("hex");
 
   const [keyRow] = await db
-    .select({ id: apiKeys.id, userId: apiKeys.userId, scope: apiKeys.scope })
+    .select({ id: apiKeys.id, userId: apiKeys.userId, scope: apiKeys.scope, name: apiKeys.name })
     .from(apiKeys)
     .where(eq(apiKeys.keyHash, keyHash))
     .limit(1);
@@ -173,7 +175,7 @@ export async function authenticateMcpRequest(req: Request): Promise<AuthResult> 
 
   await db.update(apiKeys).set({ lastUsedAt: new Date() }).where(eq(apiKeys.id, keyRow.id));
 
-  return { ok: true, auth: { userId: workspaceId, apiKeyId: keyRow.id, plan: user.plan, actorId: actor.id, role, scope: (keyRow.scope as ChatScope | null) ?? null } };
+  return { ok: true, auth: { userId: workspaceId, apiKeyId: keyRow.id, plan: user.plan, actorId: actor.id, role, scope: (keyRow.scope as ChatScope | null) ?? null, chatSessionId: /^Panel chat turn ([\w-]{36})$/.exec(keyRow.name ?? "")?.[1] } };
 }
 
 export async function recordToolCall(

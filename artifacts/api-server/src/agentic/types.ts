@@ -5,7 +5,7 @@ export type Platform = (typeof PLATFORMS)[number];
 
 export const RUN_STATUSES = [
   "queued", "running", "awaiting_brain", "needs_input", "awaiting_review", "approved", "live", "applied",
-  "rejected", "failed", "cancelled",
+  "rejected", "failed", "cancelled", "discarded",
 ] as const;
 export type RunStatus = (typeof RUN_STATUSES)[number];
 

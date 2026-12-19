@@ -118,9 +118,9 @@ async function childEnv(id: CcIdentity, mcpKey: string): Promise<NodeJS.ProcessE
 }
 
 /** A connector key for this one turn, as the PERSON (members get member tools), deleted afterwards. */
-async function turnMcpKey(actorId: string, scope?: ChatScope | null): Promise<{ raw: string; drop: () => Promise<void> }> {
+async function turnMcpKey(actorId: string, scope?: ChatScope | null, sessionId?: string): Promise<{ raw: string; drop: () => Promise<void> }> {
   const raw = `drx_${randomBytes(24).toString("hex")}`;
-  const [row] = await db.insert(apiKeys).values({ userId: actorId, keyHash: createHash("sha256").update(raw).digest("hex"), keyPrefix: raw.slice(0, 12), name: "Panel chat turn", scope: scope ?? null }).returning({ id: apiKeys.id });
+  const [row] = await db.insert(apiKeys).values({ userId: actorId, keyHash: createHash("sha256").update(raw).digest("hex"), keyPrefix: raw.slice(0, 12), name: sessionId ? `Panel chat turn ${sessionId}` : "Panel chat turn", scope: scope ?? null }).returning({ id: apiKeys.id });
   return { raw, drop: async () => { await db.delete(apiKeys).where(eq(apiKeys.id, row.id)).catch(() => {}); } };
 }
 
@@ -185,13 +185,13 @@ export async function runClaudeCodeTurn(opts: { userId: string; sessionId: strin
   const deny = access.full ? deny0 : [...deny0, ...Object.entries(TOOL_PREFIX).filter(([, p]) => !platformAllowed(access, p)).map(([pre]) => `mcp__drx__${pre}*`)];
   const scope = await sessionScope(opts.sessionId);
   const rules = await skillsBlock(opts.userId);
-  const extra = (await accessContext(opts.cc.actorId)).trim() + "\n\n" + (await scopeContext(opts.userId, scope)).trim() + (rules ? `\n\n${rules}` : "") + "\n\nYou are answering inside the Digital Rubix panel chat (the user reads your reply as Markdown). Files the user attaches are copied to ./files. Before factory_submit_operations, show a short summary and wait for the user's OK in the next message. If a tool is not available to this user, say the owner or a reviewer of their workspace handles that step.";
+  const extra = (await accessContext(opts.cc.actorId)).trim() + "\n\n" + (await scopeContext(opts.userId, scope)).trim() + (rules ? `\n\n${rules}` : "") + "\n\nYou are answering inside the Digital Rubix panel chat (the user reads your reply as Markdown). Files the user attaches are copied to ./files. Before factory_submit_operations, show a short summary and wait for the user's OK in the next message. If a tool is not available to this user, say the owner or a reviewer of their workspace handles that step. To stop unfinished campaign work from this chat, the user presses Discard at the top of the chat or types just 'discard': it moves to Campaigns → Discarded; built campaigns are never discarded.";
   const base = ["-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "default",
     "--mcp-config", path.join(CC_DIR, ".mcp-panel.json"), "--strict-mcp-config",
     "--allowedTools", allow.join(","), "--disallowedTools", deny.join(","), "--append-system-prompt", extra];
 
   const meta: TurnResult["meta"] = { tools: [], usage: { input: 0, output: 0, cacheRead: 0 }, provider: "claude-code" as any };
-  const mcp = await turnMcpKey(opts.cc.actorId, scope);
+  const mcp = await turnMcpKey(opts.cc.actorId, scope, opts.sessionId);
   const env = await childEnv(opts.cc, mcp.raw);
   const attempt = async (args: string[], prompt: string) => {
     let result: any = null; let session: string | undefined;

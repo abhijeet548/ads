@@ -64,10 +64,11 @@ export function money(amount: number, currency?: string | null): string {
 }
 
 /** Groups used by the Home cards and the list filters. */
-export type Group = "needs_you" | "building" | "live" | "closed";
+export type Group = "needs_you" | "building" | "live" | "closed" | "discarded";
 /** A live campaign the optimiser is working on keeps showing as live (the engine marks it busy meanwhile). */
 const optimising = (r: PlainRun) => !CHANGE.has(r.kind) && r.stage === "optimize" && ["queued", "running", "awaiting_brain"].includes(r.status);
 export function groupOf(r: PlainRun): Group {
+  if (r.status === "discarded") return "discarded";
   if (optimising(r)) return "live";
   if (["needs_input", "failed", "awaiting_review"].includes(r.status)) return "needs_you";
   if (["queued", "running", "awaiting_brain", "approved"].includes(r.status)) return "building";
@@ -108,6 +109,7 @@ export function plainStatus(r: PlainRun): { label: string; tone: Tone; next: str
     case "applied": return { label: "Change applied", tone: "green", next: "This change is in the ad account.", icon: <CheckCircle2 className="h-4 w-4" /> };
     case "failed": return { label: "Problem", tone: "red", next: "Something went wrong. Open it to see why, then retry.", icon: <XCircle className="h-4 w-4" /> };
     case "rejected": return { label: "Rejected", tone: "gray", next: "Not used.", icon: <XCircle className="h-4 w-4" /> };
+    case "discarded": return { label: "Discarded", tone: "gray", next: `${r.error ?? "Discarded"}. Open it and press Restore to continue building it.`, icon: <XCircle className="h-4 w-4" /> };
     case "cancelled": return { label: "Closed", tone: "gray", next: r.error ?? "Stopped.", icon: <XCircle className="h-4 w-4" /> };
     default: return { label: r.status.replace(/_/g, " "), tone: "gray", next: "", icon: null };
   }
@@ -186,7 +188,7 @@ export function useCampaignFilters(runs: PlainRun[], accounts: Map<string, Plain
   const [group, setGroup] = useState<Group | "all">(initial);
   const [acct, setAcct] = useState("all");
   const shown = runs.filter((r) => {
-    if (group === "all" ? groupOf(r) === "closed" : groupOf(r) !== group) return false;
+    if (group === "all" ? ["closed", "discarded"].includes(groupOf(r)) : groupOf(r) !== group) return false;
     if (acct !== "all" && `${r.platform}:${String(r.adAccountId ?? "").replace(/-/g, "")}` !== acct) return false;
     if (q.trim()) {
       const hay = `${campaignTitle(r)} ${r.brief?.businessName ?? ""} ${r.brief?.product ?? ""} ${accountLabel(r.adAccountId, r.platform, accounts)}`.toLowerCase();
@@ -206,7 +208,7 @@ export function useCampaignFilters(runs: PlainRun[], accounts: Map<string, Plain
         {acctOptions.map((k) => { const [p, id] = k.split(":"); return <option key={k} value={k}>{accountLabel(id, p, accounts)}</option>; })}
       </select>
       <div className="flex flex-wrap gap-1">
-        {([["all", "All open"], ["needs_you", "Needs you"], ["building", "Being built"], ["live", "In ad accounts"], ["closed", "Closed"]] as const).map(([g, l]) => (
+        {([["all", "All open"], ["needs_you", "Needs you"], ["building", "Being built"], ["live", "In ad accounts"], ["closed", "Closed"], ["discarded", "Discarded"]] as const).map(([g, l]) => (
           <Button key={g} size="sm" variant={group === g ? "default" : "outline"} onClick={() => setGroup(g)}>{l}</Button>
         ))}
       </div>

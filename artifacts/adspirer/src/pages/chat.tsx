@@ -71,15 +71,19 @@ export default function ChatPage() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["chat-sessions"] }),
   });
   const [toDelete, setToDelete] = useState<Session | null>(null);
+  // Unfinished campaign work of the chat being deleted (shown in the popup; it moves to Discarded).
+  const { data: delData } = useQuery({ queryKey: ["chat-unfinished", toDelete?.id], enabled: !!toDelete, queryFn: () => api<{ runs: { id: string; name: string; status: string }[] }>(`/sessions/${toDelete!.id}/unfinished`) });
+  const delUnfinished = toDelete ? (delData?.runs ?? []) : [];
   // Long chat lists: search + 30 at a time ("Show more").
   const [chatQ, setChatQ] = useState("");
   const [chatLimit, setChatLimit] = useState(30);
   const filteredSessions = chatQ.trim() ? sessions.filter((s) => s.title.toLowerCase().includes(chatQ.trim().toLowerCase())) : sessions;
   const deleteChat = async (id: string, password: string) => {
-    await api(`/sessions/${id}`, { method: "DELETE", body: JSON.stringify({ password }) });
+    const r = await api<{ discarded?: number }>(`/sessions/${id}`, { method: "DELETE", body: JSON.stringify({ password }) });
     if (active === id) setActive(null);
     qc.invalidateQueries({ queryKey: ["chat-sessions"] });
-    toast({ title: "Chat deleted" });
+    qc.invalidateQueries({ queryKey: ["agentic-runs"] });
+    toast({ title: "Chat deleted", description: r.discarded ? `${r.discarded} unfinished campaign${r.discarded > 1 ? "s" : ""} moved to Campaigns → Discarded.` : undefined });
   };
 
   // No Claude API key: chat runs in the Claude app on the subscription; this page becomes the guide + uploads.
@@ -134,9 +138,12 @@ export default function ChatPage() {
 
 
       <ConfirmDialog open={!!toDelete} onOpenChange={(o) => { if (!o) setToDelete(null); }}
-        title="Delete this chat?" confirmLabel="Delete chat" requirePassword
-        description="The conversation and its messages are removed for good. Campaigns already built are not touched."
-        details={toDelete && <div className="min-w-0"><div className="truncate font-medium">{toDelete.title}</div><div className="text-xs text-muted-foreground">Last used {new Date(toDelete.updatedAt).toLocaleString()}</div></div>}
+        title="Delete this chat?" confirmLabel={delUnfinished.length ? `Delete chat and discard ${delUnfinished.length}` : "Delete chat"} requirePassword
+        description={delUnfinished.length
+          ? `The conversation is removed for good. ${delUnfinished.length} campaign${delUnfinished.length > 1 ? "s" : ""} from this chat ${delUnfinished.length > 1 ? "are" : "is"} not built yet: ${delUnfinished.length > 1 ? "they" : "it"} will stop and move to Campaigns → Discarded (you can restore from there). Campaigns already built are not touched.`
+          : "The conversation and its messages are removed for good. Campaigns already built are not touched."}
+        details={toDelete && <div className="min-w-0"><div className="truncate font-medium">{toDelete.title}</div><div className="text-xs text-muted-foreground">Last used {new Date(toDelete.updatedAt).toLocaleString()}</div>
+          {delUnfinished.length > 0 && <ul className="mt-2 list-disc space-y-0.5 pl-4 text-xs text-amber-800 dark:text-amber-300">{delUnfinished.slice(0, 6).map((r) => <li key={r.id}>{r.name} <span className="text-muted-foreground">(not built yet)</span></li>)}{delUnfinished.length > 6 && <li>… and {delUnfinished.length - 6} more</li>}</ul>}</div>}
         onConfirm={(pw) => deleteChat(toDelete!.id, pw)} />
 
       {/* Conversation */}
@@ -230,7 +237,7 @@ function Conversation({ sessionId, initialText }: { sessionId: string; initialTe
         method: "POST", body: JSON.stringify({ text: text + note, fileIds: pending.flatMap((p) => (p.file ? [p.file.fileId] : [])) }),
       });
     },
-    onSuccess: () => { setText(""); setPending([]); setNotForAds(false); if (box.current) box.current.style.height = "auto"; qc.invalidateQueries({ queryKey: ["chat-messages", sessionId] }); qc.invalidateQueries({ queryKey: ["uploads"] }); },
+    onSuccess: () => { setText(""); setPending([]); setNotForAds(false); if (box.current) box.current.style.height = "auto"; qc.invalidateQueries({ queryKey: ["chat-messages", sessionId] }); qc.invalidateQueries({ queryKey: ["uploads"] }); qc.invalidateQueries({ queryKey: ["chat-unfinished", sessionId] }); },
     onError: (e: Error) => toast({ title: "Not sent", description: e.message, variant: "destructive" }),
   });
   const cont = useMutation({
@@ -426,7 +433,7 @@ function DraftCard({ draft, submitted, sessionId, messageId, replaced }: { draft
   const issues: { index: number; errors: string[] }[] = draft.issues ?? [];
   const submit = useMutation({
     mutationFn: () => api(`/sessions/${sessionId}/messages/${messageId}/submit`, { method: "POST", body: "{}" }),
-    onSuccess: () => { toast({ title: "Submitted — building PAUSED", description: "Follow progress on the Campaigns page." }); qc.invalidateQueries({ queryKey: ["chat-messages", sessionId] }); },
+    onSuccess: () => { toast({ title: "Submitted — building PAUSED", description: "Follow progress on the Campaigns page." }); qc.invalidateQueries({ queryKey: ["chat-messages", sessionId] }); qc.invalidateQueries({ queryKey: ["chat-unfinished", sessionId] }); },
     onError: (e: Error) => toast({ title: "Not submitted", description: e.message, variant: "destructive" }),
   });
   const results: any[] = submitted?.results ?? [];

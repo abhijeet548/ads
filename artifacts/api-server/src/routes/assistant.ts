@@ -1,4 +1,7 @@
 import express, { Router, type Request, type Response } from "express";
+import { discardChatWork, linkRunsToChat, unfinishedOfChat } from "../agentic/discard.js";
+/** Typed alone in a chat: discard its unfinished campaign work. */
+const DISCARD_WORDS = /^\s*(discard|discard (it|all|this|karo|kar do|kardo|kr do)|build discard (karo|kar do)|cancel (the )?build|stop (the )?build)\s*[.!]*\s*$/i;
 import { ACCESS_PLATFORMS, PLATFORM_LABEL, accessOf, accessSummary, accountAllowed, platformAllowed, checkOperationsAccess, cleanAccess, forgetAccess } from "../lib/access.js";
 import fs from "fs/promises";
 import path from "path";
@@ -139,6 +142,21 @@ async function adminPasswordOk(a: { actorId: string; workspaceId: string }, pass
   return false;
 }
 
+/** Campaign work from this chat that is not built yet (shown in the chat, and in the delete popup). */
+router.get("/sessions/:id/unfinished", async (req, res) => {
+  const a = await actorOr401(req, res); if (!a) return;
+  const s = await ownSession(a.actorId, req.params.id);
+  if (!s) { res.status(404).json({ error: "Chat not found" }); return; }
+  res.json({ runs: await unfinishedOfChat(a.workspaceId, s.id) });
+});
+
+router.post("/sessions/:id/discard", async (req, res) => {
+  const a = await actorOr401(req, res); if (!a) return;
+  const s = await ownSession(a.actorId, req.params.id);
+  if (!s) { res.status(404).json({ error: "Chat not found" }); return; }
+  res.json({ discarded: await discardChatWork(a.workspaceId, s.id, "Discarded from the chat") });
+});
+
 router.delete("/sessions/:id", async (req, res) => {
   const a = await actorOr401(req, res); if (!a) return;
   const s = await ownSession(a.actorId, req.params.id);
@@ -154,8 +172,10 @@ router.delete("/sessions/:id", async (req, res) => {
   }
   deleteTries.delete(a.actorId);
   logger.info({ actor: a.actorId, session: s.id, title: s.title }, "Chat deleted with admin password");
+  // Unfinished campaign work started from this chat goes to Campaigns → Discarded; built campaigns stay as they are.
+  const discarded = await discardChatWork(a.workspaceId, s.id, `Discarded: its chat "${s.title}" was deleted`);
   await db.delete(chatSessions).where(and(eq(chatSessions.id, req.params.id), eq(chatSessions.userId, a.actorId)));
-  res.json({ ok: true });
+  res.json({ ok: true, discarded });
 });
 
 router.get("/sessions/:id/messages", async (req, res) => {
@@ -204,6 +224,19 @@ router.post("/sessions/:id/messages", async (req, res) => {
   const text = String(req.body?.text ?? "").slice(0, 50_000);
   const fileIds: string[] = Array.isArray(req.body?.fileIds) ? req.body.fileIds.map(String) : [];
   if (!text.trim() && !fileIds.length) { res.status(400).json({ error: "Type a message or attach a file" }); return; }
+  // "discard" typed alone: discard this chat's unfinished campaign work right away (no AI involved).
+  if (!fileIds.length && DISCARD_WORDS.test(text)) {
+    const n = await discardChatWork(a.workspaceId, s.id, "Discarded from the chat");
+    const reply = n
+      ? `Done: ${n} unfinished campaign${n > 1 ? "s" : ""} from this chat moved to **Campaigns → Discarded**. Nothing was built for ${n > 1 ? "them" : "it"} in the ad account. You can restore ${n > 1 ? "them" : "it"} there if needed. Campaigns that were already built are not touched.`
+      : "Nothing to discard: this chat has no campaign work that is still being built. (Campaigns that are already built are not discarded; pause or remove them in the ad account if needed.)";
+    await db.insert(chatMessages).values([
+      { sessionId: s.id, role: "user", text, attachments: [], apiMessages: [{ role: "user", content: [{ type: "text", text }] }] },
+      { sessionId: s.id, role: "assistant", text: reply, attachments: [], apiMessages: [{ role: "assistant", content: [{ type: "text", text: reply }] }], meta: { discarded: n } },
+    ] as never);
+    await db.update(chatSessions).set({ updatedAt: new Date() }).where(eq(chatSessions.id, s.id));
+    res.status(202).json({ messageId: 0, discarded: n }); return;
+  }
   const files = await ownFiles(a.actorId, fileIds);
   const progress: Progress[] = [{ at: Date.now(), step: "Reading your message…" }];
   busy.set(s.id, progress);
@@ -259,6 +292,7 @@ router.post("/sessions/:id/messages/:mid/submit", async (req, res) => {
   submitting.add(mid);
   try {
     const results = await submitOperations(a.workspaceId, ops as unknown as Operation[], `Chat: ${s.title}`.slice(0, 120));
+    await linkRunsToChat(results.map((r) => r.runId), s.id);
     const submitted = { at: new Date().toISOString(), by: a.email, results };
     await db.update(chatMessages).set({ meta: { ...meta, submitted } }).where(eq(chatMessages.id, mid));
     res.json({ submitted });
@@ -358,6 +392,7 @@ router.post("/sessions/:id/bulk/submit", async (req, res) => {
     const noAccess = await checkOperationsAccess(await accessOf(a.actorId), a.workspaceId, good.map((x) => x.op!) as Record<string, any>[]);
     if (noAccess.length) { res.status(403).json({ error: `Not submitted (no access): ${noAccess.join(" ")}` }); return; }
     const results = await submitOperations(a.workspaceId, good.map((x) => x.op!) as Operation[], `Sheet: ${sc.bulk.name}`.slice(0, 120));
+    await linkRunsToChat(results.map((r) => r.runId), s.id);
     const out = results.map((x) => ({ ...x, row: good[x.index].row }));
     const okN = out.filter((x) => x.ok).length;
     const failed = out.filter((x) => !x.ok).map((x) => `- Row ${x.row}: ${(x.errors ?? []).join("; ")}`);

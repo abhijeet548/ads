@@ -58,7 +58,7 @@ const STATUS_COLOR: Record<string, string> = {
   queued: "bg-slate-100 text-slate-700 dark:bg-slate-950/60 dark:text-slate-300", running: "bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300", needs_input: "bg-orange-100 text-orange-800 dark:bg-orange-950/60 dark:text-orange-300", awaiting_brain: "bg-violet-100 text-violet-800 dark:bg-violet-950/60 dark:text-violet-300",
   awaiting_review: "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300", approved: "bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300",
   live: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300", applied: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300",
-  rejected: "bg-zinc-200 text-foreground/85 dark:bg-card", failed: "bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300", cancelled: "bg-muted text-muted-foreground dark:bg-card",
+  rejected: "bg-zinc-200 text-foreground/85 dark:bg-card", discarded: "bg-muted text-muted-foreground", failed: "bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300", cancelled: "bg-muted text-muted-foreground dark:bg-card",
 };
 
 const STATUS_LABEL: Record<string, [string, string]> = {
@@ -67,7 +67,7 @@ const STATUS_LABEL: Record<string, [string, string]> = {
   awaiting_brain: ["Waiting for Claude", "An AI step is waiting for the claude.ai connector (or an API key)"],
   awaiting_review: ["Built PAUSED", "Ready: check it here, then turn it on yourself in the ad platform (the panel marks it Live by itself). Edits/optimisations: check and apply"], approved: ["Applying", "Approved: changes being applied"],
   live: ["Live", "Turned on in the ad account (or managed campaign); the optimiser looks after it"], applied: ["Applied", "Changes are in the ad account"],
-  rejected: ["Rejected", "Not used"], failed: ["Failed", "Open it to see the error and retry"], cancelled: ["Cancelled", "Stopped"],
+  rejected: ["Rejected", "Not used"], discarded: ["Discarded", "Stopped before it was built; Restore brings it back"], failed: ["Failed", "Open it to see the error and retry"], cancelled: ["Cancelled", "Stopped"],
 };
 
 function StatusBadge({ status }: { status: string }) {
@@ -436,7 +436,7 @@ const runTitle = (r: Run) => r.campaignName || pairName(r) || "Campaign";
 const runSub = (r: Run) => { const s = pairName(r); return r.campaignName && s && s !== r.campaignName ? s : ""; };
 const STATUS_FILTER: Record<string, string> = {
   all: "All", queued: "Waiting to start", running: "Being built", awaiting_brain: "Waiting for the AI", needs_input: "Needs your input",
-  awaiting_review: "Ready for review", approved: "Approved", live: "Live", applied: "Change applied", failed: "Failed", rejected: "Rejected", cancelled: "Cancelled",
+  awaiting_review: "Ready for review", approved: "Approved", live: "Live", applied: "Change applied", failed: "Failed", rejected: "Rejected", cancelled: "Cancelled", discarded: "Discarded",
 };
 
 function RunsTable({ status, selectable, onOpen }: { status?: string; selectable?: boolean; onOpen: (id: string) => void }) {
@@ -483,7 +483,7 @@ function RunsTable({ status, selectable, onOpen }: { status?: string; selectable
             <Select value={filter} onValueChange={setFilter}>
               <SelectTrigger className="w-44"><SelectValue /></SelectTrigger>
               <SelectContent>
-                {["all", "queued", "running", "awaiting_brain", "needs_input", "awaiting_review", "approved", "live", "applied", "failed", "rejected", "cancelled"].map((s) =>
+                {["all", "queued", "running", "awaiting_brain", "needs_input", "awaiting_review", "approved", "live", "applied", "failed", "rejected", "cancelled", "discarded"].map((s) =>
                   <SelectItem key={s} value={s}>{STATUS_FILTER[s] ?? s}</SelectItem>)}
               </SelectContent>
             </Select>
@@ -598,7 +598,7 @@ function RunSheet({ runId, onClose, onOpen, runs, accounts, playbooks }: {
   const act = useMutation({
     mutationFn: ({ path, body }: { path: string; body?: object }) => api(`/runs/${runId}/${path}`, { method: "POST", body: JSON.stringify(body ?? {}) }),
     onSuccess: (r: any, v) => {
-      const msg: Record<string, string> = { edit: "Preparing the change. It appears under Needs you when ready.", optimize: "Optimiser started. Suggestions appear under Needs you.", recreate: "A new paused copy is being built.", retry: "Started again.", cancel: "Stopped.", "check-live": r?.status === "live" ? "It is on: marked Live." : "Still paused in the ad account.", preflight: "Checked again." };
+      const msg: Record<string, string> = { edit: "Preparing the change. It appears under Needs you when ready.", optimize: "Optimiser started. Suggestions appear under Needs you.", recreate: "A new paused copy is being built.", retry: "Started again.", cancel: "Stopped.", discard: r?.partialCampaignId ? `Moved to Discarded. Part of it (campaign ${r.partialCampaignId}) was already created PAUSED in the ad account: remove it there if you don't need it.` : "Moved to Discarded. Nothing was built in the ad account.", restore: "Restored: it continues building.", "check-live": r?.status === "live" ? "It is on: marked Live." : "Still paused in the ad account.", preflight: "Checked again." };
       toast({ title: v.path === "review" ? "Saved" : (msg[v.path] ?? "Done") });
       setNotes(""); setChange("");
       qc.invalidateQueries({ queryKey: ["agentic-runs"] });
@@ -698,7 +698,9 @@ function RunSheet({ runId, onClose, onOpen, runs, accounts, playbooks }: {
                 </Button>
               )}
               {["rejected", "failed"].includes(run.status) && !isChange && <Button size="sm" variant="outline" onClick={() => act.mutate({ path: "recreate", body: { notes } })}>Build it again (paused)</Button>}
-              {["queued", "running", "awaiting_review", "failed", "awaiting_brain", "needs_input"].includes(run.status) && <Button size="sm" variant="ghost" onClick={async () => { if (await askConfirm({ title: "Stop this?", description: "Anything already built stays PAUSED in the ad account.", confirmLabel: "Stop", tone: "danger" })) act.mutate({ path: "cancel" }); }}>Stop</Button>}
+              {["queued", "running", "failed", "awaiting_brain", "needs_input"].includes(run.status) && <Button size="sm" variant="ghost" className="text-red-700 dark:text-red-300" onClick={async () => { if (await askConfirm({ title: "Discard this campaign?", description: "It is not built yet. It stops and moves to Campaigns → Discarded (nothing is deleted; you can restore it). Campaigns that are already built are never discarded.", confirmLabel: "Discard", tone: "danger" })) act.mutate({ path: "discard" }); }}>Discard</Button>}
+              {run.status === "awaiting_review" && <Button size="sm" variant="ghost" onClick={async () => { if (await askConfirm({ title: "Stop this?", description: "It is already built PAUSED in the ad account and stays there. This only closes it here.", confirmLabel: "Stop", tone: "danger" })) act.mutate({ path: "cancel" }); }}>Stop</Button>}
+              {run.status === "discarded" && <Button size="sm" variant="outline" onClick={() => act.mutate({ path: "restore" })}>Restore (continue building)</Button>}
             </div>
 
             {run.drift && (

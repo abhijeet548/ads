@@ -1,4 +1,5 @@
 import { platformEnabled, platformsOff } from "../lib/platformKeys.js";
+import { UNFINISHED, discardRuns } from "../agentic/discard.js";
 import { accessOf, accountAllowed, checkOperationsAccess, platformAllowed, runAllowed, type Access } from "../lib/access.js";
 import { runPreflight } from "../agentic/accountChecks.js";
 import { explainError, looksTechnical } from "../utils/plainError.js";
@@ -379,6 +380,29 @@ router.post("/runs/:id/cancel", async (req, res) => {
   if (["live", "applied"].includes(run.status)) { res.status(409).json({ error: "Run is live; pause it in the ad platform instead" }); return; }
   await cancelRunJobs(run.id);
   await db.update(agentRuns).set({ status: "cancelled", updatedAt: new Date() }).where(eq(agentRuns.id, run.id));
+  res.json({ ok: true });
+});
+
+/** Discard unfinished work (not built yet) → Campaigns → Discarded. Built campaigns are never touched. */
+router.post("/runs/:id/discard", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const run = await ownRun(user.id, req.params.id, user.access);
+  if (!run) { res.status(404).json({ error: "Run not found" }); return; }
+  if (!(UNFINISHED as readonly string[]).includes(run.status)) { res.status(409).json({ error: run.status === "discarded" ? "Already discarded." : "This one is already built, so it is not discarded. Pause or remove it in the ad account if you don't need it." }); return; }
+  const n = await discardRuns(user.id, [run.id], "Discarded by the user");
+  const partial = (run.createdEntities as { campaignId?: string } | null)?.campaignId;
+  res.json({ ok: n > 0, partialCampaignId: partial ?? null });
+});
+
+/** Bring discarded work back: it continues from the step where it stopped. */
+router.post("/runs/:id/restore", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const run = await ownRun(user.id, req.params.id, user.access);
+  if (!run) { res.status(404).json({ error: "Run not found" }); return; }
+  if (run.status !== "discarded") { res.status(409).json({ error: "Only discarded work can be restored." }); return; }
+  if (run.stage === "go_live" || run.stage === "done") { res.status(409).json({ error: "This one can't continue; start it again from the chat or the form." }); return; }
+  await db.update(agentRuns).set({ status: "queued", error: null, updatedAt: new Date() }).where(eq(agentRuns.id, run.id));
+  await enqueue({ runId: run.id, stage: run.stage as Stage, groupKey: accountGroupKey(run) });
   res.json({ ok: true });
 });
 

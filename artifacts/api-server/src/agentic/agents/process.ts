@@ -147,8 +147,11 @@ export function applyProcess(config: ProcessConfig | undefined, brief: Brief, sp
   }
 
   if (config.reraCallout && brief.reraNumber && Array.isArray(spec.callouts)) {
-    const c = `RERA ${brief.reraNumber}`.slice(0, 25);
-    if (`RERA ${brief.reraNumber}`.length <= 25 && !spec.callouts.some((x: string) => String(x).includes(brief.reraNumber!))) {
+    // 8+ digits in a row is refused by Google as a phone number: then the callout says "RERA Registered" without the number.
+    const longDigits = /\d{8,}/.test(brief.reraNumber);
+    const c = longDigits ? "RERA Registered Project" : `RERA ${brief.reraNumber}`.slice(0, 25);
+    if (longDigits) notes.push(`RERA number ${brief.reraNumber} has 8+ digits in a row, which Google refuses as a phone number in ads: the callout says "RERA Registered Project"; keep the number (and the QR where the state needs it) on the landing page`);
+    if (c.length <= 25 && !spec.callouts.some((x: string) => String(x).includes(longDigits ? "RERA" : brief.reraNumber!))) {
       if (spec.callouts.length >= 12) spec.callouts[spec.callouts.length - 1] = c; else spec.callouts.push(c);
       notes.push(`RERA number added as a callout (${c})`);
     }

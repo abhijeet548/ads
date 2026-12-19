@@ -37,7 +37,7 @@ ${def.validation.bannedPhrases.length ? `- Never use: ${def.validation.bannedPhr
 ${opts.platform === "google_ads" ? "- Google editorial: no emoji, no ALL-CAPS words, no repeated punctuation, no '!' in headlines/callouts/sitelinks, no phone numbers in text." : "- Meta: emojis and line breaks are fine in primary text; no bold/HTML."}
 - No claims (#1, cheapest, guaranteed, % returns, better/cheaper than) unless the brief states them; never name competitors.
 ${brief.reraNumber && opts.platform !== "google_ads" ? `- Mention the RERA number ${brief.reraNumber} in the primary text where it fits.` : ""}
-- Never use the words home, homes, house or houses (team rule). Prices only from brief.startingPrice / offers, written exactly as given.
+- Never use the words home, homes, house or houses (team rule). Prices only from brief.startingPrice / offers, written exactly as given. Never put 8+ digits in a row in ad text (headlines, descriptions, callouts, sitelinks): Google refuses it as a phone number, so write "RERA Registered" and leave long RERA numbers to the landing page.
 ${opts.knowledge ? `\nAPPROVED KNOWLEDGE (trainer-approved datasets — follow it):\n${opts.knowledge}` : ""}`;
 
   const researchForPrompt = {

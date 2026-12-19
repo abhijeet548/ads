@@ -100,6 +100,25 @@ export async function recoverStaleJobs(): Promise<number> {
   return rowCount ?? 0;
 }
 
+/**
+ * Release jobs held by a worker process on this machine that no longer exists (the server was restarted mid-build).
+ * Safe: the builder saves progress after every call, so the job resumes where it stopped. Jobs of live processes,
+ * or of other machines, are left alone (those wait for the stale-lock timeout).
+ */
+export async function recoverOrphanedJobs(host: string): Promise<number> {
+  const { rows } = await pool.query<{ id: number; locked_by: string }>(
+    `SELECT id, locked_by FROM agent_jobs WHERE status = 'running' AND locked_by LIKE $1`, [`${host}:%`]);
+  const dead = rows.filter((r) => {
+    const pid = Number(/:(\d+)#/.exec(r.locked_by)?.[1]);
+    if (!pid || pid === process.pid) return false;
+    try { process.kill(pid, 0); return false; } catch (e) { return (e as NodeJS.ErrnoException).code === "ESRCH"; }
+  }).map((r) => r.id);
+  if (!dead.length) return 0;
+  const { rowCount } = await pool.query(
+    `UPDATE agent_jobs SET status = 'pending', locked_by = NULL, run_after = NOW(), updated_at = NOW() WHERE id = ANY($1) AND status = 'running'`, [dead]);
+  return rowCount ?? 0;
+}
+
 export async function cancelRunJobs(runId: string): Promise<void> {
   await pool.query(`UPDATE agent_jobs SET status = 'failed', last_error = 'cancelled', updated_at = NOW()
     WHERE run_id = $1 AND status = 'pending'`, [runId]);

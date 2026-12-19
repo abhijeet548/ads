@@ -569,3 +569,9 @@ broad scopes) with a new classic token with only "repo".
   "replied in X", and while the AI works it counts the seconds. New agentic/progress.ts: percent, step in words, rough time left (median of each
   step over the last 90 days of builds), "waiting for the AI / your answer", and "Built in X" once built. Shown in the chat (a "Campaigns from this
   chat" card with bars), the Campaigns list rows and the campaign detail. Refresh is faster while something builds. Read-only, no run changes.
+- Restart-safe builds (19 Dec): a deploy during a build left its job locked by the dead process for 15 min. New recoverOrphanedJobs (queue.ts):
+  at start it frees jobs held by dead pids on this machine, and the build resumes where it stopped (the builder saves every step). Seen working live.
+- Phone-number rule (19 Dec): Google refused the Vaibhavlaxmi RERA ad group: PHONE_NUMBER_IN_AD_TEXT, with RERA "PM1180002502690" read as "18000250269".
+  Checked on the dummy account (the same ad without the number passes; the test campaign was removed). Now: compliance errors on 8+ digits in a row in any ad text; the RERA
+  callout says "RERA Registered Project" when the number is long; composer + chat guide say so; Google errors now name the policy and the
+  flagged words. The failed run's saved plan has those 2 texts fixed (nothing changed in the ad account); the owner presses Try again.

@@ -99,6 +99,12 @@ export function applyCompliance(platform: string, brief: Brief, specIn: unknown)
     const w = value.match(/\b(home|homes|house|houses)\b/i);
     if (w) errors.push(`${at}: never use the word "${w[0]}" (team rule): say apartments, flats, residences, villas or plots instead`);
   }
+  // Google reads 8+ digits in a row as a phone number (PHONE_NUMBER_IN_AD_TEXT, prohibited): the whole ad is refused.
+  // Seen live: RERA "PM1180002502690" was refused as phone "18000250269". Phone numbers go in call / WhatsApp assets only.
+  for (const { at, value } of copy) {
+    const d = value.match(/\d{8,}/);
+    if (d) errors.push(`${at}: "${d[0]}" is 8+ digits in a row, which Google refuses as a phone number in ad text: leave the number out (RERA numbers belong on the landing page; say "RERA Registered" instead)`);
+  }
   const blocked = restrictedBuilder(brief);
   if (blocked) {
     for (const { at, value } of copy) if (new RegExp(`\\b${blocked}\\b`, "i").test(value)) {

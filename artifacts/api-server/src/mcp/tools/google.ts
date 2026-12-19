@@ -31,7 +31,7 @@ async function getGoogleAccount(userId: string) {
  * When accessing a client account managed by an MCC, the Google Ads API requires
  * the login-customer-id header set to the MCC ID, not the client account ID.
  */
-function resolveLoginCustomerId(metadata: any, customerId: string): string | undefined {
+export function resolveLoginCustomerId(metadata: any, customerId: string): string | undefined {
   const accounts: any[] = metadata?.customerAccounts ?? [];
   const flatten = (list: any[]): any[] =>
     list.flatMap((a) => (a.children?.length ? [a, ...flatten(a.children)] : [a]));
@@ -93,7 +93,14 @@ async function callGoogleApi(
             const fieldPath = e.location?.fieldPathElements
               ? e.location.fieldPathElements.map((fp: any) => fp.fieldName ?? fp.index ?? "?").join(".")
               : "";
-            return `${errorCode}${msg ? ": " + msg : ""}${fieldPath ? " [field: " + fieldPath + "]" : ""}`;
+            // Policy refusals: name the policy and the exact flagged words, so the text can be fixed (not guessed).
+            const topics = (e.details?.policyFindingDetails?.policyTopicEntries ?? []).map((t: any) => {
+              const ev = (t.evidences ?? []).flatMap((x: any) => x.textList?.texts ?? (x.websiteList?.websites ?? []).map((w: string) => `site ${w}`) ?? []);
+              return `${t.topic ?? "policy"} (${t.type ?? "?"})${ev.length ? `: "${ev.slice(0, 5).join('", "')}"` : ""}`;
+            });
+            const viol = e.details?.policyViolationDetails ? `policy ${e.details.policyViolationDetails.externalPolicyName ?? ""}: "${e.details.policyViolationDetails.key?.violatingText ?? ""}"` : "";
+            const pol = [...topics, viol].filter(Boolean).join("; ");
+            return `${errorCode}${msg ? ": " + msg : ""}${fieldPath ? " [field: " + fieldPath + "]" : ""}${pol ? ` [policy: ${pol}]` : ""}`;
           }).join("; ");
           detail = `${parsed?.error?.message ?? ""} [${codes}]`;
         } else if (parsed?.error?.message) {

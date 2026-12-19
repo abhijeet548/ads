@@ -1,7 +1,7 @@
 import { hostname } from "os";
 import { pool, db, agentRuns } from "@workspace/db";
 import { eq } from "drizzle-orm";
-import { claim, complete, fail, recoverStaleJobs, enqueue, type Job } from "./queue.js";
+import { claim, complete, fail, recoverOrphanedJobs, recoverStaleJobs, enqueue, type Job } from "./queue.js";
 import { processJob, FatalRunError, accountGroupKey } from "./pipeline.js";
 import { NoLlmKeyError } from "./llm/gateway.js";
 import { BrainParkedError } from "./llm/brain.js";
@@ -134,6 +134,8 @@ export function startWorkers(concurrency = CONCURRENCY) {
 
   const maintenance = async () => {
     try {
+      const o = await recoverOrphanedJobs(hostname());
+      if (o) logger.warn({ n: o }, "Resumed agent jobs left by a restarted server");
       const n = await recoverStaleJobs();
       if (n) logger.warn({ n }, "Recovered stale agent jobs");
       await scheduleOptimizations();

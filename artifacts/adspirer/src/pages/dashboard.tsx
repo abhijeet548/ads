@@ -10,6 +10,9 @@ import { askAssistant } from "@/lib/ask";
 interface PerfAccount {
   platform: string; id: string; name: string | null; currency: string | null; liveCampaigns: number; campaigns: number;
   spend?: number; clicks?: number; impressions?: number; leads?: number; error?: string; accountStatus?: string;
+  prev?: { spend: number; clicks: number; leads: number }; trend?: number[];
+  month?: { spend: number; projected: number; daysLeft: number; label: string };
+  watch?: { kind: string; text: string }[];
 }
 interface CampRow { name: string; spend: number; clicks: number; impressions: number; leads: number }
 interface Perf { days: number; checkedAt: string; accounts: PerfAccount[] }
@@ -22,6 +25,25 @@ async function load(days: string, fresh: boolean): Promise<Perf> {
 }
 
 const num = (n?: number) => Math.round(n ?? 0).toLocaleString("en-IN");
+/** "+12% vs previous 7 days" (green when better: more leads, or less spend for the same). */
+function Change({ now, before, goodUp = true }: { now: number; before?: number; goodUp?: boolean | null }) {
+  if (before === undefined) return null;
+  if (!before) return now ? <span className="text-[11px] text-muted-foreground">new</span> : null;
+  const pct = Math.round(((now - before) / before) * 100);
+  if (pct === 0) return <span className="text-[11px] text-muted-foreground">same</span>;
+  const good = goodUp ? pct > 0 : pct < 0;
+  const tone = goodUp === null ? "text-muted-foreground" : good ? "text-emerald-700 dark:text-emerald-400" : "text-red-700 dark:text-red-400";
+  return <span className={`text-[11px] font-medium ${tone}`}>{pct > 0 ? "▲" : "▼"} {Math.abs(pct)}%</span>;
+}
+function Trend({ values }: { values?: number[] }) {
+  if (!values?.length) return null;
+  const max = Math.max(...values, 1);
+  return (
+    <div className="flex h-6 items-end gap-px" title="Spend per day">
+      {values.map((v, i) => <div key={i} className="w-1.5 rounded-sm bg-primary/60" style={{ height: `${Math.max(2, (v / max) * 24)}px` }} />)}
+    </div>
+  );
+}
 const label = (a: PerfAccount) => (a.name && a.name.replace(/-/g, "") !== a.id.replace(/-/g, "") ? a.name : a.id.replace(/^(\d{3})(\d{3})(\d{4})$/, "$1-$2-$3"));
 
 /** The account's campaigns for the same days (loaded when the row is opened). */
@@ -69,11 +91,18 @@ export default function PerformancePage() {
   const ok = (data?.accounts ?? []).filter((a) => !a.error);
   const failed = (data?.accounts ?? []).filter((a) => a.error);
   // Totals per currency: never add ₹ and $ together.
-  const totals = new Map<string, { spend: number; clicks: number; leads: number; impressions: number }>();
+  const totals = new Map<string, { spend: number; clicks: number; leads: number; impressions: number; prev?: { spend: number; clicks: number; leads: number }; month?: { spend: number; projected: number } }>();
   for (const a of ok) {
     const c = a.currency ?? "—"; const t = totals.get(c) ?? { spend: 0, clicks: 0, leads: 0, impressions: 0 };
-    t.spend += a.spend ?? 0; t.clicks += a.clicks ?? 0; t.leads += a.leads ?? 0; t.impressions += a.impressions ?? 0; totals.set(c, t);
+    t.spend += a.spend ?? 0; t.clicks += a.clicks ?? 0; t.leads += a.leads ?? 0; t.impressions += a.impressions ?? 0;
+    if (a.prev) { t.prev = t.prev ?? { spend: 0, clicks: 0, leads: 0 }; t.prev.spend += a.prev.spend; t.prev.clicks += a.prev.clicks; t.prev.leads += a.prev.leads; }
+    else if ((a.spend ?? 0) > 0) (t as any).incomplete = true;
+    if (a.month) { t.month = t.month ?? { spend: 0, projected: 0 }; t.month.spend += a.month.spend; t.month.projected += a.month.projected; }
+    totals.set(c, t);
   }
+  for (const t of totals.values()) if ((t as any).incomplete) t.prev = undefined;   // an account without a full previous period would skew the total
+  const looks = ok.flatMap((a) => (a.watch ?? []).map((w) => ({ a, w })));
+  const monthLabel = ok.find((a) => a.month)?.month?.label;
   const ask = (q: string) => askAssistant(q, navigate);
   const [open, setOpen] = useState<string | null>(null);
   const [showQuiet, setShowQuiet] = useState(false);
@@ -116,19 +145,38 @@ export default function PerformancePage() {
       {[...totals.entries()].map(([cur, t]) => (
         <div key={cur} className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           {[
-            { icon: <Wallet className="h-4 w-4" />, label: "Spent", value: money(t.spend, cur === "—" ? null : cur), sub: range },
-            { icon: <MousePointerClick className="h-4 w-4" />, label: "Clicks", value: num(t.clicks), sub: t.clicks ? `${money(t.spend / t.clicks, cur === "—" ? null : cur)} per click` : "no clicks yet" },
-            { icon: <Users className="h-4 w-4" />, label: "Leads / conversions", value: num(t.leads), sub: t.leads ? `${money(t.spend / t.leads, cur === "—" ? null : cur)} per lead` : "none counted yet" },
-            { icon: <BarChart3 className="h-4 w-4" />, label: "Times shown", value: num(t.impressions), sub: t.impressions ? `${((t.clicks / t.impressions) * 100).toFixed(1)}% clicked` : "—" },
+            { icon: <Wallet className="h-4 w-4" />, label: "Spent", value: money(t.spend, cur === "—" ? null : cur), sub: range, change: <Change now={t.spend} before={t.prev?.spend} goodUp={null} /> },
+            { icon: <MousePointerClick className="h-4 w-4" />, label: "Clicks", value: num(t.clicks), sub: t.clicks ? `${money(t.spend / t.clicks, cur === "—" ? null : cur)} per click` : "no clicks yet", change: <Change now={t.clicks} before={t.prev?.clicks} /> },
+            { icon: <Users className="h-4 w-4" />, label: "Leads / conversions", value: num(t.leads), sub: t.leads ? `${money(t.spend / t.leads, cur === "—" ? null : cur)} per lead` : "none counted yet", change: <Change now={t.leads} before={t.prev?.leads} /> },
+            t.month
+              ? { icon: <BarChart3 className="h-4 w-4" />, label: `${monthLabel ?? "This month"} so far`, value: money(t.month.spend, cur === "—" ? null : cur), sub: `≈ ${money(t.month.projected, cur === "—" ? null : cur)} by month end at this pace`, change: null }
+              : { icon: <BarChart3 className="h-4 w-4" />, label: "Times shown", value: num(t.impressions), sub: t.impressions ? `${((t.clicks / t.impressions) * 100).toFixed(1)}% clicked` : "—", change: null },
           ].map((c) => (
             <Card key={c.label}><CardContent className="p-4">
               <div className="flex items-center gap-1.5 text-xs text-muted-foreground">{c.icon}{c.label}{totals.size > 1 ? ` (${cur})` : ""}</div>
-              <div className="mt-1 text-2xl font-semibold">{c.value}</div>
-              <div className="text-xs text-muted-foreground">{c.sub}</div>
+              <div className="mt-1 flex items-baseline gap-2"><span className="text-2xl font-semibold">{c.value}</span>{c.change}</div>
+              <div className="text-xs text-muted-foreground">{c.sub}{c.change && t.prev ? ` · vs the ${days} days before` : ""}</div>
             </CardContent></Card>
           ))}
         </div>
       ))}
+
+      {looks.length > 0 && (
+        <Card className="border-amber-300 dark:border-amber-900">
+          <CardHeader className="pb-3"><CardTitle className="flex items-center gap-2 text-base"><AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-300" />Needs a look ({looks.length})</CardTitle>
+            <CardDescription>From the day-by-day numbers of the last full days. Nothing was changed; ask the AI or open the account.</CardDescription></CardHeader>
+          <CardContent className="space-y-2">
+            {looks.map(({ a, w }, i) => (
+              <div key={i} className="flex flex-col gap-2 rounded-lg border p-3 text-sm sm:flex-row sm:items-center">
+                <div className="min-w-0 flex-1"><b>{label(a)}</b> <span className="text-muted-foreground">· {PLATFORM_NAME[a.platform] ?? a.platform}</span><div>{w.text}</div></div>
+                <Button size="sm" variant="outline" className="self-start sm:self-center" onClick={() => ask(`In the Google Ads account "${label(a)}" (${a.id}): ${w.text} Find the reason (campaigns, search terms, tracking, budgets, approvals) and suggest what to change. Do not change anything yet.`)}>
+                  <MessageSquare className="mr-1 h-4 w-4" />Ask the AI
+                </Button>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
 
       {data && data.accounts.length > 0 && (
         <Card>
@@ -150,11 +198,13 @@ export default function PerformancePage() {
                         {noLeads && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900 dark:bg-amber-950/60 dark:text-amber-200">Spent, no leads</span>}
                       </div>
                       <div className="pl-6 text-xs text-muted-foreground">{PLATFORM_NAME[a.platform] ?? a.platform} · {a.liveCampaigns} switched on · {a.campaigns} in the panel{open === k ? "" : " · click for campaigns"}</div>
+                      {a.month && <div className="pl-6 text-xs text-muted-foreground">{a.month.label}: {money(a.month.spend, a.currency)} so far · ≈ {money(a.month.projected, a.currency)} by month end</div>}
                     </button>
+                    <div className="hidden lg:block"><Trend values={a.trend} /></div>
                     <div className="grid grid-cols-4 gap-3 text-right text-sm sm:w-[26rem]">
-                      <div><div className="text-[11px] text-muted-foreground">Spent</div><b>{money(a.spend ?? 0, a.currency)}</b></div>
-                      <div><div className="text-[11px] text-muted-foreground">Clicks</div>{num(a.clicks)}</div>
-                      <div><div className="text-[11px] text-muted-foreground">Leads</div>{num(a.leads)}</div>
+                      <div><div className="text-[11px] text-muted-foreground">Spent</div><b>{money(a.spend ?? 0, a.currency)}</b><div><Change now={a.spend ?? 0} before={a.prev?.spend} goodUp={null} /></div></div>
+                      <div><div className="text-[11px] text-muted-foreground">Clicks</div>{num(a.clicks)}<div><Change now={a.clicks ?? 0} before={a.prev?.clicks} /></div></div>
+                      <div><div className="text-[11px] text-muted-foreground">Leads</div>{num(a.leads)}<div><Change now={a.leads ?? 0} before={a.prev?.leads} /></div></div>
                       <div><div className="text-[11px] text-muted-foreground">Per lead</div>{a.leads ? money((a.spend ?? 0) / a.leads, a.currency) : "—"}</div>
                     </div>
                     <Button size="sm" variant="ghost" className="self-start sm:self-center" onClick={() => ask(noLeads

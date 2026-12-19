@@ -4,6 +4,9 @@
 export interface LibraryPrompt { tool: string; category: string; text: string }
 
 export const PROMPT_LIBRARY: LibraryPrompt[] = [
+  { tool: "google_get_daily_stats", category: "Analytics", text: "Show day by day spend and leads for Google Ads account 123-456-7890 for the last 30 days, and compare with the 30 days before (in ₹)" },
+  { tool: "google_get_policy_issues", category: "Ads", text: "Which ads are disapproved or limited in the switched-on campaigns of Google Ads account 123-456-7890, and why?" },
+  { tool: "google_forecast_keywords", category: "Keywords", text: "Forecast clicks and cost per day for the keywords 'bollineni zion', 'zion sholinganallur' at max CPC ₹60 in Chennai for account 123-456-7890, with a ₹1,000/day budget" },
   { tool: "google_list_accounts", category: "Account", text: "List all Google Ads accounts I have access to with their IDs and names" },
   { tool: "google_get_account_info", category: "Account", text: "Show my current Google Ads account info — currency, time zone, and account ID" },
   { tool: "google_get_account_performance_summary", category: "Account", text: "Give me an account-level performance summary: total spend, ROAS, CTR, and conversion rate for the last 30 days" },

@@ -265,7 +265,19 @@ router.get("/notifications", requireSession, async (req, res) => {
     if (susp.length) items.push({ id: `susp:${susp.map((x) => x.accountId).sort().join(",")}`, type: "error", href: "/account-status",
       title: susp.length === 1 ? `Google Ads account ${susp[0].name || susp[0].accountId} is suspended` : `${susp.length} Google Ads accounts you use are suspended`,
       message: "Campaigns there cannot run until Google lifts it. See Account status.", createdAt: susp[0].changedAt });
+    const dis = (st.health ?? []).filter((h: any) => (h.policy?.disapproved ?? 0) > 0);
+    if (dis.length) items.push({ id: `dis:${dis.map((h: any) => `${h.accountId}-${h.policy.disapproved}`).join(",")}`, type: "warning", href: "/account-status",
+      title: `Disapproved ads in ${dis.length === 1 ? (dis[0].name || dis[0].accountId) : `${dis.length} accounts`}`,
+      message: "Campaigns are on, but Google is not showing these ads. See Account status.", createdAt: dis[0].checkedAt ?? new Date().toISOString() });
   } catch { /* status not checked yet */ }
+  // Performance watch (daily): spend with no leads, spend spikes, leads dropping, stopped spending.
+  try {
+    const { watchItemsFor } = await import("../agentic/perfWatch.js");
+    const w = await watchItemsFor(a.workspaceId, a.actorId);
+    if (w.length) items.push({ id: `watch:${w[0].day}:${w.length}`, type: "warning", href: "/dashboard",
+      title: `${w.length} thing${w.length === 1 ? "" : "s"} in your ad accounts need${w.length === 1 ? "s" : ""} a look`,
+      message: w.slice(0, 2).map((x) => x.detail).join(" · ").slice(0, 200), createdAt: new Date(`${w[0].day}T09:00:00+05:30`).toISOString() });
+  } catch { /* not run yet */ }
   for (const x of ann) items.push({ id: `ann:${x.id}`, type: (["info", "warning", "success", "error"].includes(x.type) ? x.type : "info") as Item["type"], title: x.title, message: x.message, createdAt: x.createdAt?.toISOString() });
   res.json({ notifications: items });
 });

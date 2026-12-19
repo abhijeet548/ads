@@ -1938,7 +1938,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         let whereClause = "WHERE ad_group_ad.status != 'REMOVED'";
         if (campaignId) whereClause += ` AND campaign.id = ${campaignId}`;
         if (adGroupId) whereClause += ` AND ad_group.id = ${adGroupId}`;
-        const query = `SELECT ad_group_ad.ad.id, ad_group_ad.ad.type, ad_group_ad.ad.name, ad_group_ad.status, ad_group_ad.policy_summary.approval_status, campaign.id, campaign.name, ad_group.id, ad_group.name, ad_group_ad.ad.responsive_search_ad.headlines, ad_group_ad.ad.responsive_search_ad.descriptions, ad_group_ad.ad.final_urls${metricsFields} FROM ad_group_ad ${whereClause} ORDER BY ${includeMetrics ? "metrics.impressions DESC" : "ad_group_ad.ad.id DESC"} LIMIT 100`;
+        const query = `SELECT ad_group_ad.ad.id, ad_group_ad.ad.type, ad_group_ad.ad.name, ad_group_ad.status, ad_group_ad.policy_summary.approval_status, ad_group_ad.ad_strength, campaign.id, campaign.name, ad_group.id, ad_group.name, ad_group_ad.ad.responsive_search_ad.headlines, ad_group_ad.ad.responsive_search_ad.descriptions, ad_group_ad.ad.final_urls${metricsFields} FROM ad_group_ad ${whereClause} ORDER BY ${includeMetrics ? "metrics.impressions DESC" : "ad_group_ad.ad.id DESC"} LIMIT 100`;
         const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:search`, "POST", { query }, loginCustomerId) as any;
         const ads = (data.results ?? []).map((r: any) => ({
           ad_id: r.adGroupAd?.ad?.id,
@@ -1946,6 +1946,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
           ad_type: r.adGroupAd?.ad?.type,
           status: r.adGroupAd?.status,
           approval_status: r.adGroupAd?.policySummary?.approvalStatus,
+          ad_strength: r.adGroupAd?.adStrength,
           campaign_id: r.campaign?.id,
           campaign_name: r.campaign?.name,
           ad_group_id: r.adGroup?.id,
@@ -1963,6 +1964,116 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
           } : {}),
         }));
         return { content: [{ type: "text" as const, text: JSON.stringify({ total_ads: ads.length, ads }, null, 2) }] };
+      } catch (e: any) {
+        return { content: [{ type: "text" as const, text: formatApiError("Google Ads", e) }], isError: true };
+      }
+    }
+  );
+
+  server.tool(
+    "google_get_daily_stats",
+    "Day-by-day spend, clicks, impressions and conversions of a whole Google Ads account (up to 90 days, in the account's own time zone and currency). Read only. Use it for trends, comparisons with the previous period, month-to-date pacing and spotting days with spend but no leads.",
+    {
+      customerId: z.string().describe("Google Ads customer ID (10 digits). Ask the user which account; there is no default."),
+      days: z.number().int().min(1).max(90).optional().describe("How many days back, default 60"),
+    },
+    async ({ customerId, days = 60 }) => {
+      const account = await getGoogleAccount(auth.userId);
+      if (!account) return noAccount();
+      try {
+        const cleanId = (customerId ?? "").replace(/-/g, "");
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits). There is no default account." }], isError: true };
+        const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
+        const d = (k: number) => new Date(Date.now() - k * 86400_000).toISOString().slice(0, 10);
+        const query = `SELECT customer.time_zone, segments.date, metrics.cost_micros, metrics.clicks, metrics.impressions, metrics.conversions FROM customer WHERE segments.date BETWEEN '${d(days + 1)}' AND '${d(-1)}'`;
+        const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:searchStream`, "POST", { query }, loginCustomerId) as any[];
+        const rows = (data ?? []).flatMap((b: any) => b?.results ?? []);
+        const timeZone: string = rows[0]?.customer?.timeZone ?? "Asia/Kolkata";
+        const today = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+        const out = rows.map((r: any) => ({
+          date: r.segments?.date, spend: Number(r.metrics?.costMicros ?? 0) / 1_000_000, clicks: Number(r.metrics?.clicks ?? 0),
+          impressions: Number(r.metrics?.impressions ?? 0), conversions: Number(r.metrics?.conversions ?? 0),
+        })).sort((a: any, b: any) => String(a.date).localeCompare(String(b.date)));
+        return { content: [{ type: "text" as const, text: JSON.stringify({ timeZone, today, currency_note: "Amounts are in the ad account's own currency.", rows: out }) }] };
+      } catch (e: any) {
+        return { content: [{ type: "text" as const, text: formatApiError("Google Ads", e) }], isError: true };
+      }
+    }
+  );
+
+  server.tool(
+    "google_get_policy_issues",
+    "Ads that Google disapproved or limited in campaigns that are switched on (ENABLED campaign, ad group and ad). Read only. Returns counts and up to 50 ads with campaign, ad group and the policy topics.",
+    {
+      customerId: z.string().describe("Google Ads customer ID (10 digits). Ask the user which account; there is no default."),
+    },
+    async ({ customerId }) => {
+      const account = await getGoogleAccount(auth.userId);
+      if (!account) return noAccount();
+      try {
+        const cleanId = (customerId ?? "").replace(/-/g, "");
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits). There is no default account." }], isError: true };
+        const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
+        const query = `SELECT campaign.id, campaign.name, ad_group.name, ad_group_ad.ad.id, ad_group_ad.policy_summary.approval_status, ad_group_ad.policy_summary.policy_topic_entries FROM ad_group_ad WHERE campaign.status = 'ENABLED' AND ad_group.status = 'ENABLED' AND ad_group_ad.status = 'ENABLED' AND ad_group_ad.policy_summary.approval_status IN ('DISAPPROVED', 'APPROVED_LIMITED')`;
+        const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:searchStream`, "POST", { query }, loginCustomerId) as any[];
+        const rows = (data ?? []).flatMap((b: any) => b?.results ?? []);
+        const ads = rows.map((r: any) => ({
+          campaign_id: r.campaign?.id, campaign: r.campaign?.name, ad_group: r.adGroup?.name, ad_id: r.adGroupAd?.ad?.id,
+          approval_status: r.adGroupAd?.policySummary?.approvalStatus,
+          topics: [...new Set((r.adGroupAd?.policySummary?.policyTopicEntries ?? []).map((t: any) => t.topic).filter(Boolean))],
+        }));
+        return { content: [{ type: "text" as const, text: JSON.stringify({
+          disapproved: ads.filter((a: any) => a.approval_status === "DISAPPROVED").length,
+          limited: ads.filter((a: any) => a.approval_status === "APPROVED_LIMITED").length,
+          ads: ads.sort((a: any, b: any) => (a.approval_status === "DISAPPROVED" ? -1 : 1) - (b.approval_status === "DISAPPROVED" ? -1 : 1)).slice(0, 50),
+        }) }] };
+      } catch (e: any) {
+        return { content: [{ type: "text" as const, text: formatApiError("Google Ads", e) }], isError: true };
+      }
+    }
+  );
+
+  server.tool(
+    "google_forecast_keywords",
+    "Forecast what a planned Search campaign would get (Google Keyword Planner): clicks, cost and average CPC per day, for given keywords, max CPC and locations. Read only, creates nothing.",
+    {
+      customerId: z.string().describe("Google Ads customer ID (10 digits) the forecast is for. Ask the user; there is no default."),
+      keywords: z.array(z.object({ text: z.string(), matchType: z.enum(["EXACT", "PHRASE", "BROAD"]).optional() })).min(1).max(200),
+      maxCpc: z.number().positive().describe("Max CPC bid in the account's own currency (e.g. 63 for ₹63)"),
+      locationIds: z.array(z.number()).optional().describe("Geo target constant IDs, default India (2356)"),
+      languageId: z.number().optional().describe("Language constant ID, default English (1000)"),
+      dailyBudget: z.number().optional().describe("Planned daily budget in account currency: the answer says how much of the forecast it can buy"),
+    },
+    async ({ customerId, keywords, maxCpc, locationIds, languageId = 1000, dailyBudget }) => {
+      const account = await getGoogleAccount(auth.userId);
+      if (!account) return noAccount();
+      try {
+        const cleanId = (customerId ?? "").replace(/-/g, "");
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits). There is no default account." }], isError: true };
+        const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
+        const day = (k: number) => new Date(Date.now() + k * 86400_000).toISOString().slice(0, 10);
+        const DAYS = 30;
+        const body = {
+          campaign: {
+            languageConstants: [`languageConstants/${languageId}`],
+            geoTargetConstants: (locationIds?.length ? locationIds : [2356]).slice(0, 50).map((id) => `geoTargetConstants/${id}`),
+            biddingStrategy: { manualCpcBiddingStrategy: { maxCpcBidMicros: String(Math.round(maxCpc * 1_000_000)) } },
+            adGroups: [{ keywords: keywords.map((k) => ({ text: k.text, matchType: k.matchType ?? "PHRASE" })) }],
+          },
+          forecastPeriod: { startDate: day(2), endDate: day(DAYS + 1) },   // start must be in the future in the account time zone
+        };
+        const r = await callGoogleApi(account.accessToken, `customers/${cleanId}:generateKeywordForecastMetrics`, "POST", body, loginCustomerId) as any;
+        const m = r?.campaignForecastMetrics ?? {};
+        const perDay = (v: unknown) => Math.round((Number(v ?? 0) / DAYS) * 10) / 10;
+        const cost = Number(m.costMicros ?? 0) / 1_000_000 / DAYS;
+        const out = {
+          period_days: DAYS,
+          per_day: { clicks: perDay(m.clicks), cost: Math.round(cost) },
+          average_cpc: m.averageCpcMicros ? Math.round(Number(m.averageCpcMicros) / 1_000_000 * 100) / 100 : null,
+          ...(dailyBudget ? { budget_covers: cost > 0 ? `${Math.min(100, Math.round((dailyBudget / cost) * 100))}% of the forecast traffic` : "no forecast cost", budget_limited: cost > dailyBudget } : {}),
+          currency_note: "Amounts are in the ad account's own currency. A forecast is Google's estimate, not a promise.",
+        };
+        return { content: [{ type: "text" as const, text: JSON.stringify(out) }] };
       } catch (e: any) {
         return { content: [{ type: "text" as const, text: formatApiError("Google Ads", e) }], isError: true };
       }

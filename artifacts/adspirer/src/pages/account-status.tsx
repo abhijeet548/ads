@@ -8,7 +8,21 @@ import { cn } from "@/lib/utils";
 
 type Acc = { platform: string; accountId: string; name: string | null; status: string; statusWords: string; changedAt: string; inUse: boolean; sinceFirstCheck: boolean };
 type Change = { platform: string; accountId: string; name: string | null; from: string; to: string; toStatus: string; seenAt: string; inUse: boolean };
-type Data = { checkedAt: string | null; total: number; active: number; suspended: number; inUseProblems: Acc[]; otherProblems: Acc[]; history: Change[] };
+type Health = { platform: string; accountId: string; name: string | null; checkedAt: string | null;
+  tracking?: { enabledActions: number; primaryActions: number; conversions30d: number; spend30?: number | null } | null;
+  policy?: { disapproved: number; limited: number; examples: { campaign: string; topics: string[]; status: string }[] } | null };
+type Data = { checkedAt: string | null; total: number; active: number; suspended: number; inUseProblems: Acc[]; otherProblems: Acc[]; history: Change[]; health?: Health[] };
+/** Problems first: disapproved ads, then tracking problems with spend, then limited ads; idle accounts last. */
+const rank = (h: Health) => (h.policy?.disapproved ?? 0) * 100 + (tracking(h.tracking).ok === false ? 50 : 0) + (h.policy?.limited ?? 0) + (tracking(h.tracking).ok ? 1 : 0);
+const nice = (t: string) => t.toLowerCase().replace(/_/g, " ");
+/** Conversion tracking in plain words: is anything being counted? */
+function tracking(t: Health["tracking"]) {
+  if (!t) return { ok: null as boolean | null, text: "Could not read" };
+  if (!t.enabledActions) return { ok: false, text: "No conversion action: leads are not counted" };
+  if (!t.primaryActions) return { ok: false, text: "No primary conversion action: bidding cannot use leads" };
+  if (!t.conversions30d) return (t.spend30 ?? 1) < 100 ? { ok: null, text: "Not running (no spend in 30 days)" } : { ok: false, text: `No conversions in 30 days with ₹${Math.round(t.spend30 ?? 0).toLocaleString("en-IN")} spent: check the tag / form` };
+  return { ok: true, text: `${Math.round(t.conversions30d)} conversions in 30 days` };
+}
 
 const fmtId = (id: string) => id.replace(/^(\d{3})(\d{3})(\d{4})$/, "$1-$2-$3");
 const day = (d: string) => new Date(d).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" });
@@ -93,6 +107,35 @@ export default function AccountStatusPage() {
                   <p className="text-xs text-muted-foreground">Campaigns in a suspended account cannot run. Google Ads shows the reason inside the account (red banner).</p>
                 </>}
           </section>
+
+          {(data.health?.length ?? 0) > 0 && (
+            <section className="space-y-2">
+              <h2 className="text-base font-semibold">Account health</h2>
+              <p className="text-xs text-muted-foreground">Active accounts with campaigns in the panel: is conversion tracking counting leads, and are ads in switched-on campaigns approved? Checked with the status, every 6 hours.</p>
+              <div className="overflow-hidden rounded-xl border">
+                {[...data.health!].sort((x, y) => rank(y) - rank(x)).map((h) => {
+                  const t = tracking(h.tracking);
+                  const dis = h.policy?.disapproved ?? 0, lim = h.policy?.limited ?? 0;
+                  return (
+                    <div key={h.platform + h.accountId} className="space-y-1 border-t px-3 py-2 text-sm first:border-t-0">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <span className="w-full font-medium sm:w-auto sm:flex-1">{h.name && h.name.replace(/-/g, "") !== h.accountId ? h.name : fmtId(h.accountId)} {h.name && h.name.replace(/-/g, "") !== h.accountId && <span className="font-mono text-xs text-muted-foreground">{fmtId(h.accountId)}</span>}</span>
+                        <span className={cn("rounded-full px-2 py-0.5 text-xs font-semibold", t.ok === false ? "bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200" : t.ok ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300" : "bg-muted text-muted-foreground")}>Tracking: {t.text}</span>
+                        <span className={cn("rounded-full px-2 py-0.5 text-xs font-semibold", dis ? "bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300" : lim ? "bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200" : "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300")}>
+                          {!h.policy ? "Ads: could not read" : dis || lim ? `Ads: ${dis} disapproved, ${lim} limited` : "Ads: all approved"}
+                        </span>
+                      </div>
+                      {(h.policy?.examples?.length ?? 0) > 0 && (
+                        <ul className="pl-1 text-xs text-muted-foreground">
+                          {h.policy!.examples.map((e, i) => <li key={i}>• {e.campaign}: {e.status === "DISAPPROVED" ? "disapproved" : "limited"}{e.topics.length ? ` (${e.topics.map(nice).join(", ")})` : ""}</li>)}
+                        </ul>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
 
           {data.history.length > 0 && (
             <section className="space-y-2">

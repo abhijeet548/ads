@@ -9,6 +9,7 @@ import { processJob } from "../agentic/pipeline.js";
 import { ccIdentity, runBrainWork } from "../agentic/chat/claudeCode.js";
 import { autoBrainRuns, autoBrainStatus } from "../agentic/autoBrain.js";
 import { accountStatusFor, checkWorkspace } from "../agentic/accountHealth.js";
+import { accountSeries, periodSummary, watchItems } from "../agentic/perfWatch.js";
 import { callTool } from "../agentic/toolBridge.js";
 import { listWorkspaceAccounts } from "../agentic/chat/scope.js";
 import express, { Router, type Request, type Response } from "express";
@@ -336,8 +337,41 @@ router.get("/performance", async (req, res) => {
     `SELECT platform, account_id, status FROM ad_account_status WHERE workspace_id = $1 AND status <> 'ENABLED'`, [user.id]).catch(() => ({ rows: [] as any[] }));
   const stOf = new Map(st.map((x) => [`${x.platform}:${x.account_id}`, x.status]));
   for (const a of accounts as any[]) { const v = stOf.get(`${a.platform}:${String(a.id).replace(/-/g, "")}`); if (v) a.accountStatus = v; }
+  // Day-by-day numbers (one read per Google account): previous period, this month + estimate, trend, "needs a look".
+  await Promise.all((accounts as any[]).filter((a) => a.platform === "google_ads" && !a.error && !a.accountStatus).map(async (a) => {
+    const s = await accountSeries(user.id, String(a.id).replace(/-/g, ""), req.query.fresh === "1").catch(() => null);
+    if (!s) return;
+    Object.assign(a, periodSummary(s, Number(days)));
+    const cur = a.currency ? String(a.currency) : "";
+    const fmt = (v: number) => (cur === "INR" || !cur ? `₹${Math.round(v).toLocaleString("en-IN")}` : `${cur} ${Math.round(v).toLocaleString("en-IN")}`);
+    a.watch = watchItems(s, fmt);
+  }));
   const data = { days: Number(days), checkedAt: new Date().toISOString(), accounts, platformsOff: platformsOff() };
   perfCache.set(key, { at: Date.now(), data });
+  res.json(data);
+});
+
+/** Keyword Planner forecast for a built (or planned) Google Search campaign: what its budget can buy. Read only, cached 6 h. */
+const forecastCache = new Map<string, { at: number; data: unknown }>();
+router.get("/runs/:id/forecast", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const { rows } = await pool.query(`SELECT id, platform, campaign_type, ad_account_id, brief, spec, updated_at FROM agent_runs WHERE id = $1 AND user_id = $2`, [String(req.params.id), user.id]);
+  const run = rows[0];
+  if (!run || !runAllowed(user.access, { platform: run.platform, adAccountId: run.ad_account_id })) { res.status(404).json({ error: "Not found" }); return; }
+  const spec = (run.spec ?? {}) as any, brief = (run.brief ?? {}) as any;
+  const groups = Array.isArray(spec.adGroups) ? spec.adGroups : [];
+  const keywords = groups.flatMap((g: any) => (g.keywords ?? []).map((k: any) => ({ text: String(k.text ?? k), matchType: k.matchType ?? "PHRASE" }))).slice(0, 200);
+  if (run.platform !== "google_ads" || !keywords.length || !run.ad_account_id) { res.json({ available: false }); return; }
+  const key = `${run.id}:${new Date(run.updated_at).getTime()}`;
+  const hit = forecastCache.get(key);
+  if (hit && Date.now() - hit.at < 6 * 3600_000) { res.json(hit.data); return; }
+  const bids = groups.map((g: any) => Number(g.cpcBidMicros ?? 0) / 1_000_000).filter((x: number) => x > 0);
+  const maxCpc = bids.length ? Math.max(...bids) : Number(brief.maxCpc ?? 0) || 50;
+  const out = await callTool({ userId: user.id, allowGoLive: false }, "google_forecast_keywords", {
+    customerId: run.ad_account_id, keywords, maxCpc, locationIds: Array.isArray(spec.locationIds) ? spec.locationIds.slice(0, 50) : undefined, dailyBudget: Number(brief.dailyBudget ?? 0) || undefined,
+  });
+  const data = out.ok ? { available: true, maxCpc, dailyBudget: Number(brief.dailyBudget ?? 0) || null, keywords: keywords.length, ...(out.json as object) } : { available: false, error: out.text.slice(0, 200) };
+  forecastCache.set(key, { at: Date.now(), data });
   res.json(data);
 });
 

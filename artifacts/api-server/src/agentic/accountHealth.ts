@@ -5,6 +5,7 @@ import { accessOf, accountAllowed, platformAllowed } from "../lib/access.js";
 import { platformEnabled } from "../lib/platformKeys.js";
 import { emailPerson } from "./emailAlerts.js";
 import { panelUrl } from "../lib/mailer.js";
+import { callTool } from "./toolBridge.js";
 
 /**
  * Ad account status (suspended / cancelled / closed), for every account the workspace's Google login can reach.
@@ -38,6 +39,8 @@ export async function ensureAccountStatusTable() {
       seen_at TIMESTAMP NOT NULL DEFAULT NOW(), prev_check_at TIMESTAMP
     );
     CREATE INDEX IF NOT EXISTS ad_account_status_log_ws_idx ON ad_account_status_log (workspace_id, seen_at DESC);
+    ALTER TABLE ad_account_status ADD COLUMN IF NOT EXISTS health JSONB;
+    ALTER TABLE ad_account_status ADD COLUMN IF NOT EXISTS health_at TIMESTAMP;
   `);
 }
 
@@ -117,9 +120,49 @@ export async function checkWorkspace(workspaceId: string, manual = false): Promi
     const back = changed.filter((i) => seen.get(i)!.status === "ENABLED" && before.get(i) === "SUSPENDED");
     if (fresh.length) await alertAccounts(workspaceId, fresh, seen, "suspended");
     if (back.length) await alertAccounts(workspaceId, back, seen, "active");
+    await checkHealth(workspaceId, ids.filter((i) => seen.get(i)!.status === "ENABLED"), seen).catch((e) => logger.warn({ err: (e as Error).message }, "account health check failed"));
     logger.info({ ws: workspaceId, checked: ids.length, newlySuspended: fresh.length }, "Account status checked");
     return { checked: ids.length };
   } finally { running.delete(workspaceId); }
+}
+
+export type Health = {
+  tracking?: { enabledActions: number; primaryActions: number; conversions30d: number; spend30?: number | null } | null;
+  policy?: { disapproved: number; limited: number; examples: { campaign: string; topics: string[]; status: string }[] } | null;
+};
+
+/** Active accounts that have campaigns in the panel: conversion tracking + disapproved / limited ads (read only). */
+async function checkHealth(workspaceId: string, activeIds: string[], seen: Map<string, { name: string | null }>) {
+  const used = await inUseIds(workspaceId);
+  const ids = activeIds.filter((i) => used.has(i));
+  const ctx = { userId: workspaceId, allowGoLive: false };
+  const newlyDisapproved: string[] = [];
+  for (const id of ids) {
+    const [t, p, d] = await Promise.all([
+      callTool(ctx, "google_get_tracking_health", { customerId: id }).catch(() => null),
+      callTool(ctx, "google_get_policy_issues", { customerId: id }).catch(() => null),
+      callTool(ctx, "google_get_daily_stats", { customerId: id, days: 30 }).catch(() => null),
+    ]);
+    const spend30 = d?.ok ? ((d.json as any)?.rows ?? []).reduce((a: number, r: any) => a + Number(r.spend ?? 0), 0) : null;
+    const tj = t?.ok ? (t.json as any) : null, pj = p?.ok ? (p.json as any) : null;
+    const health: Health = {
+      tracking: tj ? { enabledActions: Number(tj.enabledActions ?? 0), primaryActions: Number(tj.primaryActions ?? 0), conversions30d: Number(tj.conversions30d ?? 0), spend30: spend30 === null ? null : Math.round(spend30) } : null,
+      policy: pj ? { disapproved: Number(pj.disapproved ?? 0), limited: Number(pj.limited ?? 0),
+        examples: (pj.ads ?? []).slice(0, 5).map((a: any) => ({ campaign: String(a.campaign ?? ""), topics: (a.topics ?? []).slice(0, 3), status: String(a.approval_status ?? "") })) } : null,
+    };
+    const { rows: prev } = await pool.query<{ health: Health | null }>(`SELECT health FROM ad_account_status WHERE workspace_id = $1 AND platform = 'google_ads' AND account_id = $2`, [workspaceId, id]);
+    if ((health.policy?.disapproved ?? 0) > 0 && !(prev[0]?.health?.policy?.disapproved)) newlyDisapproved.push(id);
+    await pool.query(`UPDATE ad_account_status SET health = $3, health_at = NOW() WHERE workspace_id = $1 AND platform = 'google_ads' AND account_id = $2`, [workspaceId, id, JSON.stringify(health)]);
+  }
+  if (!newlyDisapproved.length) return;
+  const { rows: people } = await pool.query<{ id: string }>(`SELECT id FROM users WHERE id = $1 OR team_owner_id = $1`, [workspaceId]);
+  for (const pp of people) {
+    const access = await accessOf(pp.id);
+    const mine = newlyDisapproved.filter((i) => pp.id === workspaceId || accountAllowed(access, "google_ads", i));
+    if (!mine.length) continue;
+    const names = mine.map((i) => `${seen.get(i)?.name || "Account"} (${i.replace(/(\d{3})(\d{3})(\d{4})/, "$1-$2-$3")})`).join(", ");
+    await emailPerson(pp.id, "Google disapproved ads in campaigns that are on", `${names}. Disapproved ads do not show. See Account status for the campaigns and reasons; fix them in Google Ads or ask the assistant.`, `${panelUrl()}/account-status`).catch(() => {});
+  }
 }
 
 async function inUseIds(workspaceId: string): Promise<Set<string>> {
@@ -167,6 +210,11 @@ export async function accountStatusFor(workspaceId: string, actorId: string) {
   const { rows: log } = await pool.query<{ platform: string; account_id: string; name: string | null; from_status: string; to_status: string; seen_at: Date; prev_check_at: Date | null }>(
     `SELECT platform, account_id, name, from_status, to_status, seen_at, prev_check_at FROM ad_account_status_log
      WHERE workspace_id = $1 AND seen_at > NOW() - INTERVAL '180 days' ORDER BY seen_at DESC LIMIT 500`, [workspaceId]);
+  const { rows: hr } = await pool.query<{ platform: string; account_id: string; name: string | null; health: Health | null; health_at: Date | null }>(
+    `SELECT platform, account_id, name, health, health_at FROM ad_account_status WHERE workspace_id = $1 AND status = 'ENABLED' AND health IS NOT NULL`, [workspaceId]);
+  const health = hr.filter((h) => used.has(h.account_id) && ok(h.platform, h.account_id)).map((h) => ({
+    platform: h.platform, accountId: h.account_id, name: h.name, checkedAt: h.health_at?.toISOString() ?? null, ...h.health,
+  })).sort((a, b) => (b.policy?.disapproved ?? 0) - (a.policy?.disapproved ?? 0));
   const history = log.filter((l) => ok(l.platform, l.account_id)).slice(0, 200).map((l) => ({
     platform: l.platform, accountId: l.account_id, name: l.name, from: STATUS_WORDS[l.from_status] ?? l.from_status, to: STATUS_WORDS[l.to_status] ?? l.to_status,
     toStatus: l.to_status, seenAt: l.seen_at.toISOString(), prevCheckAt: l.prev_check_at?.toISOString() ?? null, inUse: used.has(l.account_id),
@@ -182,6 +230,7 @@ export async function accountStatusFor(workspaceId: string, actorId: string) {
     inUseProblems: problems.filter((r) => r.inUse),
     otherProblems: problems.filter((r) => !r.inUse),
     history,
+    health,
   };
 }
 

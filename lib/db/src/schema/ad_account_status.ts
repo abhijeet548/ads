@@ -1,4 +1,4 @@
-import { pgTable, varchar, timestamp, primaryKey, boolean, serial, index } from "drizzle-orm/pg-core";
+import { pgTable, varchar, timestamp, primaryKey, boolean, serial, index, jsonb, text } from "drizzle-orm/pg-core";
 
 /** Ad account status per workspace (suspended / cancelled / closed), refreshed every 6 h (agentic/accountHealth.ts). */
 export const adAccountStatus = pgTable("ad_account_status", {
@@ -14,6 +14,9 @@ export const adAccountStatus = pgTable("ad_account_status", {
   note: varchar("note", { length: 500 }),
   noteBy: varchar("note_by", { length: 255 }),
   noteAt: timestamp("note_at"),
+  /** Tracking + disapproved ads of active accounts with campaigns in the panel (accountHealth.ts). */
+  health: jsonb("health"),
+  healthAt: timestamp("health_at"),
 }, (t) => [primaryKey({ columns: [t.workspaceId, t.platform, t.accountId] })]);
 
 /** Every status change seen between two checks (suspended, active again, closed). */
@@ -28,3 +31,14 @@ export const adAccountStatusLog = pgTable("ad_account_status_log", {
   seenAt: timestamp("seen_at").notNull().defaultNow(),
   prevCheckAt: timestamp("prev_check_at"),
 }, (t) => [index("ad_account_status_log_ws_idx").on(t.workspaceId, t.seenAt.desc())]);
+
+/** Daily performance watch items (perfWatch.ts); kind 'checked' with account '-' marks the day as done. */
+export const perfAlerts = pgTable("perf_alerts", {
+  workspaceId: varchar("workspace_id", { length: 36 }).notNull(),
+  platform: varchar("platform", { length: 30 }).notNull(),
+  accountId: varchar("account_id", { length: 40 }).notNull(),
+  day: varchar("day", { length: 10 }).notNull(),
+  kind: varchar("kind", { length: 30 }).notNull(),
+  detail: text("detail").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.workspaceId, t.platform, t.accountId, t.day, t.kind] })]);

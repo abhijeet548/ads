@@ -589,6 +589,61 @@ function Json({ value }: { value: unknown }) {
 
 const PF_ICON: Record<string, string> = { pass: "✅", warn: "⚠️", fail: "❌", unknown: "❔" };
 
+/** Google Keyword Planner estimate for this campaign's keywords, max CPC and locations. */
+function Forecast({ runId, currency }: { runId: string; currency?: string | null }) {
+  const { data, isLoading } = useQuery<any>({ queryKey: ["forecast", runId], queryFn: () => api(`/runs/${runId}/forecast`), staleTime: 3600_000, retry: false });
+  if (isLoading) return <div className="flex items-center gap-2 rounded-lg border p-2 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Asking Google what this budget can get…</div>;
+  if (!data?.available) return null;
+  const d = data.per_day ?? {};
+  const none = !d.clicks;
+  return (
+    <div className="rounded-lg border p-2 text-sm">
+      <b>What it may get (Google's estimate):</b>{" "}
+      {none ? <span>very few searches for these keywords in these locations, so Google cannot estimate yet. Normal for a new project name: searches grow after launch and brand ads stay cheap.</span>
+        : <span>≈ <b>{d.clicks} clicks/day</b> for about {money(d.cost, currency)}/day{data.average_cpc ? <> (avg {money(data.average_cpc, currency)} per click)</> : null}.
+          {data.budget_limited ? <span className="text-amber-800 dark:text-amber-300"> Your budget {money(data.dailyBudget, currency)}/day covers about {data.budget_covers}.</span> : data.dailyBudget ? <span className="text-muted-foreground"> Your budget {money(data.dailyBudget, currency)}/day is enough.</span> : null}</span>}
+      <div className="text-[11px] text-muted-foreground">{data.keywords} keywords, max CPC {money(data.maxCpc, currency)}, next 30 days. An estimate, not a promise.</div>
+    </div>
+  );
+}
+
+/** How the search ad looks on a phone: first headlines, the domain, descriptions, sitelinks and callouts. */
+function AdPreview({ spec, brief }: { spec: any; brief: any }) {
+  const groups = (spec?.adGroups ?? []).filter((g: any) => g?.rsa?.headlines?.length);
+  const [i, setI] = useState(0);
+  const [shuffle, setShuffle] = useState(0);
+  if (!groups.length) return null;
+  const g = groups[Math.min(i, groups.length - 1)];
+  const hl: string[] = g.rsa.headlines, ds: string[] = g.rsa.descriptions ?? [];
+  const pick = <T,>(arr: T[], n: number) => arr.length ? Array.from({ length: Math.min(n, arr.length) }, (_, k) => arr[(k + shuffle * n) % arr.length]) : [];
+  let host = ""; try { host = new URL(brief?.landingPageUrl ?? g.rsa.finalUrl ?? spec?.sitelinks?.[0]?.finalUrl ?? "").hostname.replace(/^www\./, ""); } catch { /* none */ }
+  const sitelinks = (spec?.sitelinks ?? []).slice(0, 4), callouts: string[] = (spec?.callouts ?? []).slice(0, 4);
+  return (
+    <div className="rounded-lg border p-2">
+      <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">
+        <b>Ad preview</b>
+        <select className="h-7 max-w-[14rem] rounded-md border bg-background px-1 text-xs" value={i} onChange={(e) => { setI(Number(e.target.value)); setShuffle(0); }}>
+          {groups.map((x: any, k: number) => <option key={k} value={k}>{x.name}</option>)}
+        </select>
+        <button className="text-xs text-primary hover:underline" onClick={() => setShuffle(shuffle + 1)}>Show other headlines</button>
+        <span className="text-[11px] text-muted-foreground">Google mixes headlines and descriptions; this is one possible look.</span>
+      </div>
+      <div className="max-w-md rounded-xl border bg-white p-3 text-[13px] leading-snug text-[#202124] shadow-sm dark:bg-white">
+        <div className="flex items-center gap-1 text-[12px]"><b>Sponsored</b><span className="text-[#5f6368]">· {host || "your-site.com"}</span></div>
+        <div className="mt-0.5 text-[17px] leading-tight text-[#1a0dab]">{pick(hl, 3).join(" | ")}</div>
+        <div className="mt-1 text-[#4d5156]">{pick(ds, 2).join(" ")}</div>
+        {callouts.length > 0 && <div className="mt-1 text-[12px] text-[#4d5156]">{callouts.join(" · ")}</div>}
+        {sitelinks.length > 0 && (
+          <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 border-t pt-2">
+            {sitelinks.map((l: any, k: number) => <div key={k} className="truncate text-[13px] text-[#1a0dab]">{l.linkText}</div>)}
+          </div>
+        )}
+      </div>
+      <div className="mt-1 text-[11px] text-muted-foreground">{hl.length} headlines · {ds.length} descriptions in this ad group. Lengths are checked when building.</div>
+    </div>
+  );
+}
+
 function Preflight({ run, onRecheck, onConfirmQr, pending }: { run: any; onRecheck: () => void; onConfirmQr: () => void; pending: boolean }) {
   const pf = run.validation?.preflight;
   const qr = pf?.items.find((i: any) => i.id === "rera_qr" && i.result !== "pass");
@@ -697,6 +752,8 @@ function RunSheet({ runId, onClose, onOpen, runs, accounts, playbooks }: {
                       {run.brief.monthlyBudget ? <> (your limit {money(Number(run.brief.monthlyBudget), run.brief.currency)}/month)</> : null}
                     </div>
                   )}
+                  {!isChange && run.platform === "google_ads" && Array.isArray((run.spec as any)?.adGroups) && <Forecast runId={run.id} currency={run.brief?.currency} />}
+                  {!isChange && run.platform === "google_ads" && Array.isArray((run.spec as any)?.adGroups) && <AdPreview spec={run.spec} brief={run.brief} />}
                   {!isChange && <Preflight run={run} onRecheck={() => act.mutate({ path: "preflight" })} onConfirmQr={() => act.mutate({ path: "preflight", body: { confirmReraQr: true } })} pending={act.isPending} />}
                   {run.validation?.warnings?.length > 0 && (
                     <div className="rounded-lg bg-amber-50 p-2 text-xs text-amber-950 dark:bg-amber-950/40 dark:text-amber-100"><b>Good to know:</b><ul className="list-disc pl-4">{run.validation.warnings.map((w: string, i: number) => <li key={i}><FriendlyError text={w} plain={run.warningsPlain?.[i]} /></li>)}</ul></div>

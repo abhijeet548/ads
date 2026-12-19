@@ -1,3 +1,4 @@
+import { startPerfWatch } from "./perfWatch.js";
 import { startAccountHealth } from "./accountHealth.js";
 import { startEmailAlerts } from "./emailAlerts.js";
 import { kickAutoBrain, startAutoBrain } from "./autoBrain.js";
@@ -155,6 +156,7 @@ export function startWorkers(concurrency = CONCURRENCY) {
   startAutoBrain();
   startEmailAlerts();
   startAccountHealth();
+  startPerfWatch();
 }
 
 export function stopWorkers() { running = false; }

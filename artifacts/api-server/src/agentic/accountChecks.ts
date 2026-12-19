@@ -338,6 +338,16 @@ export async function runPreflight(run: {
       const limited = ads.filter((a) => a.approval_status === "APPROVED_LIMITED").length;
       items.push({ id: "ad_policy", label: "Ad approval", result: !r.ok ? "unknown" : bad ? "fail" : limited ? "warn" : "pass",
         detail: !r.ok ? r.text.slice(0, 150) : `${ads.length} ad(s): ${bad} disapproved, ${limited} limited, others approved or under review` });
+      // Google's own Ad Strength of each responsive search ad (does not block: improve with Request changes).
+      const rated = (ads as { ad_strength?: string; ad_type?: string }[]).filter((a) => a.ad_strength && a.ad_strength !== "UNSPECIFIED");
+      if (r.ok && rated.length) {
+        const c = (k: string) => rated.filter((a) => a.ad_strength === k).length;
+        const pending = c("PENDING") + c("NO_ADS") + c("UNKNOWN");
+        const word = (k: string, n: number) => (n ? `${n} ${k}` : "");
+        items.push({ id: "ad_strength", label: "Ad strength (Google)", result: c("POOR") ? "warn" : "pass",
+          detail: [word("excellent", c("EXCELLENT")), word("good", c("GOOD")), word("average", c("AVERAGE")), word("poor", c("POOR")), word("still being rated", pending)].filter(Boolean).join(", ")
+            + (c("POOR") || c("AVERAGE") ? ". To improve: Request changes, e.g. \"make the headlines more varied and add the location and price\"." : "") });
+      }
     } else if (snap) {
       const ads = (Array.isArray(snap.state.ads) ? snap.state.ads : []) as { effective_status?: string }[];
       const bad = ads.filter((a) => a.effective_status === "DISAPPROVED").length;

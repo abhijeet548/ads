@@ -125,11 +125,13 @@ export function applyCompliance(platform: string, brief: Brief, specIn: unknown)
   // ── Google Search team template (H1..H6, D1) for real estate ──
   if (platform === "google_ads" && realEstate && Array.isArray(spec.adGroups)) {
     const projectWords = String(brief.projectName ?? brief.product ?? "").toLowerCase().split(/\s+/).filter((w) => w.length > 1 && !String(brief.builderName ?? brief.businessName ?? "").toLowerCase().split(/\s+/).includes(w));
+    // "On Request" / "Coming soon" is not a number: then pricing headlines use price-intent text and D1 needs no ₹ amount.
+    const price = brief.startingPrice && /\d/.test(brief.startingPrice) ? brief.startingPrice : null;
     (spec.adGroups as { rsa?: { headlines?: string[]; descriptions?: string[] } }[]).forEach((g, i) => {
       const h = g.rsa?.headlines ?? [];
       if (h.length && projectWords.length && !projectWords.some((w) => h[0].toLowerCase().includes(w))) errors.push(`adGroups[${i}].rsa.headlines[0] (H1, pinned 1st) must be developer + project name, e.g. "${blocked ? "" : `${brief.builderName ?? brief.businessName} `}${brief.projectName ?? brief.product}"`);
-      if (brief.startingPrice && h.length >= 6 && ![h[2], h[5]].every((x) => /₹|price|cost/i.test(x ?? ""))) errors.push(`adGroups[${i}].rsa: H3 and H6 (pinned 3rd) must be pricing headlines with ${brief.startingPrice}`);
-      if (brief.startingPrice && g.rsa?.descriptions?.[0] && !/₹/.test(g.rsa.descriptions[0])) errors.push(`adGroups[${i}].rsa.descriptions[0] (D1) must carry developer + project + typology + price ${brief.startingPrice} + location`);
+      if (h.length >= 6 && ![h[2], h[5]].every((x) => /₹|price|cost/i.test(x ?? ""))) errors.push(`adGroups[${i}].rsa: H3 and H6 (pinned 3rd) must be pricing headlines${price ? ` with ${price}` : ' (no price given: price-intent text such as "Get the Price List")'}`);
+      if (price && g.rsa?.descriptions?.[0] && !/₹/.test(g.rsa.descriptions[0])) errors.push(`adGroups[${i}].rsa.descriptions[0] (D1) must carry developer + project + typology + price ${price} + location`);
       const dki = h.filter((x) => /\{keyword:/i.test(x)).length;
       if (dki > 1) errors.push(`adGroups[${i}].rsa.headlines: at most one {KeyWord:...} headline (H4)`);
     });

@@ -108,18 +108,21 @@ export function startPerfWatch() {
   if (started) return;
   started = true;
   void ensurePerfWatchTable().catch((e) => logger.error({ err: e }, "perf watch table"));
-  setInterval(() => void dailyTick(), 30 * 60_000).unref();
-  setTimeout(() => void dailyTick(), 90_000).unref();
+  const tick = () => void dailyTick().catch((e) => logger.warn({ err: (e as Error).message }, "perf watch tick failed"));
+  setInterval(tick, 30 * 60_000).unref();
+  setTimeout(tick, 90_000).unref();
 }
 
 /** Once a day, after 9 am India time (Google's numbers for yesterday are complete by then). */
-async function dailyTick() {
+export async function dailyTick() {
   const now = new Date(Date.now() + 5.5 * 3600_000);
   if (now.getUTCHours() < 9) return;
   const day = now.toISOString().slice(0, 10);
   const { rows } = await pool.query<{ user_id: string }>(
     `SELECT DISTINCT c.user_id FROM connected_accounts c WHERE c.platform = 'google_ads'
-       AND NOT EXISTS (SELECT 1 FROM perf_alerts a WHERE a.workspace_id = c.user_id AND a.kind = 'checked' AND a.day = $1)`, [day]).catch(() => ({ rows: [] as { user_id: string }[] }));
+       AND NOT EXISTS (SELECT 1 FROM perf_alerts a WHERE a.workspace_id = c.user_id AND a.kind = 'checked' AND a.day = $1)`, [day])
+    .catch((e) => { logger.warn({ err: (e as Error).message }, "perf watch: could not list workspaces"); return { rows: [] as { user_id: string }[] }; });
+  if (rows.length) logger.info({ day, workspaces: rows.length }, "Performance watch starting");
   for (const r of rows) await runWatch(r.user_id, day).catch((e) => logger.warn({ err: (e as Error).message }, "perf watch failed"));
 }
 
@@ -139,7 +142,7 @@ export async function watchedAccounts(workspaceId: string) {
   return rows;
 }
 
-async function runWatch(workspaceId: string, day: string) {
+export async function runWatch(workspaceId: string, day: string) {
   if (!platformEnabled("google_ads")) return;
   await pool.query(`INSERT INTO perf_alerts (workspace_id, platform, account_id, day, kind, detail) VALUES ($1, 'google_ads', '-', $2, 'checked', '') ON CONFLICT DO NOTHING`, [workspaceId, day]);
   const ids = await inUseGoogleAccounts(workspaceId);

@@ -367,10 +367,12 @@ router.get("/performance/watchable", async (req, res) => {
        AND NOT EXISTS (SELECT 1 FROM agent_runs r WHERE r.user_id = s.workspace_id AND r.platform = s.platform AND regexp_replace(r.ad_account_id, '-', '', 'g') = s.account_id
                          AND r.kind IN ('create','recreate','import') AND r.status NOT IN ('cancelled','rejected'))
        AND ($2 = '' OR s.account_id LIKE '%' || $2 || '%' OR replace(lower(coalesce(s.name, '')), '-', '') LIKE '%' || $2 || '%')
-     ORDER BY (s.name IS NULL OR replace(s.name, '-', '') = s.account_id), s.name LIMIT 300`, [user.id, q]);
-  const list = rows.filter((r) => platformEnabled(r.platform) && accountAllowed(user.access, r.platform, r.account_id)).slice(0, 30);
+     ORDER BY (s.name IS NULL OR replace(s.name, '-', '') = s.account_id), s.name`, [user.id, q]);
+  // The panel's own saved list (no Google call): all matches counted, shown a page at a time.
+  const all = rows.filter((r) => platformEnabled(r.platform) && accountAllowed(user.access, r.platform, r.account_id));
+  const show = Math.min(Math.max(Number(req.query.show) || 50, 1), 2000);
   const watched = (await watchedAccounts(user.id)).length;
-  res.json({ accounts: list.map((r) => ({ platform: r.platform, id: r.account_id, name: r.name && r.name.replace(/-/g, "") !== r.account_id ? r.name : null })), watched, limit: WATCH_LIMIT });
+  res.json({ accounts: all.slice(0, show).map((r) => ({ platform: r.platform, id: r.account_id, name: r.name && r.name.replace(/-/g, "") !== r.account_id ? r.name : null })), total: all.length, watched, limit: WATCH_LIMIT });
 });
 router.post("/performance/watch", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;

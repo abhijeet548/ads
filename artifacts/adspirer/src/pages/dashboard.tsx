@@ -37,8 +37,10 @@ const fmtId = (id: string) => id.replace(/^(\d{3})(\d{3})(\d{4})$/, "$1-$2-$3");
 function AddAccount({ onDone }: { onDone: () => void }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
-  const { data, isLoading } = useQuery<{ accounts: { platform: string; id: string; name: string | null }[]; watched: number; limit: number }>({
-    queryKey: ["watchable", q], queryFn: () => call(`/performance/watchable?q=${encodeURIComponent(q)}`, "GET"), enabled: open, staleTime: 60_000,
+  const [show, setShow] = useState(50);
+  const { data, isLoading, isFetching } = useQuery<{ accounts: { platform: string; id: string; name: string | null }[]; total: number; watched: number; limit: number }>({
+    queryKey: ["watchable", q, show], queryFn: () => call(`/performance/watchable?q=${encodeURIComponent(q)}&show=${show}`, "GET"), enabled: open, staleTime: 60_000,
+    placeholderData: (prev) => prev,
   });
   const add = useMutation({ mutationFn: (a: { platform: string; id: string }) => call("/performance/watch", "POST", { platform: a.platform, accountId: a.id }), onSuccess: () => { setOpen(false); setQ(""); onDone(); } });
   if (!open) return <Button size="sm" variant="outline" onClick={() => setOpen(true)}><Plus className="mr-1 h-4 w-4" />Add account</Button>;
@@ -46,10 +48,13 @@ function AddAccount({ onDone }: { onDone: () => void }) {
   return (
     <div className="w-full space-y-2 rounded-lg border bg-muted/30 p-3 sm:w-96">
       <div className="flex items-center gap-2">
-        <input autoFocus className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm" placeholder="Search name or ID" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input autoFocus className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm" placeholder="Search name or ID" value={q} onChange={(e) => { setQ(e.target.value); setShow(50); }} />
         <Button size="sm" variant="ghost" onClick={() => setOpen(false)} aria-label="Close"><X className="h-4 w-4" /></Button>
       </div>
-      <p className="text-[11px] text-muted-foreground">Active Google Ads accounts without campaigns in the panel. Only read, never changed. {data ? `${data.watched} of ${data.limit} added.` : ""}</p>
+      <p className="text-[11px] text-muted-foreground">
+        {data ? <><b>{data.total.toLocaleString("en-IN")}</b> active Google Ads account{data.total === 1 ? "" : "s"}{q ? " match" : ""} (without campaigns in the panel). </> : null}
+        Only read, never changed. {data ? `You can add up to ${data.limit}; ${data.watched} added so far.` : ""}
+      </p>
       {full && <p className="text-xs text-amber-800 dark:text-amber-300">The list is full. Remove an added account first.</p>}
       {add.error && <p className="text-xs text-red-700 dark:text-red-400">{(add.error as Error).message}</p>}
       <div className="max-h-64 space-y-1 overflow-y-auto">
@@ -63,6 +68,11 @@ function AddAccount({ onDone }: { onDone: () => void }) {
             <Plus className="h-3.5 w-3.5 text-primary" />
           </button>
         ))}
+        {data && data.accounts.length < data.total && (
+          <button className="w-full rounded-md p-1.5 text-xs text-primary hover:bg-muted" disabled={isFetching} onClick={() => setShow(show + 100)}>
+            {isFetching ? "Loading…" : `Show more (${(data.total - data.accounts.length).toLocaleString("en-IN")} more)`}
+          </button>
+        )}
       </div>
     </div>
   );

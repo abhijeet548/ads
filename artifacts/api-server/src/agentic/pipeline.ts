@@ -1,3 +1,4 @@
+import { SPEC_GUIDE } from "./agents/specs.js";
 import { platformEnabled, platformOffMessage } from "../lib/platformKeys.js";
 import { skillsBlock } from "./skills.js";
 import { db, agentRuns, agentApprovals, type AgentRun } from "@workspace/db";
@@ -15,7 +16,7 @@ import { applyProcess, type ProcessConfig } from "./agents/process.js";
 import { BuildStepError, deriveValues, executeSteps } from "./agents/builder.js";
 import { proposalToSteps, runChangeAgent, type Proposal } from "./agents/change.js";
 import { diagnose } from "./agents/healer.js";
-import { findLandingMedia } from "./landingMedia.js";
+import { findLandingMedia, fitImages, deriveImages, type Shape } from "./landingMedia.js";
 import { diffSnapshots, takeSnapshot, type Snapshot } from "./sync.js";
 import { knowledgeFor } from "./knowledge/store.js";
 import { addLlmCost, logEvent } from "./events.js";
@@ -128,21 +129,50 @@ export async function processJob(job: Job): Promise<void> {
       // Trainer doc 19 Dec 2026: photos and logo may come from the project's own landing page when none were uploaded.
       // When the playbook does not need pictures to plan (Search), this runs AT THE SAME TIME as the AI plan below.
       const addLandingMedia = async (cur: Brief): Promise<Brief> => {
-        if (!(run.platform === "google_ads" && cur.landingPageUrl && (!cur.imageUrls?.length || !cur.squareImageUrls?.length || !cur.logoUrl))) return cur;
+        // Demand Gen also shows 4:5 and 9:16 photos (team sizes: 1200×628, 1200×1200, 960×1200, 1080×1920).
+        const tallShapes = def.specKind === "google_demandgen";
+        if (!(run.platform === "google_ads" && cur.landingPageUrl && (!cur.imageUrls?.length || !cur.squareImageUrls?.length || !cur.logoUrl
+          || (tallShapes && (!cur.portraitImageUrls?.length || !cur.tallImageUrls?.length))))) return fitShapes(cur);
         const media = await findLandingMedia(cur.landingPageUrl, { userId: run.userId, project: cur.projectName || cur.product }).catch((e) => { void log("info", `Could not read photos from the landing page: ${(e as Error).message}`); return null; });
-        if (!media) return cur;
+        if (!media) return fitShapes(cur);
         let nb = cur;
         const took: string[] = [];
         if (!nb.imageUrls?.length && media.landscape.length) { nb = { ...nb, imageUrls: media.landscape.slice(0, 5) }; took.push(`${nb.imageUrls!.length} landscape`); }
         if (!nb.squareImageUrls?.length && media.square.length) { nb = { ...nb, squareImageUrls: media.square.slice(0, 5) }; took.push(`${nb.squareImageUrls!.length} square`); }
         if (!nb.logoUrl && media.logo) { nb = { ...nb, logoUrl: media.logo }; took.push("the logo"); }
+        if (tallShapes && !nb.portraitImageUrls?.length && media.portrait.length) { nb = { ...nb, portraitImageUrls: media.portrait.slice(0, 5) }; took.push(`${nb.portraitImageUrls!.length} portrait 4:5`); }
+        if (tallShapes && !nb.tallImageUrls?.length && media.tall.length) { nb = { ...nb, tallImageUrls: media.tall.slice(0, 5) }; took.push(`${nb.tallImageUrls!.length} vertical 9:16`); }
         const note = took.length
           ? `Took ${took.join(", ")} from the landing page (checked ${media.checked} pictures${media.cropped ? `, ${media.cropped} cropped to Google's shapes and saved in the Library` : ""}). Check at review: this project's own photos, no text on them, and the RERA QR where the state needs it.`
           : `The landing page has no photo or logo in Google's shapes (landscape 1.91:1, square 1:1, logo 1:1; checked ${media.checked}). Upload cropped ones in the Library for this project.`;
         carry.landingMedia = note;
         await log("info", note);
         const fresh = await loadRun(run.id);
-        await updateRun(run.id, { brief: { ...(fresh.brief as object), imageUrls: nb.imageUrls, squareImageUrls: nb.squareImageUrls, logoUrl: nb.logoUrl } as never, validation: { ...((fresh.validation as object) ?? {}), ...carry } });
+        await updateRun(run.id, { brief: { ...(fresh.brief as object), imageUrls: nb.imageUrls, squareImageUrls: nb.squareImageUrls, logoUrl: nb.logoUrl, portraitImageUrls: nb.portraitImageUrls, tallImageUrls: nb.tallImageUrls } as never, validation: { ...((fresh.validation as object) ?? {}), ...carry } });
+        return fitShapes(nb);
+      };
+      // Every photo in Google's exact shape (a wrong one stops the build with ASPECT_RATIO_NOT_ALLOWED), and for Demand
+      // Gen the 4:5 and 9:16 photos made from the project's own photos when none were given.
+      const fitShapes = async (cur: Brief): Promise<Brief> => {
+        if (run.platform !== "google_ads" || !["google_demandgen", "google_display", "google_pmax"].includes(def.specKind)) return cur;
+        const project = cur.projectName || cur.product || null;
+        const fields: [keyof Brief, Shape][] = [["imageUrls", "landscape"], ["squareImageUrls", "square"], ["portraitImageUrls", "portrait"], ["tallImageUrls", "tall"]];
+        let nb = cur; const done: string[] = [];
+        for (const [field, shape] of fields) {
+          const list = (nb[field] as string[] | undefined) ?? [];
+          if (list.length) {
+            const r = await fitImages(run.userId, project, list, shape).catch(() => null);
+            if (r?.cropped) { nb = { ...nb, [field]: r.urls }; done.push(`${r.cropped} ${shape} cropped to the exact size`); }
+          } else if (def.specKind === "google_demandgen" && (shape === "portrait" || shape === "tall")) {
+            const made = await deriveImages(run.userId, project, [...(nb.squareImageUrls ?? []), ...(nb.imageUrls ?? [])], shape).catch(() => []);
+            if (made.length) { nb = { ...nb, [field]: made }; done.push(`${made.length} ${shape === "tall" ? "vertical 9:16" : "portrait 4:5"} made from the project's photos`); }
+          }
+        }
+        if (!done.length) return cur;
+        const note = `Photos fitted to Google's sizes (1200×628, 1200×1200, 960×1200, 1080×1920): ${done.join(", ")}. Saved in the Library; check them at review.`;
+        await log("info", note);
+        const fresh = await loadRun(run.id);
+        await updateRun(run.id, { brief: { ...(fresh.brief as object), imageUrls: nb.imageUrls, squareImageUrls: nb.squareImageUrls, portraitImageUrls: nb.portraitImageUrls, tallImageUrls: nb.tallImageUrls } as never });
         return nb;
       };
       const needsPicturesToPlan = def.requiredBriefFields.some(isAssetField);
@@ -178,6 +208,12 @@ export async function processJob(job: Job): Promise<void> {
 
     case "research": {
       const research = await runResearch(run.userId, brief, run.strategy as Strategy, def, (msg, data) => log("tool_call", msg, data));
+      // A Google spec that needs place IDs cannot be written without one: stop now with the reason (fast), instead of
+      // asking the AI for something it cannot do.
+      if (run.platform === "google_ads" && def.research.googleGeo && /"locationIds": integer\[\]/.test(SPEC_GUIDE[def.specKind as keyof typeof SPEC_GUIDE] ?? "")
+        && !research.geoTargets.length && !research.locationPlan?.include.length) {
+        throw new FatalRunError(`Google does not know any of these places: ${brief.locations.join(", ")}. Give a city or area Google knows (for example "Faridabad"), then start it again.`);
+      }
       // B1/B2/B5: real conversion data for the bidding choice.
       research.tracking = await trackingHealth(run.userId, run.platform, brief)
         .catch((e) => ({ platform: run.platform, checked: false, note: (e as Error).message }));

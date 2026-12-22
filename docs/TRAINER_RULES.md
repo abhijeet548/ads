@@ -274,3 +274,15 @@ The team compared our L&T Aravista build (run 181f8eac) with how they would grou
 
 Small differences that remain from the sheet (judgement calls the AI makes, not code): the sheet also splits "flat booking", "3 bhk price", "new launch price" and "offers" into their own groups, and keeps "payment schedule" in the payment plan group. The code keeps the first four with their parent theme (their words contain it) and gives "payment schedule" its own group (no shared theme word). Tested on L&T Aravista: 52 groups vs about 50 in the sheet, the same keywords, 0 theming errors.
 
+## Trainer update (22 Dec 2026): Demand Gen (team review of bhumika_the_icon)
+
+| # | Team point | How the engine applies it |
+|---|------------|---------------------------|
+| DG1 | Headline 1 = developer + project | Code puts "<developer> <project>" first (moves the right headline up, or adds it). |
+| DG2 | Bidding: target CPA ₹400 | Code sets Target CPA ₹400 for INR accounts (`process.targetCpa`, brief.targetCpa wins). Google refuses `maximize_conversions.target_cpa_micros` for Demand Gen, so the Target CPA strategy is used. Warns when the account has no primary conversion action. |
+| DG3 | Locations on the campaign | Campaign created with campaign-level targeting (`demandGenCampaignSettings.upgradedTargeting = false`), locations on the campaign, Presence only. |
+| DG4 | Channels | "Let me choose": YouTube in-feed, Discover, Gmail, Maps. Not in-stream, Shorts or Display (`defaults.demandGen.channels`). |
+| DG5 | Audience was not made | The AI writes 15-30 audience search terms. Code builds a custom segment from them plus in-market "Residential Properties" (when Google has it) and attaches it to the ad group. |
+| DG6 | Creatives / image sizes | Every photo is cropped to exactly 1200×628, 1200×1200, 960×1200 (4:5) and 1080×1920 (9:16), focusing on the main subject. The 4:5 and 9:16 photos are made from the project's own photos when none were given. Wrong shapes no longer stop the build. |
+| DG7 | Sitelinks missing | 4-6 campaign sitelinks to the landing page. |
+

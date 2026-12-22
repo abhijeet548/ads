@@ -48,6 +48,10 @@ export interface ProcessConfig {
    * group; the same keyword in singular and plural is kept once (singular). The user's own keywords never move.
    */
   tightThemes?: boolean;
+  /** Demand Gen / Display (spec.headlines): headline 1 = developer + project (team, 22 Dec 2026). */
+  firstHeadlineBrand?: boolean;
+  /** Team target CPA (Demand Gen "Conversions" goal), in the account currency. brief.targetCpa wins. */
+  targetCpa?: { amount: number; currency: string };
   /** Radius in km around each PIN code Google cannot target as a place (research.radiusPins). */
   pinRadiusKm?: number;
   /** Price + promotion assets from the AI's priceItems / promotion, kept only when every amount is in the sources. */
@@ -149,6 +153,30 @@ export function applyProcess(config: ProcessConfig | undefined, brief: Brief, sp
     if (typeof spec.campaignName === "string") spec.campaignName = spec.campaignName.replace(re, `$1${amp}`);
     const reNote = new RegExp(`(^|[_\\s])${builder}(?=_)`, "g");
     for (let i = 0; i < notes.length; i++) notes[i] = notes[i].replace(reNote, `$1${amp}`);
+  }
+
+  if (config.firstHeadlineBrand && Array.isArray(spec.headlines)) {
+    const b = (brief.builderName ?? "").trim(), p = (brief.projectName ?? "").trim();
+    const name = (p.toLowerCase().startsWith(b.toLowerCase()) ? p : [b, p].filter(Boolean).join(" ")).trim();
+    const has = (h: string) => [b, p].filter(Boolean).every((w) => h.toLowerCase().includes(w.toLowerCase()));
+    if (name && !has(String(spec.headlines[0] ?? ""))) {
+      const i = spec.headlines.findIndex((h: unknown) => has(String(h)));
+      if (i > 0) spec.headlines.unshift(...spec.headlines.splice(i, 1));
+      else if (name.length <= 40) { spec.headlines.unshift(name); spec.headlines = spec.headlines.slice(0, 5); }
+      notes.push(`Headline 1 is the developer + project (team rule): "${spec.headlines[0]}"`);
+    }
+  }
+
+  if (config.targetCpa && "biddingStrategy" in spec) {
+    const currency = (brief.currency ?? "").toUpperCase();
+    const amount = brief.targetCpa ?? (currency === config.targetCpa.currency.toUpperCase() ? config.targetCpa.amount : undefined);
+    if (amount) {
+      spec.biddingStrategy = "TARGET_CPA";
+      spec.targetCpaMicros = Math.round(amount * 1_000_000);
+      const t = research?.tracking as { checked?: boolean; primaryActions?: number; conversions30d?: number } | undefined;
+      notes.push(`Bidding: Conversions with target CPA ${currency} ${amount}${brief.targetCpa ? " (from the brief)" : " (team default)"}`
+        + (t?.checked && !t.primaryActions ? ". Warning: this account has no primary conversion action, so Google cannot learn from leads: fix tracking before switching on." : ""));
+    } else notes.push(`Team target CPA is ${config.targetCpa.currency} ${config.targetCpa.amount}, but this account uses ${currency || "an unknown currency"}: check the bidding at review.`);
   }
 
   if (config.biddingStrategy && spec.biddingStrategy && spec.biddingStrategy !== config.biddingStrategy) {

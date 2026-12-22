@@ -97,6 +97,11 @@ export const BriefSchema = z.object({
   youtubeVideoUrl: z.string().url().optional(),
   // Creative assets by shape (Demand Gen / Display / PMax need them separated)
   squareImageUrls: z.array(z.string().url()).optional(),
+  /** Demand Gen portrait 4:5 (960×1200) and vertical 9:16 (1080×1920) photos; the engine makes them from the project's photos when empty. */
+  portraitImageUrls: z.array(z.string().url()).optional(),
+  tallImageUrls: z.array(z.string().url()).optional(),
+  /** Demand Gen target CPA in the account currency (team default ₹400 for INR accounts). */
+  targetCpa: z.coerce.number().positive().optional(),
   logoUrl: z.string().url().optional(),
   // Vertical + compliance
   vertical: z.string().optional(),                 // e.g. "real_estate"

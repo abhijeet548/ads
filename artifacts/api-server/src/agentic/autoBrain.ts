@@ -1,6 +1,7 @@
 import { pool } from "@workspace/db";
 import { logger } from "../lib/logger.js";
 import { ccIdentity, runBrainWork } from "./chat/claudeCode.js";
+import { giveUpTask } from "./llm/brain.js";
 import { emailPerson } from "./emailAlerts.js";
 import { panelUrl } from "../lib/mailer.js";
 
@@ -20,6 +21,9 @@ const ENABLED = (process.env.AGENTIC_AUTO_BRAIN ?? "on") !== "off";
 const PARALLEL = Math.max(1, Number(process.env.AGENTIC_AUTO_BRAIN_PARALLEL ?? 3));
 const BACKOFF_MS = 15 * 60_000;
 
+/** Agents in a row that finished a campaign step without submitting anything: after EMPTY_LIMIT the step stops. */
+const EMPTY_LIMIT = 2;
+const empty = new Map<string, number>();
 const active = new Map<string, Set<string>>();        // Claude account (person) → run ids with an agent working
 const pausedUntil = new Map<string, { until: number; reason: string }>();
 let timer: NodeJS.Timeout | null = null;
@@ -94,6 +98,18 @@ async function work(personId: string, runId: string, cc: NonNullable<Awaited<Ret
   try {
     const r = await runBrainWork(cc, () => {}, { runId });
     logger.info({ runId, accepted: r.accepted, seconds: Math.round((Date.now() - started) / 1000) }, "Auto brain agent finished");
+    // No answer at all, twice in a row: the step cannot be done as asked (e.g. no Google place found for the locations).
+    // Stop it with the reasons so the person sees it at once, instead of starting a new agent every few seconds.
+    const n = r.submitted > 0 ? 0 : (empty.get(runId) ?? 0) + 1;
+    if (n) empty.set(runId, n); else empty.delete(runId);
+    if (n >= EMPTY_LIMIT) {
+      empty.delete(runId);
+      const errors = await giveUpTask(runId);
+      const msg = `The AI could not finish this step${errors.length ? `: ${errors.slice(0, 5).join("; ")}` : ""}. Fix the brief (for example the locations) and start it again.`;
+      await pool.query(`UPDATE agent_runs SET status = 'failed', error = $2, updated_at = NOW() WHERE id = $1 AND status = 'awaiting_brain'`, [runId, msg.slice(0, 2000)]);
+      await pool.query(`INSERT INTO agent_run_events (run_id, stage, type, message) SELECT id, stage, 'error', $2 FROM agent_runs WHERE id = $1`, [runId, msg.slice(0, 1000)]);
+      logger.warn({ runId }, "Auto brain gave up on a step with no answer");
+    }
   } catch (e) {
     const msg = (e as Error).message;
     // Plan limit or expired login: stop starting agents for a while instead of retrying every 20 s.

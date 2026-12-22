@@ -80,6 +80,21 @@ export async function runResearch(userId: string, brief: Brief, strategy: Strate
         .filter((g) => g.criteria_id)
         .map((g) => ({ ...g, criteria_id: Number(g.criteria_id) }));
     }
+    if (out.geoTargets.length === 0) {
+      // Free text like "10 km radius around Sector 27A, Mewla Maharajpur, Faridabad": try each part on its own,
+      // the town / city (last part) first, and use the first place Google knows.
+      const parts = [...new Set(brief.locations.flatMap((l) => l.replace(/^\s*\d+(\.\d+)?\s*(km|kms|kilometers?|mi|miles?)\s*(radius)?\s*(around|near|of|from)?\s*/i, "")
+        .split(/[,;/|]+/).map((x) => x.trim()).filter((x) => x && !/^\d{6}$/.test(x)).reverse()))].slice(0, 20);
+      if (parts.length) {
+        const retry = await callTool(ctx, "google_list_geo_targets", { locationNames: parts });
+        const rows = retry.ok && retry.json ? ((retry.json as { geo_targets?: (Research["geoTargets"][number] & { search_term?: string })[] }).geo_targets ?? []).filter((g) => g.criteria_id) : [];
+        const first = parts.map((p) => rows.find((g) => (g.search_term ?? "").toLowerCase() === p.toLowerCase())).find(Boolean) ?? rows[0];
+        if (first) {
+          out.geoTargets = [{ ...first, criteria_id: Number(first.criteria_id) }];
+          out.warnings.push(`Locations "${brief.locations.join(", ")}" are not Google places as written: targeting ${first.canonical_name ?? first.name} instead. Check it at review.`);
+        }
+      }
+    }
     if (out.geoTargets.length === 0) out.warnings.push(`No Google geo targets found for: ${brief.locations.join(", ")}`);
   }
 

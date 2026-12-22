@@ -36,7 +36,20 @@ export function imageSize(b: Buffer): { w: number; h: number; type: string } | n
 
 const near = (a: number, b: number, tol: number) => Math.abs(a - b) / b <= tol;
 
-export interface LandingMedia { landscape: string[]; square: string[]; logo: string | null; checked: number; skipped: number; cropped: number }
+export interface LandingMedia { landscape: string[]; square: string[]; portrait: string[]; tall: string[]; logo: string | null; checked: number; skipped: number; cropped: number }
+
+/** Google's image shapes (Demand Gen / Display / PMax). The engine crops every photo to exactly these sizes. */
+export const SHAPES = {
+  landscape: { w: 1200, h: 628, label: "1.91:1" },
+  square: { w: 1200, h: 1200, label: "1:1" },
+  portrait: { w: 960, h: 1200, label: "4:5" },
+  tall: { w: 1080, h: 1920, label: "9:16" },
+} as const;
+export type Shape = keyof typeof SHAPES;
+
+/** Crop around the most interesting part of the photo (buildings, people), not just the middle. */
+const crop = (bytes: Buffer, shape: Shape) =>
+  sharp(bytes).rotate().resize(SHAPES[shape].w, SHAPES[shape].h, { fit: "cover", position: sharp.strategy.attention }).jpeg({ quality: 88 }).toBuffer();
 
 /** Saves a (cropped) picture as a Library file of this project, so the reviewer and the media guard see it. Reused on re-runs. */
 async function store(userId: string, project: string | null, name: string, buf: Buffer): Promise<string> {
@@ -59,7 +72,7 @@ async function store(userId: string, project: string | null, name: string, buf: 
  * in the Library for the project ("Landing page · ..."), so the reviewer sees exactly what Google gets.
  */
 export async function findLandingMedia(landingPageUrl: string, opts: { userId?: string; project?: string | null } = {}, limit = 30): Promise<LandingMedia> {
-  const out: LandingMedia = { landscape: [], square: [], logo: null, checked: 0, skipped: 0, cropped: 0 };
+  const out: LandingMedia = { landscape: [], square: [], portrait: [], tall: [], logo: null, checked: 0, skipped: 0, cropped: 0 };
   const page = await fetchPublicPage(landingPageUrl, 1000, true);
   const html = page.html ?? "";
   const base = page.url;
@@ -116,9 +129,12 @@ export async function findLandingMedia(landingPageUrl: string, opts: { userId?: 
         } else out.skipped++;
         continue;
       }
+      if (size.w >= 600 && size.h >= 314) big.push({ url: r.url, w: size.w, h: size.h, bytes: r.bytes });
       if (near(ratio, 1.91, 0.03) && size.w >= 600 && out.landscape.length < 5) out.landscape.push(r.url);
       else if (near(ratio, 1, 0.02) && size.w >= 300 && out.square.length < 5) out.square.push(r.url);
-      else if (size.w >= 600 && size.h >= 314) big.push({ url: r.url, w: size.w, h: size.h, bytes: r.bytes });
+      else if (near(ratio, 0.8, 0.01) && size.w >= 480 && out.portrait.length < 5) out.portrait.push(r.url);
+      else if (near(ratio, 0.5625, 0.01) && size.w >= 600 && out.tall.length < 5) out.tall.push(r.url);
+      else if (!(size.w >= 600 && size.h >= 314)) out.skipped++;
       else out.skipped++;
     } catch { out.skipped++; }
   }
@@ -127,17 +143,50 @@ export async function findLandingMedia(landingPageUrl: string, opts: { userId?: 
     big.sort((a, b) => b.w * b.h - a.w * a.h);
     for (const b of big) {
       try {
-        if (out.landscape.length < 5 && b.w / b.h >= 1.25) {
-          const buf = await sharp(b.bytes).resize(1200, 628, { fit: "cover", position: "centre" }).jpeg({ quality: 88 }).toBuffer();
-          out.landscape.push(await store(opts.userId!, opts.project ?? null, `${label(b.url)} (1.91:1)`, buf)); out.cropped++;
-        }
-        if (out.square.length < 5 && Math.min(b.w, b.h) >= 300) {
-          const side = Math.min(1200, b.w, b.h);
-          const buf = await sharp(b.bytes).resize(side, side, { fit: "cover", position: "centre" }).jpeg({ quality: 88 }).toBuffer();
-          out.square.push(await store(opts.userId!, opts.project ?? null, `${label(b.url)} (1:1)`, buf)); out.cropped++;
+        // Photos already used as they are in one shape still give crops for the other shapes.
+        const want: [Shape, boolean][] = [
+          ["landscape", b.w / b.h >= 1.25], ["square", Math.min(b.w, b.h) >= 300], ["portrait", b.h >= 600], ["tall", b.h >= 600],
+        ];
+        for (const [shape, ok] of want) {
+          const list = out[shape];
+          if (!ok || list.length >= 5 || list.includes(b.url)) continue;
+          list.push(await store(opts.userId!, opts.project ?? null, `${label(b.url)} (${SHAPES[shape].label})`, await crop(b.bytes, shape))); out.cropped++;
         }
       } catch { out.skipped++; }
     }
   }
+  return out;
+}
+
+/**
+ * Makes every photo of one shape exactly Google's size (a wrong shape is refused with ASPECT_RATIO_NOT_ALLOWED and the
+ * build stops). Photos already right are kept; others are cropped and saved in the Library for the project.
+ * Returns the new list and how many were cropped.
+ */
+export async function fitImages(userId: string, project: string | null, urls: string[], shape: Shape): Promise<{ urls: string[]; cropped: number }> {
+  const t = SHAPES[shape]; const want = t.w / t.h;
+  let cropped = 0;
+  const out = await Promise.all(urls.map(async (u) => {
+    const r = await fetchPublicBytes(u, 8_000_000).catch(() => null);
+    const size = r && !r.truncated ? imageSize(r.bytes) : null;
+    if (!r || !size) return u;   // cannot read it: leave it (the build step reports a clear error)
+    if (near(size.w / size.h, want, 0.01) && size.w >= t.w / 2) return u;
+    cropped++;
+    return store(userId, project, `${decodeURIComponent(u.split("/").pop()?.split("?")[0] ?? "photo").replace(/\.[a-z]+$/i, "").slice(0, 80)} (${t.label})`, await crop(r.bytes, shape));
+  }));
+  return { urls: out, cropped };
+}
+
+/** New photos of a shape cropped from the project's other photos (largest first), e.g. 4:5 and 9:16 from the 1:1 ones. */
+export async function deriveImages(userId: string, project: string | null, sources: string[], shape: Shape, max = 5): Promise<string[]> {
+  const got: { bytes: Buffer; px: number; name: string }[] = [];
+  await Promise.all(sources.slice(0, 10).map(async (u) => {
+    const r = await fetchPublicBytes(u, 8_000_000).catch(() => null);
+    const size = r && !r.truncated ? imageSize(r.bytes) : null;
+    if (r && size) got.push({ bytes: r.bytes, px: size.w * size.h * (size.h >= size.w ? 2 : 1), name: decodeURIComponent(u.split("/").pop()?.split("?")[0] ?? "photo").replace(/\.[a-z]+$/i, "").slice(0, 80) });
+  }));
+  got.sort((a, b) => b.px - a.px);   // taller pictures first: less is cut away for 4:5 and 9:16
+  const out: string[] = [];
+  for (const g of got.slice(0, max)) out.push(await store(userId, project, `${g.name} (${SHAPES[shape].label})`, await crop(g.bytes, shape)));
   return out;
 }

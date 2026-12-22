@@ -62,6 +62,8 @@ export function checkBriefMedia(userId: string, brief: Partial<Brief>): Promise<
   return checkSlots(userId, [
     ...(brief.imageUrls ?? []).map((url) => ({ field: "imageUrls", url, want: "image" as const })),
     ...(brief.squareImageUrls ?? []).map((url) => ({ field: "squareImageUrls", url, want: "image" as const })),
+    ...(brief.portraitImageUrls ?? []).map((url) => ({ field: "portraitImageUrls", url, want: "image" as const })),
+    ...(brief.tallImageUrls ?? []).map((url) => ({ field: "tallImageUrls", url, want: "image" as const })),
     ...(brief.logoUrl ? [{ field: "logoUrl", url: brief.logoUrl, want: "image" as const }] : []),
     ...(brief.videoUrls ?? []).map((url) => ({ field: "videoUrls", url, want: "video" as const })),
     ...(brief.youtubeVideoUrl ? [{ field: "youtubeVideoUrl", url: brief.youtubeVideoUrl, want: "video" as const }] : []),

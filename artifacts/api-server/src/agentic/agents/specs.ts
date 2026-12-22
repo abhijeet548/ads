@@ -80,6 +80,10 @@ export const SPEC_SCHEMAS = {
     headlines: z.array(z.string()).min(1).max(5),
     descriptions: z.array(z.string()).min(1).max(5),
     callToActionText: z.string().max(10).optional(),
+    // Team (22 Dec 2026): campaign sitelinks and an audience (custom segment) on every Demand Gen campaign.
+    sitelinks: z.array(z.object({ linkText: z.string().max(25), finalUrl: z.string().url(), description1: z.string().max(35).optional(), description2: z.string().max(35).optional() })).max(8).default([]),
+    audienceSearchTerms: z.array(z.string().min(2).max(80)).max(50).default([]),
+    audienceUrls: z.array(z.string().min(4).max(200)).max(20).default([]),
   }),
 
   google_video: z.object({
@@ -168,7 +172,7 @@ export const SPEC_GUIDE: Record<SpecKind, string> = {
 }`,
   google_pmax: `{ "campaignName", "locationIds": integer[] (from research.geoTargets only), "headlines": string[] (5-15, ≤30), "longHeadlines": string[] (1-5, ≤90), "descriptions": string[] (4-5, ≤90, first ≤60), "searchThemes": string[] (≤80 each) }`,
   google_display: `{ "campaignName", "biddingStrategy": "MAXIMIZE_CLICKS"|"MAXIMIZE_CONVERSIONS"|"MANUAL_CPM", "locationIds": integer[] (from research.geoTargets only), "adGroupName", "cpcBidMicros": integer, "headlines": string[] (1-5, ≤30), "longHeadline": string (≤90), "descriptions": string[] (1-5, ≤90) }`,
-  google_demandgen: `{ "campaignName", "biddingStrategy": "MAXIMIZE_CLICKS"|"MAXIMIZE_CONVERSIONS"|"TARGET_CPA", "targetCpaMicros"?, "locationIds": integer[] (from research.geoTargets only), "adGroupName", "adName", "headlines": string[] (1-5, ≤40, at least one ≤30), "descriptions": string[] (1-5, ≤90), "callToActionText"?: short CTA like "Book now" (≤10) }`,
+  google_demandgen: `{ "campaignName", "biddingStrategy": "MAXIMIZE_CLICKS"|"MAXIMIZE_CONVERSIONS"|"TARGET_CPA", "targetCpaMicros"?, "locationIds": integer[] (from research.geoTargets only), "adGroupName", "adName", "headlines": string[] (1-5, ≤40, at least one ≤30), "descriptions": string[] (1-5, ≤90), "callToActionText"?: short CTA like "Book now" (≤10), "sitelinks": [{ "linkText" (≤25), "finalUrl" (the landing page, may end in #section), "description1"? (≤35), "description2"? (≤35) }] (4-6), "audienceSearchTerms": string[] (15-30 things the right buyers search on Google: this project's name forms, nearby competing projects, typology + area, e.g. "3 bhk flats in sector 86 gurgaon"), "audienceUrls"?: string[] (property portal / competitor project pages they browse, only real URLs from research) }`,
   google_video: `{ "campaignName", "biddingStrategy": "MAXIMIZE_CLICKS"|"MAXIMIZE_CONVERSIONS"|"TARGET_CPA", "targetCpaMicros"?, "locationIds": integer[] (from research.geoTargets only), "adGroupName", "adName", "headlines": string[] (1-5, ≤40), "longHeadlines": string[] (1-5, ≤90), "descriptions": string[] (1-5, ≤90) }`,
   google_shopping: `{ "campaignName", "countryOfSale": "IN"|"US"|..., "bidStrategy": "TARGET_ROAS"|"MAXIMIZE_CONVERSION_VALUE"|"MANUAL_CPC" }`,
   google_app: `{ "campaignName", "adTexts": string[] (1-4) }`,

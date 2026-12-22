@@ -8,7 +8,7 @@ import { eq } from "drizzle-orm";
 import { claim, complete, fail, recoverOrphanedJobs, recoverStaleJobs, enqueue, type Job } from "./queue.js";
 import { processJob, FatalRunError, accountGroupKey } from "./pipeline.js";
 import { NoLlmKeyError } from "./llm/gateway.js";
-import { BrainParkedError } from "./llm/brain.js";
+import { BrainParkedError, BrainGaveUpError } from "./llm/brain.js";
 import { ToolGuardError } from "./toolBridge.js";
 import { BuildStepError } from "./agents/builder.js";
 import { logEvent } from "./events.js";
@@ -44,7 +44,7 @@ async function handle(job: Job) {
       return;
     }
     const err = e as Error;
-    const retryable = !(err instanceof FatalRunError || err instanceof ToolGuardError ||
+    const retryable = !(err instanceof FatalRunError || err instanceof ToolGuardError || err instanceof BrainGaveUpError ||
       (err instanceof BuildStepError && !err.retryable) || err.name === "ZodError");
     // Out of AI keys: wait longer and don't burn attempts.
     if (err instanceof NoLlmKeyError) job.attempts = Math.max(0, job.attempts - 1);

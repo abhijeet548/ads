@@ -372,24 +372,39 @@ const googleDisplay: PlaybookDefinition = {
 };
 
 const googleDemandGen: PlaybookDefinition = {
-  description: "Demand Gen (YouTube, Discover, Gmail): campaign → image uploads → ad group with locations → multi-asset image ad.",
+  description: "Demand Gen (YouTube in-feed, Discover, Gmail, Maps): campaign (target CPA, campaign-level locations, Presence) → photos in 4 shapes → ad group (team channels) → audience → multi-asset image ad → sitelinks.",
   status: "stable",
   specKind: "google_demandgen",
   requiredBriefFields: ["adAccountId", "businessName", "product", "landingPageUrl", "dailyBudget", "locations", "logoUrl"],
-  defaults: {},
+  defaults: {
+    // Team review of bhumika_the_icon (22 Dec 2026). Edit here or in Campaigns → Settings → Playbooks.
+    process: { appliesTo: "real_estate", firstHeadlineBrand: true, targetCpa: { amount: 400, currency: "INR" } },
+    demandGen: {
+      campaignLevelLocations: true,
+      presenceOnly: true,
+      // "Let me choose": YouTube in-feed, Discover, Gmail, Maps. Not in-stream, Shorts or the Display Network.
+      channels: { youtubeInFeed: true, youtubeInStream: false, youtubeShorts: false, discover: true, gmail: true, maps: true, display: false },
+      inMarket: ["Residential Properties"],
+    },
+  },
   rules: [
     ...GOOGLE_RULES,
     "Demand Gen: visual, scroll-stopping copy. Up to 5 headlines of 40 characters with at least one of 30 or fewer; up to 5 descriptions of 90.",
-    "Needs a square logo and at least one landscape (1.91:1) or square (1:1) image; provide 3 of each ratio when available.",
-    "Default bidding Maximize Clicks; Target CPA / Maximize Conversions only with conversion tracking (brief.conversionTracking).",
+    "DG1 Headline 1 is the developer + project name (\"Bhumika The Icon\"); the engine enforces it. Then typology / price, location, offer or USP, call to action. Descriptions: D1 developer + project + typology + price + location, then amenities, location advantages, offer; facts only from the brief and research.pageFacts.",
+    "DG2 Bidding (engine): Conversions with target CPA ₹400 for INR accounts unless the brief gives targetCpa.",
+    "DG3 Locations (engine): set on the campaign, not the ad group, with Presence (people in or regularly in the places). Channels (engine): YouTube in-feed, Discover, Gmail and Maps only.",
+    "DG4 Audience: write audienceSearchTerms (15-30): what the right buyers search, e.g. the project's name forms, nearby competing projects of similar price and typology, \"<typology> in <area>\", \"<property type> in <city>\". The engine builds a custom segment from them plus the in-market segment Residential Properties and attaches it to the ad group.",
+    "DG5 Sitelinks: 4-6 on the campaign (Price List, Floor Plans, Site Visit, Location, Payment Plan, Brochure …), each pointing to the landing page (#1, #2 … sections allowed).",
+    "DG6 Photos (engine): every photo is cropped to Google's sizes 1200×628, 1200×1200, 960×1200 (4:5) and 1080×1920 (9:16) from the project's own photos; the reviewer checks no text on them and the RERA QR where needed.",
   ],
   research: { googleGeo: true },
   validation: {
-    textLimits: [{ path: "headlines[]", max: 40 }, { path: "descriptions[]", max: 90 }, { path: "callToActionText", max: 10 }],
-    counts: [{ path: "headlines", min: 3 }, { path: "descriptions", min: 2 }],
+    textLimits: [{ path: "headlines[]", max: 40 }, { path: "descriptions[]", max: 90 }, { path: "callToActionText", max: 10 },
+      { path: "sitelinks[].linkText", max: 25 }, { path: "sitelinks[].description1", max: 35 }, { path: "sitelinks[].description2", max: 35 }],
+    counts: [{ path: "headlines", min: 3 }, { path: "descriptions", min: 2 }, { path: "sitelinks", min: 4 }, { path: "audienceSearchTerms", min: 10 }],
     oneAtMost: [{ path: "headlines", max: 30 }],
     bannedPhrases: ["click here", "guaranteed results"],
-    urlPaths: [],
+    urlPaths: ["sitelinks[].finalUrl"],
   },
   buildSteps: [
     {
@@ -397,14 +412,40 @@ const googleDemandGen: PlaybookDefinition = {
       args: {
         customerId: G, campaignName: "{{spec.campaignName}}", dailyBudgetMicros: "{{derived.dailyBudgetMicros}}",
         biddingStrategy: "{{spec.biddingStrategy}}", targetCpaMicros: "{{spec.targetCpaMicros}}",
+        campaignLevelLocations: "{{defaults.demandGen.campaignLevelLocations}}", presenceOnly: "{{defaults.demandGen.presenceOnly}}",
       },
       save: { key: "campaignId", from: "campaign_id" },
     },
+    {
+      id: "locations", title: "Set locations on the campaign", tool: "google_set_location_targeting", when: "defaults.demandGen.campaignLevelLocations",
+      args: { customerId: G, campaignId: "{{entities.campaignId}}", locations: "{{spec.locationIds}}", type: "LOCATION" },
+    },
     ...googleImageUploads,
     {
-      id: "ad_group", title: "Create Demand Gen ad group with locations", tool: "google_create_demandgen_ad_group",
-      args: { customerId: G, campaignId: "{{entities.campaignId}}", adGroupName: "{{spec.adGroupName}}", locationIds: "{{spec.locationIds}}" },
+      id: "upload_portrait", title: "Upload portrait 4:5 images", tool: "google_upload_asset", forEach: "brief.portraitImageUrls", when: "brief.portraitImageUrls", optional: true,
+      args: { customerId: G, imageUrl: "{{item}}", assetName: "{{spec.campaignName}} portrait {{$index}}", type: "IMAGE" },
+      save: { key: "portraitAssets", from: "asset_resource_name" },
+    },
+    {
+      id: "upload_tall", title: "Upload vertical 9:16 images", tool: "google_upload_asset", forEach: "brief.tallImageUrls", when: "brief.tallImageUrls", optional: true,
+      args: { customerId: G, imageUrl: "{{item}}", assetName: "{{spec.campaignName}} vertical {{$index}}", type: "IMAGE" },
+      save: { key: "tallAssets", from: "asset_resource_name" },
+    },
+    {
+      id: "ad_group", title: "Create Demand Gen ad group (team channels)", tool: "google_create_demandgen_ad_group",
+      args: {
+        customerId: G, campaignId: "{{entities.campaignId}}", adGroupName: "{{spec.adGroupName}}", channels: "{{defaults.demandGen.channels}}",
+        locationIds: "{{spec.locationIds}}", campaignLevelLocations: "{{defaults.demandGen.campaignLevelLocations}}",
+      },
       save: { key: "adGroupId", from: "ad_group_id" },
+    },
+    {
+      id: "audience", title: "Create and attach the audience", tool: "google_create_demandgen_audience", when: "spec.audienceSearchTerms", optional: true,
+      args: {
+        customerId: G, adGroupId: "{{entities.adGroupId}}", audienceName: "{{spec.adGroupName}} audience",
+        searchTerms: "{{spec.audienceSearchTerms}}", urls: "{{spec.audienceUrls}}", inMarket: "{{defaults.demandGen.inMarket}}",
+      },
+      save: { key: "audience", from: "audience_resource_name" },
     },
     {
       id: "image_ad", title: "Create Demand Gen image ad", tool: "google_create_demandgen_image_ad",
@@ -412,9 +453,14 @@ const googleDemandGen: PlaybookDefinition = {
         customerId: G, adGroupId: "{{entities.adGroupId}}", adName: "{{spec.adName}}", finalUrl: "{{brief.landingPageUrl}}",
         businessName: "{{derived.businessName25}}", headlines: "{{spec.headlines}}", descriptions: "{{spec.descriptions}}",
         marketingImageAssets: "{{entities.landscapeAssets}}", squareMarketingImageAssets: "{{entities.squareAssets}}",
+        portraitMarketingImageAssets: "{{entities.portraitAssets}}", tallPortraitMarketingImageAssets: "{{entities.tallAssets}}",
         logoImageAssets: ["{{entities.logoAsset}}"], callToActionText: "{{spec.callToActionText}}",
       },
       save: { key: "adResource", from: "ad_resource_name" },
+    },
+    {
+      id: "sitelinks", title: "Add sitelinks", tool: "google_add_sitelinks", when: "spec.sitelinks", optional: true,
+      args: { customerId: G, campaignId: "{{entities.campaignId}}", sitelinks: "{{spec.sitelinks}}" },
     },
   ],
   goLiveSteps: googleEnable,

@@ -53,15 +53,35 @@ export function registerFactoryTools(server: McpServer, auth: AuthContext) {
     {
       limit: z.number().int().min(1).max(20).default(5),
       runId: z.string().min(4).max(36).optional().describe("Only this campaign's waiting step (full id or first 8 characters)"),
+      taskId: z.number().int().optional().describe("With part: get one part of a long task"),
+      part: z.number().int().min(1).optional().describe("Part number of a long task (1, 2, …), as the first answer says"),
     },
-    async ({ limit, runId }) => {
+    async ({ limit, runId, taskId, part }) => {
       const memberAccess = auth.actorId && auth.actorId !== auth.userId ? await accessOf(auth.actorId) : null;
-      const tasks = await nextBrainTasks(auth.userId, limit, memberAccess && !memberAccess.full ? (r) => runAllowed(memberAccess, r) : undefined, runId);
+      const tasks = await nextBrainTasks(auth.userId, taskId ? 50 : limit, memberAccess && !memberAccess.full ? (r) => runAllowed(memberAccess, r) : undefined, runId);
       if (!tasks.length) return text(runId ? `No step of campaign ${runId} is waiting for you.` : "No brain tasks waiting.");
-      return text(tasks.map((t: any) => ({
+      // Indentation inside the prompts is only for people: dropping it keeps the same content ~30% smaller.
+      const squeeze = (x: unknown) => typeof x === "string" ? x.replace(/\n[ \t]+/g, "\n") : x;
+      const items = tasks.map((t: any) => ({
         taskId: t.id, runId: t.run_id, stage: t.stage, kind: t.kind, attempts: t.attempts,
-        errorsToFix: t.errors ?? undefined, instructions: t.system, input: t.prompt, output: t.output_guide,
-      })));
+        errorsToFix: t.errors ?? undefined, instructions: squeeze(t.system), input: squeeze(t.prompt), output: squeeze(t.output_guide),
+      }));
+      // AI clients cut long tool answers (Claude Code saves anything over ~50 KB to a file the brain agent cannot read,
+      // and the step then loops). A long task is therefore sent in parts of PART_CHARS that the client always shows.
+      const PART_CHARS = 30_000;
+      const one = (it: (typeof items)[number]) => JSON.stringify(it);
+      if (taskId) {
+        const it = items.find((x) => x.taskId === taskId);
+        if (!it) return err(`Task ${taskId} is not waiting for you`);
+        const full = one(it); const n = Math.ceil(full.length / PART_CHARS); const k = Math.min(part ?? 1, n);
+        return text(`PART ${k} OF ${n} of task ${taskId} (join all parts in order; together they are one JSON object):\n${full.slice((k - 1) * PART_CHARS, k * PART_CHARS)}`);
+      }
+      const all = JSON.stringify(items);
+      if (all.length <= PART_CHARS) return text(all);
+      const first = items[0]; const full = one(first);
+      if (full.length <= PART_CHARS) return text(JSON.stringify([first]) + (items.length > 1 ? `\n(${items.length - 1} more task(s) waiting: call again after submitting this one.)` : ""));
+      const n = Math.ceil(full.length / PART_CHARS);
+      return text(`Task ${first.taskId} (run ${first.runId}, ${first.stage}) is long, so it comes in ${n} parts. Call factory_next_brain_tasks with taskId ${first.taskId} and part 2${n > 2 ? ` … ${n}` : ""}, join all parts in order into one JSON object {taskId, instructions, input, output, errorsToFix}, then do the task.\nPART 1 OF ${n}:\n${full.slice(0, PART_CHARS)}`);
     },
   );
 
@@ -123,7 +143,7 @@ export function registerFactoryTools(server: McpServer, auth: AuthContext) {
 
   server.tool(
     "factory_submit_operations",
-    "Start work in bulk: create campaigns from briefs, edit or optimize existing ones, or import campaigns from an ad account. operations[]: {type:'create', brief:{campaignType, businessName, product, landingPageUrl, dailyBudget, locations[], adAccountId, vertical, builderName, projectName, sublocation, typology, startingPrice, amenities[], nearbyPlaces[], phone, whatsappPhone, officialWebsite, typologyPrices[], offers, adGroupPlan:[{name, keywords[]}] (the user's own ad groups + keywords, or their pasted campaign/adset/keyword table as text: ALWAYS pass it when the user gives one; kept exactly and themed), extraKeywords[] (user keywords without a group), onlyUserKeywords (only when the user asks for no additions), market:'india'|'nri'|'uae', campaignFocus:'brand'|'competitor', competitors[], reraNumber, reraWebsite, imageUrls[], squareImageUrls[], logoUrl, metaPageId, leadFormId, ...}} | {type:'edit', runId, instruction, briefChanges?:{dailyBudget, locations[], phone, offers, typologyPrices[], …}} (a campaign still awaiting review becomes Request changes: a corrected copy built PAUSED; put budget / location / phone changes in briefChanges) | {type:'optimize', runId} | {type:'import', platform:'google_ads'|'meta_ads', adAccountId?}. Confirm the list with the user before calling. Everything is built PAUSED.",
+    "Start work in bulk: create campaigns from briefs, edit or optimize existing ones, or import campaigns from an ad account. operations[]: {type:'create', brief:{campaignType, businessName, product, landingPageUrl, dailyBudget, locations[], adAccountId, vertical, builderName, projectName, sublocation, typology, startingPrice, amenities[], nearbyPlaces[], phone, whatsappPhone, officialWebsite, typologyPrices[], offers, adGroupPlan:[{name, keywords[]}] (the user's own ad groups + keywords, or their pasted campaign/adset/keyword table as text: ALWAYS pass it when the user gives one; kept exactly and themed), extraKeywords[] (user keywords without a group), onlyUserKeywords (only when the user asks for no additions), market:'india'|'nri'|'uae', campaignFocus:'brand'|'competitor', competitors[], reraNumber, reraWebsite, imageUrls[], squareImageUrls[], portraitImageUrls[], tallImageUrls[], logoUrl, targetCpa (Demand Gen, account currency; team default ₹400), metaPageId, leadFormId, ...}} | {type:'edit', runId, instruction, briefChanges?:{dailyBudget, locations[], phone, offers, typologyPrices[], …}} (a campaign still awaiting review becomes Request changes: a corrected copy built PAUSED; put budget / location / phone changes in briefChanges) | {type:'optimize', runId} | {type:'import', platform:'google_ads'|'meta_ads', adAccountId?}. Confirm the list with the user before calling. Everything is built PAUSED.",
     { operations: z.array(z.record(z.unknown())).min(1).max(1000), name: z.string().optional() },
     async ({ operations, name }) => {
       const results = await submitOperations(auth.userId, operations as unknown as Operation[], name ?? `Claude ${new Date().toISOString().slice(0, 16)}`);

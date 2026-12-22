@@ -300,6 +300,7 @@ export async function runBrainWork(cc: CcIdentity, onProgress: (step: string) =>
     only ? `Loop: call factory_next_brain_tasks with runId "${only.runId}" (limit 3). For each task, follow its instructions exactly as your system prompt for that task,`
       : "Loop: call factory_next_brain_tasks (limit 3). For each task, follow its instructions exactly as your system prompt for that task,",
     "use only facts in its input, produce the JSON it asks for, and submit it with factory_submit_brain_result.",
+    "A long task comes in parts: fetch every part (factory_next_brain_tasks with taskId and part) and join them before working it.",
     "If a result comes back rejected, fix every listed error and submit the full corrected JSON again.",
     "When factory_next_brain_tasks returns no tasks, reply with one short line: how many tasks you finished.",
     "Do not call any other tool. Never invent IDs, prices, claims, phone numbers or URLs.",

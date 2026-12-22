@@ -1755,9 +1755,11 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       campaignName: z.string().describe("Campaign name"),
       dailyBudgetMicros: z.number().describe("Daily budget in micros"),
       targetCpaMicros: z.number().optional().describe("Target CPA in micros"),
-      biddingStrategy: z.enum(["MAXIMIZE_CLICKS", "MAXIMIZE_CONVERSIONS", "TARGET_CPA"]).default("MAXIMIZE_CLICKS").describe("Maximize Clicks needs no conversion tracking (default for new accounts)"),
+      biddingStrategy: z.enum(["MAXIMIZE_CLICKS", "MAXIMIZE_CONVERSIONS", "TARGET_CPA"]).default("MAXIMIZE_CLICKS").describe("Maximize Clicks needs no conversion tracking (default for new accounts). TARGET_CPA = Conversions with a target cost per conversion (targetCpaMicros)."),
+      campaignLevelLocations: z.boolean().default(false).describe("true = locations and languages are set on the campaign (google_set_location_targeting), not on each ad group. Can only be chosen when the campaign is created."),
+      presenceOnly: z.boolean().default(false).describe("true = show only to people in or regularly in the locations (Presence); false = Google's default (presence or interest)."),
     },
-    async ({ customerId, campaignName, dailyBudgetMicros, targetCpaMicros, biddingStrategy }) => {
+    async ({ customerId, campaignName, dailyBudgetMicros, targetCpaMicros, biddingStrategy, campaignLevelLocations, presenceOnly }) => {
       const account = await getGoogleAccount(auth.userId);
       if (!account) return noAccount();
       try {
@@ -1769,10 +1771,16 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
           operations: [{ create: { name: `${campaignName} Budget ${Date.now()}`, amountMicros: dailyBudgetMicros, deliveryMethod: "STANDARD", explicitlyShared: false } }]
         }, loginCustomerId) as any;
         const budgetRN = budgetData.results?.[0]?.resourceName;
+        // Demand Gen "Conversions" goal with a target CPA = the Target CPA strategy (Google refuses
+        // maximize_conversions.target_cpa_micros here: OPERATION_NOT_PERMITTED_FOR_CONTEXT, checked 22 Dec 2026).
         const bidStrategy = biddingStrategy === "TARGET_CPA" && targetCpaMicros ? { targetCpa: { targetCpaMicros } }
-          : biddingStrategy === "MAXIMIZE_CONVERSIONS" ? { maximizeConversions: {} } : { targetSpend: {} };
+          : biddingStrategy === "MAXIMIZE_CONVERSIONS" || biddingStrategy === "TARGET_CPA" ? { maximizeConversions: {} } : { targetSpend: {} };
         const campaignData = await callGoogleApi(account.accessToken, `customers/${cleanId}/campaigns:mutate`, "POST", {
-          operations: [{ create: { name: campaignName, advertisingChannelType: "DEMAND_GEN", status: "PAUSED", campaignBudget: budgetRN, containsEuPoliticalAdvertising: 3, ...bidStrategy } }]
+          operations: [{ create: {
+            name: campaignName, advertisingChannelType: "DEMAND_GEN", status: "PAUSED", campaignBudget: budgetRN, containsEuPoliticalAdvertising: 3, ...bidStrategy,
+            ...(campaignLevelLocations ? { demandGenCampaignSettings: { upgradedTargeting: false } } : {}),
+            ...(presenceOnly ? { geoTargetTypeSetting: { positiveGeoTargetType: "PRESENCE" } } : {}),
+          } }]
         }, loginCustomerId) as any;
         const campaignId = campaignData.results?.[0]?.resourceName?.split("/").pop();
         return { content: [{ type: "text" as const, text: JSON.stringify({ campaign_id: campaignId, message: `Demand Gen campaign "${campaignName}" created. Status: PAUSED. Add creative assets to launch.` }) }] };
@@ -1789,9 +1797,14 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       customerId: z.string().optional(),
       campaignId: z.string(),
       adGroupName: z.string(),
-      locationIds: z.array(z.number()).optional().describe("Geo target constant IDs from google_list_geo_targets"),
+      locationIds: z.array(z.number()).optional().describe("Geo target constant IDs from google_list_geo_targets (leave out when the campaign has campaign-level locations)"),
+      channels: z.object({
+        youtubeInFeed: z.boolean().optional(), youtubeInStream: z.boolean().optional(), youtubeShorts: z.boolean().optional(),
+        discover: z.boolean().optional(), gmail: z.boolean().optional(), maps: z.boolean().optional(), display: z.boolean().optional(),
+      }).optional().describe("Let me choose: the channels to show on (leave out = all Google channels). At least one true."),
+      campaignLevelLocations: z.boolean().default(false).describe("true when the campaign was created with campaign-level locations: locationIds are then not set on the ad group."),
     },
-    async ({ customerId, campaignId, adGroupName, locationIds }) => {
+    async ({ customerId, campaignId, adGroupName, locationIds, channels, campaignLevelLocations }) => {
       const account = await getGoogleAccount(auth.userId);
       if (!account) return noAccount();
       try {
@@ -1799,16 +1812,22 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const ag = await callGoogleApi(account.accessToken, `customers/${cleanId}/adGroups:mutate`, "POST", {
-          operations: [{ create: { name: adGroupName, campaign: `customers/${cleanId}/campaigns/${campaignId}`, status: "ENABLED" } }],
+          operations: [{ create: {
+            name: adGroupName, campaign: `customers/${cleanId}/campaigns/${campaignId}`, status: "ENABLED",
+            ...(channels && Object.values(channels).some(Boolean) ? { demandGenAdGroupSettings: { channelControls: { selectedChannels: {
+              youtubeInFeed: !!channels.youtubeInFeed, youtubeInStream: !!channels.youtubeInStream, youtubeShorts: !!channels.youtubeShorts,
+              discover: !!channels.discover, gmail: !!channels.gmail, maps: !!channels.maps, display: !!channels.display,
+            } } } } : {}),
+          } }],
         }, loginCustomerId) as any;
         const adGroupRN = ag.results?.[0]?.resourceName as string | undefined;
         const adGroupId = adGroupRN?.split("/").pop();
-        if (adGroupRN && locationIds?.length) {
+        if (adGroupRN && locationIds?.length && !campaignLevelLocations) {
           await callGoogleApi(account.accessToken, `customers/${cleanId}/adGroupCriteria:mutate`, "POST", {
             operations: locationIds.map((id) => ({ create: { adGroup: adGroupRN, location: { geoTargetConstant: `geoTargetConstants/${id}` } } })),
           }, loginCustomerId);
         }
-        return { content: [{ type: "text" as const, text: JSON.stringify({ ad_group_id: adGroupId, resource_name: adGroupRN, locations: locationIds?.length ?? 0 }) }] };
+        return { content: [{ type: "text" as const, text: JSON.stringify({ ad_group_id: adGroupId, resource_name: adGroupRN, locations: campaignLevelLocations ? "campaign level" : locationIds?.length ?? 0, channels: channels ? Object.entries(channels).filter(([, v]) => v).map(([k]) => k) : "all" }) }] };
       } catch (e: any) {
         return { content: [{ type: "text" as const, text: formatApiError("Google Ads", e) }], isError: true };
       }
@@ -1828,10 +1847,12 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       descriptions: z.array(z.string().max(90)).min(1).max(5),
       marketingImageAssets: z.array(z.string()).default([]).describe("Landscape 1.91:1 image asset resource names"),
       squareMarketingImageAssets: z.array(z.string()).default([]).describe("Square 1:1 image asset resource names"),
+      portraitMarketingImageAssets: z.array(z.string()).default([]).describe("Portrait 4:5 (e.g. 960×1200) image asset resource names"),
+      tallPortraitMarketingImageAssets: z.array(z.string()).default([]).describe("Vertical 9:16 (e.g. 1080×1920) image asset resource names"),
       logoImageAssets: z.array(z.string()).min(1).max(5),
       callToActionText: z.string().max(10).optional(),
     },
-    async ({ customerId, adGroupId, adName, finalUrl, businessName, headlines, descriptions, marketingImageAssets, squareMarketingImageAssets, logoImageAssets, callToActionText }) => {
+    async ({ customerId, adGroupId, adName, finalUrl, businessName, headlines, descriptions, marketingImageAssets, squareMarketingImageAssets, portraitMarketingImageAssets, tallPortraitMarketingImageAssets, logoImageAssets, callToActionText }) => {
       const account = await getGoogleAccount(auth.userId);
       if (!account) return noAccount();
       try {
@@ -1850,6 +1871,9 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
             descriptions: descriptions.map((t) => ({ text: t })),
             marketingImages: marketingImageAssets.slice(0, 20).map((a) => ({ asset: a })),
             squareMarketingImages: squareMarketingImageAssets.slice(0, 20).map((a) => ({ asset: a })),
+            // Google allows 20 images in all four shapes together.
+            ...(portraitMarketingImageAssets.length ? { portraitMarketingImages: portraitMarketingImageAssets.slice(0, Math.max(0, 20 - marketingImageAssets.length - squareMarketingImageAssets.length)).map((a) => ({ asset: a })) } : {}),
+            ...(tallPortraitMarketingImageAssets.length ? { tallPortraitMarketingImages: tallPortraitMarketingImageAssets.slice(0, Math.max(0, 20 - marketingImageAssets.length - squareMarketingImageAssets.length - portraitMarketingImageAssets.length)).map((a) => ({ asset: a })) } : {}),
             logoImages: logoImageAssets.map((a) => ({ asset: a })),
             ...(callToActionText ? { callToActionText } : {}),
           },
@@ -1859,6 +1883,62 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         }, loginCustomerId) as any;
         const rn = res.results?.[0]?.resourceName as string | undefined;
         return { content: [{ type: "text" as const, text: JSON.stringify({ ad_resource_name: rn, ad_id: rn?.split("~").pop() }) }] };
+      } catch (e: any) {
+        return { content: [{ type: "text" as const, text: formatApiError("Google Ads", e) }], isError: true };
+      }
+    }
+  );
+
+  server.tool(
+    "google_create_demandgen_audience",
+    "Create the audience of a Demand Gen ad group and attach it: a custom segment of people who search these terms or browse these sites, plus optional in-market segments found by name (e.g. 'Residential Properties'). Reach widens only through the terms you give; nothing is switched on.",
+    {
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
+      adGroupId: z.string().describe("Demand Gen ad group ID"),
+      audienceName: z.string().max(200).describe("Name for the audience (unique in the account)"),
+      searchTerms: z.array(z.string().min(2).max(80)).max(50).default([]).describe("What the target people search on Google (project names, competitor projects, '3 bhk flats in faridabad' …)"),
+      urls: z.array(z.string().min(4).max(200)).max(50).default([]).describe("Sites the target people browse (portal or competitor pages)"),
+      inMarket: z.array(z.string().min(3).max(80)).max(5).default([]).describe("In-market segment names to add when Google has them, e.g. 'Residential Properties'"),
+    },
+    async ({ customerId, adGroupId, audienceName, searchTerms, urls, inMarket }) => {
+      const account = await getGoogleAccount(auth.userId);
+      if (!account) return noAccount();
+      try {
+        const cleanId = (customerId ?? account.googleCustomerId ?? "").replace(/-/g, "");
+        if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
+        const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
+        const segments: any[] = [];
+        const found: string[] = [];
+        // In-market segments by name (read only); names Google does not have are skipped.
+        for (const name of inMarket) {
+          const q = `SELECT user_interest.user_interest_id, user_interest.name FROM user_interest WHERE user_interest.taxonomy_type = 'IN_MARKET' AND user_interest.name LIKE '%${name.replace(/['\\%_]/g, " ").trim()}%' LIMIT 3`;
+          const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:searchStream`, "POST", { query: q }, loginCustomerId) as any[];
+          const hit = (data[0]?.results ?? [])[0]?.userInterest;
+          if (hit?.userInterestId) { segments.push({ userInterest: { userInterestCategory: `customers/${cleanId}/userInterests/${hit.userInterestId}` } }); found.push(hit.name); }
+        }
+        const terms = [...new Set(searchTerms.map((t) => t.trim().toLowerCase()).filter(Boolean))];
+        const sites = [...new Set(urls.map((u) => u.trim()).filter(Boolean))];
+        let customAudience: string | undefined;
+        if (terms.length || sites.length) {
+          const ca = await callGoogleApi(account.accessToken, `customers/${cleanId}/customAudiences:mutate`, "POST", {
+            operations: [{ create: {
+              name: `${audienceName} · custom ${Date.now()}`, type: "AUTO", status: "ENABLED",
+              members: [...terms.map((keyword) => ({ memberType: "KEYWORD", keyword })), ...sites.map((url) => ({ memberType: "URL", url }))],
+            } }],
+          }, loginCustomerId) as any;
+          customAudience = ca.results?.[0]?.resourceName;
+          if (customAudience) segments.unshift({ customAudience: { customAudience } });
+        }
+        if (!segments.length) return { content: [{ type: "text" as const, text: "No audience made: give search terms, sites or an in-market segment Google has." }], isError: true };
+        const au = await callGoogleApi(account.accessToken, `customers/${cleanId}/audiences:mutate`, "POST", {
+          operations: [{ create: { name: audienceName, description: "Made by the campaign engine (Demand Gen)", dimensions: [{ audienceSegments: { segments } }] } }],
+        }, loginCustomerId) as any;
+        const audience = au.results?.[0]?.resourceName as string | undefined;
+        if (!audience) throw new Error("Google returned no audience");
+        await callGoogleApi(account.accessToken, `customers/${cleanId}/adGroupCriteria:mutate`, "POST", {
+          operations: [{ create: { adGroup: `customers/${cleanId}/adGroups/${adGroupId}`, status: "ENABLED", audience: { audience } } }],
+        }, loginCustomerId);
+        return { content: [{ type: "text" as const, text: JSON.stringify({ audience_resource_name: audience, custom_audience: customAudience ?? null, search_terms: terms.length, urls: sites.length, in_market: found }) }] };
       } catch (e: any) {
         return { content: [{ type: "text" as const, text: formatApiError("Google Ads", e) }], isError: true };
       }

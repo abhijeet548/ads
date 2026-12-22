@@ -279,6 +279,7 @@ export const PROMPT_LIBRARY: LibraryPrompt[] = [
   { tool: "google_list_image_assets", category: "Assets", text: "List the images and logos already in my Google Ads account" },
   { tool: "google_create_demandgen_ad_group", category: "Demand Gen", text: "Create an ad group in my Demand Gen campaign targeting Pune and Mumbai" },
   { tool: "google_create_demandgen_image_ad", category: "Demand Gen", text: "Create a Demand Gen image ad with my uploaded project photos and logo" },
+  { tool: "google_create_demandgen_audience", category: "Demand Gen", text: "Add an audience to my Demand Gen ad group: people searching for this project and similar projects nearby, plus the in-market segment Residential Properties" },
   { tool: "google_create_demandgen_video_ad", category: "Demand Gen", text: "Create a Demand Gen video ad using my YouTube walkthrough video" },
 ];
 

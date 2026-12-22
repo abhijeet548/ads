@@ -16,12 +16,28 @@ export class BrainParkedError extends Error {
   constructor(readonly taskId: number, message = "Waiting for Claude to complete a brain task") { super(message); }
 }
 
+/** The AI's answer kept failing the checks: the run stops with the reasons instead of looping (not retried). */
+export class BrainGaveUpError extends Error {
+  constructor(readonly taskId: number, readonly errors: string[]) {
+    super(`The AI could not finish this step after ${MAX_REPAIRS} tries. What is wrong: ${errors.slice(0, 5).join("; ")}. Fix the brief (for example the locations) and start it again.`);
+  }
+}
+/** Rejected answers allowed per step before the run stops (AGENTIC_BRAIN_MAX_REPAIRS, default 3). */
+export const MAX_REPAIRS = Math.max(1, Number(process.env.AGENTIC_BRAIN_MAX_REPAIRS ?? 3));
+
 export type BrainMode = "claude" | "api" | "auto";
 export const BRAIN_MODE = (process.env.AGENTIC_BRAIN ?? "auto") as BrainMode;
 
 export interface BrainKey { userId: string; runId: string | null; stage: string; kind: string }
 
 interface TaskRow { id: number; status: string; result: unknown; errors: unknown }
+
+/** Stop a step whose AI keeps answering nothing (auto brain). Discards its open task; returns the last errors. */
+export async function giveUpTask(runId: string): Promise<string[]> {
+  const { rows } = await pool.query<{ errors: string[] | null }>(
+    `UPDATE brain_tasks SET status = 'discarded', updated_at = NOW() WHERE run_id = $1 AND status IN ('pending','rejected') RETURNING errors`, [runId]);
+  return rows.flatMap((r) => r.errors ?? []);
+}
 
 /**
  * Resolve an AI step through a brain task. Returns validated data when Claude's submitted
@@ -46,8 +62,12 @@ export async function resolveViaBrain<T>(opts: BrainKey & {
       await pool.query(`UPDATE brain_tasks SET status = 'consumed', updated_at = NOW() WHERE id = $1`, [open.id]);
       return data;
     }
-    await pool.query(`UPDATE brain_tasks SET status = 'rejected', errors = $2, attempts = attempts + 1, updated_at = NOW() WHERE id = $1`,
+    const up = await pool.query<{ attempts: number }>(`UPDATE brain_tasks SET status = 'rejected', errors = $2, attempts = attempts + 1, updated_at = NOW() WHERE id = $1 RETURNING attempts`,
       [open.id, JSON.stringify(errors.slice(0, 60))]);
+    if ((up.rows[0]?.attempts ?? 0) >= MAX_REPAIRS) {
+      await pool.query(`UPDATE brain_tasks SET status = 'discarded', updated_at = NOW() WHERE id = $1`, [open.id]);
+      throw new BrainGaveUpError(open.id, errors);
+    }
     throw new BrainParkedError(open.id, `Claude's result failed validation (${errors.length} issue(s)); sent back for repair`);
   }
 

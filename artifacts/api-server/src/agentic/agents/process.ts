@@ -73,16 +73,26 @@ export function applyProcess(config: ProcessConfig | undefined, brief: Brief, sp
   const groups: any[] = Array.isArray(spec.adGroups) ? spec.adGroups : [];
 
   if (config.adGroupPrefix && base && groups.length) {
-    const used = new Set<string>();
-    for (const g of groups) {
+    // Same theme = same ad group: a second group that ends up with a used name is merged into the first (theming rule T14),
+    // never kept as "<name>_2" with an overlapping theme.
+    const byName = new Map<string, any>();
+    const merged: string[] = [];
+    for (const g of [...groups]) {
       let theme = slug(String(g.name ?? ""));
       for (const w of [base, builder, projectOnly]) if (w && (theme === w || theme.startsWith(w + "_"))) theme = theme.slice(w.length).replace(/^_/, "");
-      theme = theme.replace(/^(ad_?group|group)_?\d*_?/, "");
-      let name = theme && !["core", "brand", "main", "general", "generic"].includes(theme) ? `${base}_${theme}` : base;
-      for (let i = 2; used.has(name); i++) name = `${name.replace(/_\d+$/, "")}_${i}`;
-      used.add(name);
-      g.name = name.slice(0, 100);
+      theme = theme.replace(/^(ad_?group|group)_?\d*_?/, "").replace(/_\d+$/, "");
+      const name = (theme && !["core", "brand", "main", "general", "generic"].includes(theme) ? `${base}_${theme}` : base).slice(0, 100);
+      const first = byName.get(name);
+      if (first && first !== g) {
+        for (const k of g.keywords ?? []) if (!first.keywords.some((x: any) => String(x.text).toLowerCase() === String(k.text).toLowerCase())) first.keywords.push(k);
+        groups.splice(groups.indexOf(g), 1);
+        merged.push(`${g.name} → ${name}`);
+        continue;
+      }
+      byName.set(name, g);
+      g.name = name;
     }
+    if (merged.length) notes.push(`Ad groups with the same theme merged: ${merged.join("; ")}`);
   }
 
   if (config.keywordMatchType) {
@@ -194,12 +204,15 @@ export function themeSplitBrand(groups: any[], brief: Brief, builder: string, pr
   const places = [brief.sublocation, ...(brief.locations ?? [])].filter((x): x is string => !!x && !/^\d+$/.test(x.trim()))
     .map((x) => x.split(",")[0]).map((x) => ({ name: slug(x), t: tok(x) })).filter((x) => x.t.length);
   const moved: string[] = [];
+  // Keywords the user placed themselves stay where the user put them.
+  const userKw = new Set([...(brief.adGroupPlan ?? []).flatMap((g) => g.keywords), ...(brief.extraKeywords ?? [])].map((k) => k.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()));
   const core = groups.find((g) => g.name === base) ?? groups[0];
   const byName = new Map(groups.map((g) => [g.name, g]));
   for (const g of [...groups]) {
     if (!Array.isArray(g.keywords)) continue;
     const keep: any[] = [];
     for (const k of g.keywords) {
+      if (userKw.has(String(k?.text ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim())) { keep.push(k); continue; }
       const words = tok(String(k?.text ?? ""));
       const hasB = bTok.every((b) => words.some((w) => same(w, b)));
       const hasP = pTok.every((p) => words.some((w) => same(w, p)));

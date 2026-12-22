@@ -123,12 +123,18 @@ export function registerFactoryTools(server: McpServer, auth: AuthContext) {
 
   server.tool(
     "factory_submit_operations",
-    "Start work in bulk: create campaigns from briefs, edit or optimize existing ones, or import campaigns from an ad account. operations[]: {type:'create', brief:{campaignType, businessName, product, landingPageUrl, dailyBudget, locations[], adAccountId, vertical, builderName, projectName, sublocation, typology, startingPrice, amenities[], nearbyPlaces[], phone, whatsappPhone, officialWebsite, typologyPrices[], offers, market:'india'|'nri'|'uae', campaignFocus:'brand'|'competitor', competitors[], reraNumber, reraWebsite, imageUrls[], squareImageUrls[], logoUrl, metaPageId, leadFormId, ...}} | {type:'edit', runId, instruction, briefChanges?:{dailyBudget, locations[], phone, offers, typologyPrices[], …}} (a campaign still awaiting review becomes Request changes: a corrected copy built PAUSED; put budget / location / phone changes in briefChanges) | {type:'optimize', runId} | {type:'import', platform:'google_ads'|'meta_ads', adAccountId?}. Confirm the list with the user before calling. Everything is built PAUSED.",
+    "Start work in bulk: create campaigns from briefs, edit or optimize existing ones, or import campaigns from an ad account. operations[]: {type:'create', brief:{campaignType, businessName, product, landingPageUrl, dailyBudget, locations[], adAccountId, vertical, builderName, projectName, sublocation, typology, startingPrice, amenities[], nearbyPlaces[], phone, whatsappPhone, officialWebsite, typologyPrices[], offers, adGroupPlan:[{name, keywords[]}] (the user's own ad groups + keywords, or their pasted campaign/adset/keyword table as text: ALWAYS pass it when the user gives one; kept exactly and themed), extraKeywords[] (user keywords without a group), onlyUserKeywords (only when the user asks for no additions), market:'india'|'nri'|'uae', campaignFocus:'brand'|'competitor', competitors[], reraNumber, reraWebsite, imageUrls[], squareImageUrls[], logoUrl, metaPageId, leadFormId, ...}} | {type:'edit', runId, instruction, briefChanges?:{dailyBudget, locations[], phone, offers, typologyPrices[], …}} (a campaign still awaiting review becomes Request changes: a corrected copy built PAUSED; put budget / location / phone changes in briefChanges) | {type:'optimize', runId} | {type:'import', platform:'google_ads'|'meta_ads', adAccountId?}. Confirm the list with the user before calling. Everything is built PAUSED.",
     { operations: z.array(z.record(z.unknown())).min(1).max(1000), name: z.string().optional() },
     async ({ operations, name }) => {
       const results = await submitOperations(auth.userId, operations as unknown as Operation[], name ?? `Claude ${new Date().toISOString().slice(0, 16)}`);
       if (auth.chatSessionId) await linkRunsToChat(results.map((r) => r.runId), auth.chatSessionId);
-      return text({ results, next: "Then work brain tasks (factory_next_brain_tasks) until none remain." });
+      // What the engine really received of the user's structure, so the chat reports facts, not intentions.
+      const ids = results.map((r) => r.runId).filter((x): x is string => !!x);
+      const received = ids.length ? (await db.select({ id: agentRuns.id, brief: agentRuns.brief }).from(agentRuns).where(inArray(agentRuns.id, ids))).map((r) => {
+        const b = (r.brief ?? {}) as { adGroupPlan?: { keywords: string[] }[]; extraKeywords?: string[]; onlyUserKeywords?: boolean };
+        return { runId: r.id, userAdGroups: b.adGroupPlan?.length ?? 0, userKeywords: (b.adGroupPlan ?? []).reduce((s, g) => s + g.keywords.length, 0) + (b.extraKeywords?.length ?? 0), onlyUserKeywords: !!b.onlyUserKeywords };
+      }) : [];
+      return text({ results, received, next: "Then work brain tasks (factory_next_brain_tasks) until none remain." });
     },
   );
 

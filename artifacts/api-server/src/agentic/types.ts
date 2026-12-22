@@ -30,6 +30,41 @@ export const FORCE_PAUSED_ARGS: Record<string, Record<string, string>> = {
   google_create_youtube_campaign: { status: "PAUSED" },
 };
 
+/**
+ * The user's own ad-group structure ("campaign / adset / keyword" sheet, pasted table, or a list of groups).
+ * Accepts: [{name, keywords[]}], rows [{adGroup|adset|adgroup|group, keyword|keywords}], {groupName: [kw]}, or pasted text
+ * (one row per line, tab / comma / | separated; with 3 columns the last two are ad group + keyword). Same-name rows merge.
+ */
+export function normalizeAdGroupPlan(v: unknown): unknown {
+  if (v == null || v === "") return undefined;
+  const out = new Map<string, Set<string>>();
+  const add = (name: unknown, kw: unknown) => {
+    const n = String(name ?? "").trim(); if (!n) return;
+    const set = out.get(n) ?? new Set<string>(); out.set(n, set);
+    const list = Array.isArray(kw) ? kw : kw == null ? [] : String(kw).split(/\n|;/);
+    for (const k of list) { const t = String(typeof k === "object" && k ? (k as any).text ?? (k as any).keyword ?? "" : k).replace(/^[\["+]+|[\]"]+$/g, "").trim().toLowerCase(); if (t) set.add(t); }
+  };
+  if (typeof v === "string") {
+    for (const line of v.split(/\r?\n/)) {
+      const cols = line.split(/\t|\s*\|\s*|,(?![^\[]*\])/).map((c) => c.trim()).filter(Boolean);
+      if (cols.length < 2 || /^(campaign|ad ?group|adset|ad set)$/i.test(cols[0]) && /^(adset|ad ?set|ad ?group|keywords?)$/i.test(cols[1])) continue;
+      const [g, k] = cols.length >= 3 ? [cols[cols.length - 2], cols[cols.length - 1]] : [cols[0], cols[1]];
+      add(g, k);
+    }
+  } else if (Array.isArray(v)) {
+    for (const r of v) {
+      if (!r || typeof r !== "object") continue;
+      const o = r as Record<string, unknown>;
+      add(o.name ?? o.adGroup ?? o.adgroup ?? o.ad_group ?? o.adset ?? o.adSet ?? o.ad_set ?? o.group, o.keywords ?? o.keyword ?? o.kw);
+    }
+  } else if (typeof v === "object") {
+    for (const [g, k] of Object.entries(v as Record<string, unknown>)) add(g, k);
+  } else return v;
+  const groups = [...out.entries()].map(([name, set]) => ({ name, keywords: [...set] }));
+  return groups.length ? groups : undefined;
+}
+const strList = (v: unknown) => typeof v === "string" ? v.split(/\n|,|;/).map((x) => x.trim()).filter(Boolean) : Array.isArray(v) ? v.map((x) => String(typeof x === "object" && x ? (x as any).text ?? "" : x).trim()).filter(Boolean) : v;
+
 /** What the user (or a CSV row) submits for one campaign. */
 export const BriefSchema = z.object({
   campaignType: z.string().min(1),
@@ -88,6 +123,12 @@ export const BriefSchema = z.object({
   typologyPrices: z.array(z.string().max(80)).max(8).optional(), // "3 BHK 2,150 sq.ft ₹4 Cr*": the price asset (needs 3) uses these first    // builder's official site: the engine reads it (and the landing page) for real ad facts
   whatsappPhone: z.string().optional(),            // WhatsApp number for the message asset (defaults to phone)
   conversionTracking: z.boolean().optional(),
+  // The user's own ad groups + keywords: kept exactly (names, every keyword), then improved with close theme variants.
+  adGroupPlan: z.preprocess(normalizeAdGroupPlan, z.array(z.object({ name: z.string().min(1).max(100), keywords: z.array(z.string().min(1).max(80)).max(150).default([]) })).max(60).optional()),
+  // Keywords the user wants without a group: the engine puts each in the ad group of its theme.
+  extraKeywords: z.preprocess(strList, z.array(z.string().min(1).max(80)).max(300).optional()),
+  // Only when the user says so: build only the user's keywords, no close variants added by the engine.
+  onlyUserKeywords: z.preprocess((v) => typeof v === "string" ? (v.trim() === "" ? undefined : /^(y|yes|true|1|haan|ha)$/i.test(v.trim())) : v, z.boolean().optional()),
   // Free-form notes the trainer/user wants honoured
   notes: z.string().optional(),
   // Set only when the user really wants a second campaign like one that already exists (duplicate guard).
@@ -102,6 +143,11 @@ export function fillBriefAliases<T>(raw: T): T {
   const empty = (v: unknown) => v == null || (typeof v === "string" && v.trim() === "");
   if (empty(b.businessName) && !empty(b.builderName)) b.businessName = b.builderName;
   if (empty(b.product) && !empty(b.projectName)) b.product = b.projectName;
+  // A structure sent under another common name is still the user's structure (never dropped silently).
+  for (const k of ["adGroups", "adgroups", "ad_groups", "adGroupStructure", "structure", "keywordStructure", "adsets", "adSets"]) {
+    if (empty(b.adGroupPlan) && !empty(b[k])) { b.adGroupPlan = b[k]; delete b[k]; }
+  }
+  if (empty(b.extraKeywords) && !empty(b.keywords)) { b.extraKeywords = b.keywords; delete b.keywords; }
   return raw;
 }
 

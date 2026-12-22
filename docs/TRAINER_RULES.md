@@ -251,3 +251,13 @@ Applied in the engine: the rules are in `artifacts/api-server/src/agentic/playbo
 |---|---|
 | Add a price asset, managed by us | Rule T12. The AI writes priceItems (one per typology / size) from the landing page, official site and the brief's new field "Price per typology". Code checks every price is written in those sources, converts it (₹4 Cr = 4,00,00,000) and adds a Google price asset (From, 3-8 items) when 3+ are real. Made-up prices are dropped. If the AI leaves the items out, code builds them from "Price per typology". With fewer than 3 real prices there is no price asset, and the checklist says why. Correction: we never fill gaps with the starting price (₹4 Cr for a 4 BHK would be a false price). |
 | Promotion: take any offer, e.g. first come first serve | Correction: Google refuses a promotion without a ₹ or % discount (checked). So a promotion is added when the sources state an amount (e.g. "₹2 Lakh off on booking", "5% off"). Offers without an amount (first come first serve, booking open, zero brokerage) go in the callouts. The chat now asks for a discount with an amount and for prices per typology when the landing page lacks them. |
+
+## Trainer update (22 Dec 2026): the user's ad-group structure + tight theming (Google Search)
+
+Feedback on BRAND_wal_serenia_search (710-579-1578): the user's ad groups were not built and the groups were not properly themed.
+
+| # | Rule | How the engine applies it |
+|---|------|---------------------------|
+| T12 | The user's structure is kept | The brief field `adGroupPlan` takes the user's ad groups + keywords (list, rows, or the pasted campaign / adset / keyword table). The strategist must start with every user group (code enforces it); the composer keeps every user keyword in its group. Code rejects a plan where a user keyword is missing, a user group is split, or two user groups are merged. The theme re-grouping step (T11) never moves a user keyword. |
+| T13 | User + our brain | Each user group gets 2-5 close variants of the same theme (project / builder + project / project + area + theme). A few extra groups only for important missing themes. `onlyUserKeywords` (only when the user asks) builds just the user's keywords. Loose keywords go in `extraKeywords` and are placed by theme. |
+| T14 | One theme per ad group | Every keyword carries its group's theme words; a keyword is never in two ad groups (code rejects duplicates across groups). Theme headlines after H12 talk about the group's theme. |

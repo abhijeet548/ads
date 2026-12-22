@@ -138,6 +138,8 @@ export function validateSpec(spec: unknown, rules: ValidationRules, brief: Brief
     }
   }
 
+  errors.push(...themingErrors(s, brief));
+
   // Index references must point at real elements
   if (Array.isArray(s.ads)) {
     const adSets = Array.isArray(s.adSets) ? s.adSets.length : 0;
@@ -161,4 +163,43 @@ export function missingBriefFields(brief: Brief, required: (keyof Brief)[]): str
     const v = brief[f];
     return v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0);
   }) as string[];
+}
+
+const kwKey = (t: unknown) => String(t ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+/**
+ * Search ad-group theming, checked in code: a keyword lives in one ad group only, and the user's own structure
+ * (brief.adGroupPlan) is kept: each user group's keywords stay together in one group, no two user groups merged.
+ */
+export function themingErrors(spec: Record<string, unknown>, brief: Brief): string[] {
+  const groups = Array.isArray(spec.adGroups) ? (spec.adGroups as { name?: string; keywords?: { text?: string }[] }[]) : [];
+  if (!groups.length || !groups.some((g) => Array.isArray(g.keywords))) return [];
+  const errors: string[] = [];
+  const where = new Map<string, number>();
+  groups.forEach((g, i) => {
+    for (const k of g.keywords ?? []) {
+      const key = kwKey(k.text);
+      const j = where.get(key);
+      if (j !== undefined && j !== i) errors.push(`Keyword "${k.text}" is in two ad groups (${groups[j].name} and ${g.name}): keep it only in the group of its theme`);
+      else where.set(key, i);
+    }
+  });
+  const plan = brief.adGroupPlan ?? [];
+  const owner = new Map<number, string>();
+  for (const pg of plan) {
+    const homes = new Set<number>();
+    for (const kw of pg.keywords) {
+      const i = where.get(kwKey(kw));
+      if (i === undefined) errors.push(`The user's keyword "${kw}" (ad group ${pg.name}) is missing: add it exactly as written to that ad group`);
+      else homes.add(i);
+    }
+    if (homes.size > 1) errors.push(`The user's ad group ${pg.name} is split over ${[...homes].map((i) => groups[i].name).join(", ")}: keep all its keywords in one ad group`);
+    const [only] = [...homes];
+    if (homes.size === 1) {
+      if (owner.has(only)) errors.push(`The user's ad groups ${owner.get(only)} and ${pg.name} were merged into ${groups[only].name}: keep them as separate ad groups`);
+      else owner.set(only, pg.name);
+    }
+    if (!pg.keywords.length && !groups.some((g) => kwKey(g.name).replace(/ /g, "") === kwKey(pg.name).replace(/ /g, ""))) errors.push(`The user's ad group ${pg.name} is missing`);
+  }
+  return errors;
 }

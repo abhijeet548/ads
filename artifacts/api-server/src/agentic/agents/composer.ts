@@ -6,6 +6,16 @@ import { SPEC_GUIDE, SPEC_SCHEMAS, isSpecKind } from "./specs.js";
 import { validateSpec } from "./validator.js";
 import { applyCompliance } from "./compliance.js";
 
+/** Ad-group theming (Search): the most important structure rule; checked again by code (validator). */
+export function themingRules(brief: Brief): string {
+  const plan = brief.adGroupPlan ?? [];
+  const project = brief.projectName ?? brief.product;
+  return `- AD GROUP THEMING (very important): every ad group is ONE search theme (core brand, location, a typology, price, floor plan, payment plan, possession, site visit, reviews …). Every keyword in a group carries that group's theme words (price group: price / cost / price list / rate; floor plan group: floor plan / layout …). A keyword never appears in two ad groups. Brand campaigns: every keyword names the project "${project}" (with or without the builder). The theme headlines after H12 talk about that group's theme.
+${plan.length ? `- THE USER'S STRUCTURE (brief.adGroupPlan): build EVERY one of its ${plan.length} groups, with the same name, and EVERY keyword the user gave in that group exactly as written. ${brief.onlyUserKeywords ? "Use ONLY the user's keywords (the user asked for no additions) and no extra groups." : `Then make each group stronger with 2-5 close variants of the same theme (e.g. "${project} <theme>", "<builder> ${project} <theme>", "${project} ${brief.sublocation ?? "<area>"} <theme>", singular/plural, common spellings). Extra groups only from the strategy's added themes.`} Never move a user keyword to another group and never merge user groups.
+` : ""}${brief.extraKeywords?.length ? `- brief.extraKeywords: put each one, exactly as written, in the ad group of its theme (make a new themed group if none fits).
+` : ""}`;
+}
+
 /**
  * Composer (copywriter + media planner): turns brief + strategy + research into a spec.
  * Output is schema-checked and rule-checked; errors are sent back for self-repair.
@@ -38,7 +48,7 @@ ${opts.platform === "google_ads" ? "- Google editorial: no emoji, no ALL-CAPS wo
 - No claims (#1, cheapest, guaranteed, % returns, better/cheaper than) unless the brief states them; never name competitors.
 ${brief.reraNumber && opts.platform !== "google_ads" ? `- Mention the RERA number ${brief.reraNumber} in the primary text where it fits.` : ""}
 ${opts.platform === "google_ads" && (brief.vertical ?? "").toLowerCase().replace(/[\s-]/g, "_") === "real_estate" ? `- DESCRIPTIONS (each max 90 chars, EVERY one names the project "${brief.projectName ?? brief.product}"): D1 developer + project + typology + price + location; D2 project + 2-3 real amenities or specifications; D3 project + a real location advantage (named roads, metro, schools, offices, malls, travel minutes); D4 project + an offer, payment plan, possession or construction status + a call to action. Take the facts from research.pageFacts (the landing page and official website) and the brief, nowhere else. Never generic filler ("Enquire now for location details", "instant callback", "get brochure today") in place of a fact.
-` : ""}- Never use the words home, homes, house or houses (team rule). Prices only from brief.startingPrice / offers, written exactly as given. Never put 8+ digits in a row in ad text (headlines, descriptions, callouts, sitelinks): Google refuses it as a phone number, so write "RERA Registered" and leave long RERA numbers to the landing page.
+` : ""}${opts.platform === "google_ads" && def.specKind === "google_search" ? themingRules(brief) : ""}- Never use the words home, homes, house or houses (team rule). Prices only from brief.startingPrice / offers, written exactly as given. Never put 8+ digits in a row in ad text (headlines, descriptions, callouts, sitelinks): Google refuses it as a phone number, so write "RERA Registered" and leave long RERA numbers to the landing page.
 ${opts.knowledge ? `\nAPPROVED KNOWLEDGE (trainer-approved datasets — follow it):\n${opts.knowledge}` : ""}`;
 
   const researchForPrompt = {

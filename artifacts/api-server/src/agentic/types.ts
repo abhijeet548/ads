@@ -134,6 +134,14 @@ export const BriefSchema = z.object({
   extraKeywords: z.preprocess(strList, z.array(z.string().min(1).max(80)).max(300).optional()),
   // Only when the user says so: build only the user's keywords, no close variants added by the engine.
   onlyUserKeywords: z.preprocess((v) => typeof v === "string" ? (v.trim() === "" ? undefined : /^(y|yes|true|1|haan|ha)$/i.test(v.trim())) : v, z.boolean().optional()),
+  // Demand Gen audience as the user gave it (team, 22 Dec 2026): the custom segment uses THESE first, under THIS name.
+  audienceName: z.string().min(1).max(200).optional(),
+  audienceKeywords: z.preprocess(strList, z.array(z.string().min(2).max(80)).max(100).optional()),
+  audienceUrls: z.preprocess(strList, z.array(z.string().min(4).max(300)).max(50).optional()),
+  // "10 km radius of the project's location": a radius around brief.sublocation (Demand Gen / Search, on the campaign).
+  projectRadiusKm: z.coerce.number().min(1).max(50).optional(),
+  // Set by the engine once its creatives (photo + project name, configuration, price) are in the image lists.
+  creativesMade: z.boolean().optional(),
   // Free-form notes the trainer/user wants honoured
   notes: z.string().optional(),
   // Set only when the user really wants a second campaign like one that already exists (duplicate guard).
@@ -153,6 +161,9 @@ export function fillBriefAliases<T>(raw: T): T {
     if (empty(b.adGroupPlan) && !empty(b[k])) { b.adGroupPlan = b[k]; delete b[k]; }
   }
   if (empty(b.extraKeywords) && !empty(b.keywords)) { b.extraKeywords = b.keywords; delete b.keywords; }
+  for (const k of ["audienceTerms", "audienceSearchTerms", "customSegmentKeywords", "segmentKeywords"]) if (empty(b.audienceKeywords) && !empty(b[k])) { b.audienceKeywords = b[k]; delete b[k]; }
+  for (const k of ["urls", "audienceUrl", "competitorUrls", "segmentUrls", "websites"]) if (empty(b.audienceUrls) && !empty(b[k])) { b.audienceUrls = b[k]; delete b[k]; }
+  for (const k of ["radiusKm", "radius"]) if (empty(b.projectRadiusKm) && !empty(b[k])) { b.projectRadiusKm = typeof b[k] === "string" ? String(b[k]).match(/\d+(\.\d+)?/)?.[0] : b[k]; delete b[k]; }
   return raw;
 }
 

@@ -378,8 +378,10 @@ const googleDemandGen: PlaybookDefinition = {
   requiredBriefFields: ["adAccountId", "businessName", "product", "landingPageUrl", "dailyBudget", "locations", "logoUrl"],
   defaults: {
     // Team review of bhumika_the_icon (22 Dec 2026). Edit here or in Campaigns → Settings → Playbooks.
-    process: { appliesTo: "real_estate", firstHeadlineBrand: true, targetCpa: { amount: 400, currency: "INR" } },
+    process: { appliesTo: "real_estate", firstHeadlineBrand: true, targetCpa: { amount: 400, currency: "INR" }, audienceFromBrief: true, pinRadiusKm: 5, projectRadius: true },
     demandGen: {
+      // 4 creatives (project photo + name, configuration, price, location, call to action) in every shape, before the plain photos.
+      creatives: 4,
       campaignLevelLocations: true,
       presenceOnly: true,
       // "Let me choose": YouTube in-feed, Discover, Gmail, Maps. Not in-stream, Shorts or the Display Network.
@@ -393,7 +395,9 @@ const googleDemandGen: PlaybookDefinition = {
     "DG1 Headline 1 is the developer + project name (\"Bhumika The Icon\"); the engine enforces it. Then typology / price, location, offer or USP, call to action. Descriptions: D1 developer + project + typology + price + location, then amenities, location advantages, offer; facts only from the brief and research.pageFacts.",
     "DG2 Bidding (engine): Conversions with target CPA ₹400 for INR accounts unless the brief gives targetCpa.",
     "DG3 Locations (engine): set on the campaign, not the ad group, with Presence (people in or regularly in the places). Channels (engine): YouTube in-feed, Discover, Gmail and Maps only.",
-    "DG4 Audience: write audienceSearchTerms (15-30): what the right buyers search, e.g. the project's name forms, nearby competing projects of similar price and typology, \"<typology> in <area>\", \"<property type> in <city>\". The engine builds a custom segment from them plus the in-market segment Residential Properties and attaches it to the ad group.",
+    "DG4 Audience: the user's own keywords and URLs come first (brief.audienceKeywords / adGroupPlan / audienceUrls, under brief.audienceName; the engine puts them in). Add audienceSearchTerms (15-30) of your own only to fill up: the project's name forms, nearby competing projects of similar price and typology, \"<typology> in <area>\". The engine builds the custom segment \"people who searched for these terms on Google\" + \"people who browse these websites\", adds in-market Residential Properties, and attaches it to the ad group.",
+    "DG8 Creatives (engine): 4 creatives in every shape from the project's own photos, with the project name, developer, configuration, starting price, location and \"Book a Site Visit\", taken only from the brief (typology, startingPrice, sublocation). The reviewer checks the text is right.",
+    "DG9 Locations (engine): places from the brief; PIN codes as a 5 km radius each; \"X km around the project\" (brief.projectRadiusKm) as a radius around brief.sublocation. All on the campaign.",
     "DG5 Sitelinks: 4-6 on the campaign (Price List, Floor Plans, Site Visit, Location, Payment Plan, Brochure …), each pointing to the landing page (#1, #2 … sections allowed).",
     "DG6 Photos (engine): every photo is cropped to Google's sizes 1200×628, 1200×1200, 960×1200 (4:5) and 1080×1920 (9:16) from the project's own photos; the reviewer checks no text on them and the RERA QR where needed.",
   ],
@@ -417,8 +421,13 @@ const googleDemandGen: PlaybookDefinition = {
       save: { key: "campaignId", from: "campaign_id" },
     },
     {
-      id: "locations", title: "Set locations on the campaign", tool: "google_set_location_targeting", when: "defaults.demandGen.campaignLevelLocations",
+      id: "locations", title: "Set locations on the campaign", tool: "google_set_location_targeting", when: "spec.locationIds",
       args: { customerId: G, campaignId: "{{entities.campaignId}}", locations: "{{spec.locationIds}}", type: "LOCATION" },
+    },
+    { ...googleRadiusPins, title: "Add radius around PIN codes" },
+    {
+      id: "project_radius", title: "Add radius around the project", tool: "google_add_radius_targets", when: "spec.radiusAddresses", optional: true,
+      args: { customerId: G, campaignId: "{{entities.campaignId}}", addresses: "{{spec.radiusAddresses}}", countryCode: "IN", radiusKm: "{{spec.projectRadiusKm}}" },
     },
     ...googleImageUploads,
     {
@@ -442,7 +451,7 @@ const googleDemandGen: PlaybookDefinition = {
     {
       id: "audience", title: "Create and attach the audience", tool: "google_create_demandgen_audience", when: "spec.audienceSearchTerms", optional: true,
       args: {
-        customerId: G, adGroupId: "{{entities.adGroupId}}", audienceName: "{{spec.adGroupName}} audience",
+        customerId: G, adGroupId: "{{entities.adGroupId}}", audienceName: "{{spec.audienceName}}",
         searchTerms: "{{spec.audienceSearchTerms}}", urls: "{{spec.audienceUrls}}", inMarket: "{{defaults.demandGen.inMarket}}",
       },
       save: { key: "audience", from: "audience_resource_name" },

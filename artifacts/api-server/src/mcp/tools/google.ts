@@ -912,15 +912,16 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
 
   server.tool(
     "google_add_radius_targets",
-    "Target a radius around each PIN / postal code (Google finds the spot from the code), e.g. 5 km around 122002. Use it for PIN codes, which Google Ads cannot target as places.",
+    "Target a radius around each PIN / postal code or address (Google finds the spot), e.g. 5 km around 122002 or 10 km around 'Sector 27A, Faridabad'. Use it for PIN codes, which Google Ads cannot target as places, and for 'X km around the project'.",
     {
       customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       campaignId: z.string().describe("Campaign ID"),
-      postalCodes: z.array(z.string().regex(/^[A-Za-z0-9 -]{3,10}$/)).min(1).max(100).describe("PIN / postal codes, e.g. ['122002', '122018']"),
+      postalCodes: z.array(z.string().regex(/^[A-Za-z0-9 -]{3,10}$/)).max(100).default([]).describe("PIN / postal codes, e.g. ['122002', '122018']"),
+      addresses: z.array(z.string().min(3).max(200)).max(10).default([]).describe("Addresses or areas to put a radius around, e.g. 'Sector 27A, Mewla Maharajpur, Faridabad' (the last part is the city)"),
       countryCode: z.string().length(2).default("IN"),
-      radiusKm: z.number().min(1).max(50).default(5).describe("Radius in km around each code"),
+      radiusKm: z.number().min(1).max(50).default(5).describe("Radius in km around each code / address"),
     },
-    async ({ customerId, campaignId, postalCodes, countryCode, radiusKm }) => {
+    async ({ customerId, campaignId, postalCodes, addresses, countryCode, radiusKm }) => {
       const account = await getGoogleAccount(auth.userId);
       if (!account) return noAccount();
       const cleanId = (customerId ?? account.googleCustomerId ?? "").replace(/-/g, "");
@@ -936,6 +937,18 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
           done.push(`${code} (${radiusKm} km)`);
         } catch (e: any) { failed.push(`${code}: ${String(e?.message ?? e).slice(0, 160)}`); }
       }
+      for (const a of [...new Set(addresses.map((x) => x.trim()).filter(Boolean))]) {
+        const parts = a.split(",").map((x) => x.trim()).filter(Boolean);
+        const pin = a.match(/\b\d{6}\b/)?.[0];
+        try {
+          await callGoogleApi(account.accessToken, `customers/${cleanId}/campaignCriteria:mutate`, "POST", { operations: [{ create: {
+            campaign: `customers/${cleanId}/campaigns/${campaignId}`,
+            proximity: { address: { streetAddress: parts.slice(0, -1).join(", ") || parts[0], cityName: parts[parts.length - 1], ...(pin ? { postalCode: pin } : {}), countryCode: countryCode.toUpperCase() }, radius: radiusKm, radiusUnits: "KILOMETERS" },
+          } }] }, login);
+          done.push(`${a} (${radiusKm} km)`);
+        } catch (e: any) { failed.push(`${a}: ${String(e?.message ?? e).slice(0, 160)}`); }
+      }
+      if (!postalCodes.length && !addresses.length) return { content: [{ type: "text" as const, text: "Give postalCodes or addresses." }], isError: true };
       return { content: [{ type: "text" as const, text: JSON.stringify({ campaignId, done, failed }, null, 2) }], ...(done.length ? {} : { isError: true }) };
     }
   );
@@ -1895,12 +1908,13 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
     {
       customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       adGroupId: z.string().describe("Demand Gen ad group ID"),
-      audienceName: z.string().max(200).describe("Name for the audience (unique in the account)"),
+      audienceName: z.string().max(200).optional().describe("Name for the audience and its custom segment, e.g. the name the user gave"),
       searchTerms: z.array(z.string().min(2).max(80)).max(50).default([]).describe("What the target people search on Google (project names, competitor projects, '3 bhk flats in faridabad' …)"),
       urls: z.array(z.string().min(4).max(200)).max(50).default([]).describe("Sites the target people browse (portal or competitor pages)"),
       inMarket: z.array(z.string().min(3).max(80)).max(5).default([]).describe("In-market segment names to add when Google has them, e.g. 'Residential Properties'"),
     },
-    async ({ customerId, adGroupId, audienceName, searchTerms, urls, inMarket }) => {
+    async ({ customerId, adGroupId, audienceName: givenName, searchTerms, urls, inMarket }) => {
+      const audienceName = (givenName ?? "").trim() || `Demand Gen audience ${adGroupId}`;
       const account = await getGoogleAccount(auth.userId);
       if (!account) return noAccount();
       try {
@@ -1911,34 +1925,50 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         const found: string[] = [];
         // In-market segments by name (read only); names Google does not have are skipped.
         for (const name of inMarket) {
-          const q = `SELECT user_interest.user_interest_id, user_interest.name FROM user_interest WHERE user_interest.taxonomy_type = 'IN_MARKET' AND user_interest.name LIKE '%${name.replace(/['\\%_]/g, " ").trim()}%' LIMIT 3`;
+          const q = `SELECT user_interest.user_interest_id, user_interest.name FROM user_interest WHERE user_interest.taxonomy_type = 'IN_MARKET' AND user_interest.name LIKE '%${name.replace(/['\\%_]/g, " ").trim()}%' LIMIT 20`;
           const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:searchStream`, "POST", { query: q }, loginCustomerId) as any[];
-          const hit = (data[0]?.results ?? [])[0]?.userInterest;
+          // Exact name first; else the buyer's segment ("For Sale"), never "For Rent" unless the name asks for it.
+          const all = (data[0]?.results ?? []).map((r: any) => r.userInterest).filter((u: any) => u?.userInterestId);
+          const want = name.trim().toLowerCase();
+          const rank = (u: any) => { const n = String(u.name ?? "").toLowerCase(); return n === want ? 0 : /for sale/.test(n) ? 1 : /rent/.test(n) && !/rent/.test(want) ? 9 : 5; };
+          const hit = all.sort((a: any, b: any) => rank(a) - rank(b))[0];
           if (hit?.userInterestId) { segments.push({ userInterest: { userInterestCategory: `customers/${cleanId}/userInterests/${hit.userInterestId}` } }); found.push(hit.name); }
         }
         const terms = [...new Set(searchTerms.map((t) => t.trim().toLowerCase()).filter(Boolean))];
         const sites = [...new Set(urls.map((u) => u.trim()).filter(Boolean))];
-        let customAudience: string | undefined;
+        let customAudience: string | undefined; let usedType = "";
         if (terms.length || sites.length) {
-          const ca = await callGoogleApi(account.accessToken, `customers/${cleanId}/customAudiences:mutate`, "POST", {
-            operations: [{ create: {
-              name: `${audienceName} · custom ${Date.now()}`, type: "AUTO", status: "ENABLED",
-              members: [...terms.map((keyword) => ({ memberType: "KEYWORD", keyword })), ...sites.map((url) => ({ memberType: "URL", url }))],
-            } }],
-          }, loginCustomerId) as any;
+          // SEARCH = "People who searched for any of these terms on Google" (+ "people who browse websites similar to" the URLs),
+          // as the team sets it by hand; the name is the one the user gave (a number is added only if Google says it is taken).
+          const members = [...terms.map((keyword) => ({ memberType: "KEYWORD", keyword })), ...sites.map((url) => ({ memberType: "URL", url }))];
+          const create = (name: string, type: string) => callGoogleApi(account.accessToken, `customers/${cleanId}/customAudiences:mutate`, "POST", {
+            operations: [{ create: { name, type, status: "ENABLED", members } }],
+          }, loginCustomerId) as Promise<any>;
+          let ca: any = null; let lastErr: any = null; usedType = "";
+          for (const [name, type] of [[audienceName, "SEARCH"], [`${audienceName} (${new Date().toISOString().slice(0, 10)})`, "SEARCH"], [audienceName, "AUTO"], [`${audienceName} (${Date.now() % 100000})`, "AUTO"]] as const) {
+            try { ca = await create(name, type); usedType = `${type} as "${name}"`; break; } catch (e: any) { lastErr = e; }
+          }
+          if (!ca) throw lastErr;
           customAudience = ca.results?.[0]?.resourceName;
           if (customAudience) segments.unshift({ customAudience: { customAudience } });
         }
         if (!segments.length) return { content: [{ type: "text" as const, text: "No audience made: give search terms, sites or an in-market segment Google has." }], isError: true };
-        const au = await callGoogleApi(account.accessToken, `customers/${cleanId}/audiences:mutate`, "POST", {
-          operations: [{ create: { name: audienceName, description: "Made by the campaign engine (Demand Gen)", dimensions: [{ audienceSegments: { segments } }] } }],
-        }, loginCustomerId) as any;
+        let au: any = null; let auErr: any = null;
+        for (const name of [audienceName, `${audienceName} (${new Date().toISOString().slice(0, 10)})`, `${audienceName} (${Date.now() % 100000})`]) {
+          try {
+            au = await callGoogleApi(account.accessToken, `customers/${cleanId}/audiences:mutate`, "POST", {
+              operations: [{ create: { name, description: "Made by the campaign engine (Demand Gen)", dimensions: [{ audienceSegments: { segments } }] } }],
+            }, loginCustomerId);
+            break;
+          } catch (e: any) { auErr = e; if (!/DUPLICATE|already|exists|NAME/i.test(String(e?.message ?? e))) break; }
+        }
+        if (!au) throw auErr;
         const audience = au.results?.[0]?.resourceName as string | undefined;
         if (!audience) throw new Error("Google returned no audience");
         await callGoogleApi(account.accessToken, `customers/${cleanId}/adGroupCriteria:mutate`, "POST", {
           operations: [{ create: { adGroup: `customers/${cleanId}/adGroups/${adGroupId}`, status: "ENABLED", audience: { audience } } }],
         }, loginCustomerId);
-        return { content: [{ type: "text" as const, text: JSON.stringify({ audience_resource_name: audience, custom_audience: customAudience ?? null, search_terms: terms.length, urls: sites.length, in_market: found }) }] };
+        return { content: [{ type: "text" as const, text: JSON.stringify({ audience_resource_name: audience, custom_audience: customAudience ?? null, segment: usedType || null, search_terms: terms.length, urls: sites.length, in_market: found }) }] };
       } catch (e: any) {
         return { content: [{ type: "text" as const, text: formatApiError("Google Ads", e) }], isError: true };
       }

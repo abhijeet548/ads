@@ -74,7 +74,7 @@ export const SPEC_SCHEMAS = {
     campaignName: z.string().min(3).max(120),
     biddingStrategy: z.enum(["MAXIMIZE_CLICKS", "MAXIMIZE_CONVERSIONS", "TARGET_CPA"]),
     targetCpaMicros: z.number().int().positive().optional(),
-    locationIds: z.array(z.number().int()).min(1),
+    locationIds: z.array(z.number().int()).default([]),   // may be empty when PIN / project radius targeting covers the area
     adGroupName: z.string().min(2).max(100),
     adName: z.string().min(2).max(100),
     headlines: z.array(z.string()).min(1).max(5),

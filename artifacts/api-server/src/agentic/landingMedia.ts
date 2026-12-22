@@ -52,6 +52,7 @@ const crop = (bytes: Buffer, shape: Shape) =>
   sharp(bytes).rotate().resize(SHAPES[shape].w, SHAPES[shape].h, { fit: "cover", position: sharp.strategy.attention }).jpeg({ quality: 88 }).toBuffer();
 
 /** Saves a (cropped) picture as a Library file of this project, so the reviewer and the media guard see it. Reused on re-runs. */
+export async function storeImage(userId: string, project: string | null, name: string, buf: Buffer): Promise<string> { return store(userId, project, name, buf); }
 async function store(userId: string, project: string | null, name: string, buf: Buffer): Promise<string> {
   // Reuse only this project's own copy: two projects' sites often share the same photo files (gal-4.jpg), and a copy
   // tagged for another project is refused by the project check at build time.

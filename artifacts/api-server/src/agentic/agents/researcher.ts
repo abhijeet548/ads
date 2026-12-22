@@ -73,14 +73,18 @@ export async function runResearch(userId: string, brief: Brief, strategy: Strate
     if (names.length) out.warnings.push(`Google did not recognise these places (left out): ${names.join(", ")}`);
     if (!out.locationPlan.include.length) out.warnings.push(`No Google geo targets found for: ${brief.locations.join(", ")}`);
   } else if (def.research.googleGeo || def.research.googleKeywords) {
-    const geo = await callTool(ctx, "google_list_geo_targets", { locationNames: brief.locations });
+    // PIN codes are not Google places: they become a radius around each code (playbook pinRadiusKm), never dropped.
+    const pinCodes = [...new Set(brief.locations.map((x) => x.trim()).filter((x) => /^\d{6}$/.test(x)))];
+    if (pinCodes.length) { out.radiusPins = pinCodes; out.warnings.push(`PIN codes ${pinCodes.join(", ")}: Google Ads has no PIN-code places, so each is targeted as a radius around the code instead.`); }
+    const names = brief.locations.filter((x) => !pinCodes.includes(x.trim()));
+    const geo = names.length ? await callTool(ctx, "google_list_geo_targets", { locationNames: names }) : { ok: true, json: { geo_targets: [] }, text: "" };
     await log("google_list_geo_targets", { ok: geo.ok, result: geo.json ?? geo.text });
     if (geo.ok && geo.json) {
       out.geoTargets = ((geo.json as { geo_targets?: Research["geoTargets"] }).geo_targets ?? [])
         .filter((g) => g.criteria_id)
         .map((g) => ({ ...g, criteria_id: Number(g.criteria_id) }));
     }
-    if (out.geoTargets.length === 0) {
+    if (out.geoTargets.length === 0 && brief.locations.some((x) => !pinCodes.includes(x.trim()))) {
       // Free text like "10 km radius around Sector 27A, Mewla Maharajpur, Faridabad": try each part on its own,
       // the town / city (last part) first, and use the first place Google knows.
       const parts = [...new Set(brief.locations.flatMap((l) => l.replace(/^\s*\d+(\.\d+)?\s*(km|kms|kilometers?|mi|miles?)\s*(radius)?\s*(around|near|of|from)?\s*/i, "")
@@ -95,7 +99,7 @@ export async function runResearch(userId: string, brief: Brief, strategy: Strate
         }
       }
     }
-    if (out.geoTargets.length === 0) out.warnings.push(`No Google geo targets found for: ${brief.locations.join(", ")}`);
+    if (out.geoTargets.length === 0 && !pinCodes.length) out.warnings.push(`No Google geo targets found for: ${brief.locations.join(", ")}`);
   }
 
   if (def.research.googleKeywords) {

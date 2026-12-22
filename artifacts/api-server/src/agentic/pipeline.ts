@@ -17,6 +17,7 @@ import { BuildStepError, deriveValues, executeSteps } from "./agents/builder.js"
 import { proposalToSteps, runChangeAgent, type Proposal } from "./agents/change.js";
 import { diagnose } from "./agents/healer.js";
 import { findLandingMedia, fitImages, deriveImages, type Shape } from "./landingMedia.js";
+import { makeCreatives } from "./creatives.js";
 import { diffSnapshots, takeSnapshot, type Snapshot } from "./sync.js";
 import { knowledgeFor } from "./knowledge/store.js";
 import { addLlmCost, logEvent } from "./events.js";
@@ -168,11 +169,26 @@ export async function processJob(job: Job): Promise<void> {
             if (made.length) { nb = { ...nb, [field]: made }; done.push(`${made.length} ${shape === "tall" ? "vertical 9:16" : "portrait 4:5"} made from the project's photos`); }
           }
         }
+        // Team (22 Dec 2026): 4 creatives with the project's facts on the photo, in every shape, put before the plain photos.
+        const want = Number((def.defaults as { demandGen?: { creatives?: number } }).demandGen?.creatives ?? 0);
+        if (def.specKind === "google_demandgen" && want > 0 && !nb.creativesMade) {
+          const made = await makeCreatives(run.userId, project, nb, [...(nb.squareImageUrls ?? []), ...(nb.imageUrls ?? []), ...(nb.portraitImageUrls ?? [])], want).catch((e) => { void log("info", `Creatives not made: ${(e as Error).message}`); return null; });
+          if (made) {
+            const per = 5;   // Google: 20 images in all four shapes together
+            nb = { ...nb, creativesMade: true,
+              imageUrls: [...made.byShape.landscape, ...(nb.imageUrls ?? [])].slice(0, per),
+              squareImageUrls: [...made.byShape.square, ...(nb.squareImageUrls ?? [])].slice(0, per),
+              portraitImageUrls: [...made.byShape.portrait, ...(nb.portraitImageUrls ?? [])].slice(0, per),
+              tallImageUrls: [...made.byShape.tall, ...(nb.tallImageUrls ?? [])].slice(0, per) };
+            const f = made.facts;
+            done.push(`${made.byShape.square.length} creatives in all 4 sizes with "${[f.project, f.builder && `by ${f.builder}`, f.config, f.price, f.place].filter(Boolean).join(" · ")}" (check the text at review)`);
+          }
+        }
         if (!done.length) return cur;
         const note = `Photos fitted to Google's sizes (1200×628, 1200×1200, 960×1200, 1080×1920): ${done.join(", ")}. Saved in the Library; check them at review.`;
         await log("info", note);
         const fresh = await loadRun(run.id);
-        await updateRun(run.id, { brief: { ...(fresh.brief as object), imageUrls: nb.imageUrls, squareImageUrls: nb.squareImageUrls, portraitImageUrls: nb.portraitImageUrls, tallImageUrls: nb.tallImageUrls } as never });
+        await updateRun(run.id, { brief: { ...(fresh.brief as object), imageUrls: nb.imageUrls, squareImageUrls: nb.squareImageUrls, portraitImageUrls: nb.portraitImageUrls, tallImageUrls: nb.tallImageUrls, creativesMade: nb.creativesMade } as never });
         return nb;
       };
       const needsPicturesToPlan = def.requiredBriefFields.some(isAssetField);
@@ -211,7 +227,7 @@ export async function processJob(job: Job): Promise<void> {
       // A Google spec that needs place IDs cannot be written without one: stop now with the reason (fast), instead of
       // asking the AI for something it cannot do.
       if (run.platform === "google_ads" && def.research.googleGeo && /"locationIds": integer\[\]/.test(SPEC_GUIDE[def.specKind as keyof typeof SPEC_GUIDE] ?? "")
-        && !research.geoTargets.length && !research.locationPlan?.include.length) {
+        && !research.geoTargets.length && !research.locationPlan?.include.length && !research.radiusPins?.length && !(brief.projectRadiusKm && brief.sublocation)) {
         throw new FatalRunError(`Google does not know any of these places: ${brief.locations.join(", ")}. Give a city or area Google knows (for example "Faridabad"), then start it again.`);
       }
       // B1/B2/B5: real conversion data for the bidding choice.

@@ -50,6 +50,10 @@ export interface ProcessConfig {
   tightThemes?: boolean;
   /** Demand Gen / Display (spec.headlines): headline 1 = developer + project (team, 22 Dec 2026). */
   firstHeadlineBrand?: boolean;
+  /** Demand Gen audience: the user's own keywords / URLs / name first (brief.audienceKeywords, adGroupPlan, audienceUrls). */
+  audienceFromBrief?: boolean;
+  /** brief.projectRadiusKm around brief.sublocation, on the campaign ("10 km radius of the project"). */
+  projectRadius?: boolean;
   /** Team target CPA (Demand Gen "Conversions" goal), in the account currency. brief.targetCpa wins. */
   targetCpa?: { amount: number; currency: string };
   /** Radius in km around each PIN code Google cannot target as a place (research.radiusPins). */
@@ -153,6 +157,24 @@ export function applyProcess(config: ProcessConfig | undefined, brief: Brief, sp
     if (typeof spec.campaignName === "string") spec.campaignName = spec.campaignName.replace(re, `$1${amp}`);
     const reNote = new RegExp(`(^|[_\\s])${builder}(?=_)`, "g");
     for (let i = 0; i < notes.length; i++) notes[i] = notes[i].replace(reNote, `$1${amp}`);
+  }
+
+  if (config.audienceFromBrief && "audienceSearchTerms" in spec) {
+    // What the user typed is the audience; the AI's terms only fill up to Google's 50.
+    const norm = (t: string) => t.toLowerCase().replace(/\s+/g, " ").trim();
+    const user = [...(brief.audienceKeywords ?? []), ...(brief.adGroupPlan ?? []).flatMap((g) => g.keywords), ...(brief.extraKeywords ?? [])].map(norm).filter((t) => t.length >= 2 && t.length <= 80);
+    const terms = [...new Set([...user, ...((spec.audienceSearchTerms as string[]) ?? []).map(norm)])].slice(0, 50);
+    const urlKey = (u: string) => u.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/+$/, "");
+    const urls = [...new Map([...(brief.audienceUrls ?? []), ...((spec.audienceUrls as string[]) ?? [])].map((u) => [urlKey(u), u.trim()])).values()].filter((u) => urlKey(u).length >= 4).slice(0, 20);
+    spec.audienceSearchTerms = terms; spec.audienceUrls = urls;
+    spec.audienceName = (brief.audienceName ?? spec.adGroupName ?? "").trim() || undefined;
+    if (user.length || brief.audienceUrls?.length) notes.push(`Audience "${spec.audienceName}": ${new Set(user).size} of your keywords + ${terms.length - new Set(user).size} added, ${urls.length} website(s); people who searched these terms or browse these sites`);
+  }
+
+  if (config.projectRadius && brief.projectRadiusKm && brief.sublocation) {
+    spec.radiusAddresses = [brief.sublocation];
+    spec.projectRadiusKm = brief.projectRadiusKm;
+    notes.push(`${brief.projectRadiusKm} km radius around the project (${brief.sublocation}) added to the locations`);
   }
 
   if (config.firstHeadlineBrand && Array.isArray(spec.headlines)) {

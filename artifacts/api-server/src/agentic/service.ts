@@ -5,7 +5,7 @@ import { randomUUID } from "crypto";
 import { db, pool, agentBatches, agentRuns, agentApprovals, type AgentRun } from "@workspace/db";
 import { and, eq, inArray, notInArray } from "drizzle-orm";
 import { listWorkspaceAccounts, normId } from "./chat/scope.js";
-import { BriefSchema, fillBriefAliases, type Brief, type PlaybookDefinition } from "./types.js";
+import { BriefSchema, discoveryNumber, fillBriefAliases, type Brief, type PlaybookDefinition } from "./types.js";
 import { enqueue, enqueueMany } from "./queue.js";
 import { getActivePlaybook, resolvePlaybookKey } from "./playbooks/store.js";
 import { missingBriefFields } from "./agents/validator.js";
@@ -42,7 +42,8 @@ export function briefFingerprint(b: Partial<Brief>, typeKey: string, platform: s
   const norm = (s: unknown) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   // Demand Gen types 1/2/3 (brand / brokers / nri) for the same project are separate campaigns, and so are campaigns
   // the user names differently (audienceName = the user's campaign / audience name).
-  const extra = [b.audienceType && b.audienceType !== "brand" ? b.audienceType : "", norm(b.audienceName)].filter(Boolean).join("+");
+  const n = /demand/i.test(typeKey) ? discoveryNumber(b) : null;
+  const extra = [b.audienceType && b.audienceType !== "brand" ? b.audienceType : "", norm(b.campaignName), norm(b.audienceName), n ? `dg${n}` : ""].filter(Boolean).join("+");
   return [acct, typeKey, norm(b.businessName), norm(b.product), (b.locations ?? []).map(norm).sort().join(","), ...(extra ? [extra] : [])].join("|");
 }
 
@@ -94,7 +95,7 @@ async function preSubmitChecks(userId: string, items: { index: number; brief: Br
     const want = keyWords(x.brief.product);
     // Only campaigns that came from the ad account (made outside the Factory); Factory runs are matched exactly above.
     const twin = want.length ? existing.find((e) => e.kind === "import" && e.adAccountId === x.brief.adAccountId && e.campaignType === x.key && e.platform === x.platform
-      && !(x.brief.audienceName && keyWords(String((e.entities as any)?.importedName ?? "")).join(" ") !== keyWords(x.brief.audienceName).join(" "))
+      && !((x.brief.campaignName ?? x.brief.audienceName) && keyWords(String((e.entities as any)?.importedName ?? "")).join(" ") !== keyWords(x.brief.campaignName ?? x.brief.audienceName).join(" "))
       && (() => { const have = new Set(keyWords(String((e.entities as any)?.importedName ?? (e.brief as any)?.businessName ?? ""))); return want.every((w) => have.has(w)); })()) : undefined;
     if (twin) add(x.index, `Looks like an existing campaign in this account: "${(twin.brief as any)?.businessName}" (run ${twin.id.slice(0, 8)}). Edit or optimise that one; if you really want a separate campaign, set allowDuplicate = yes.`);
   }

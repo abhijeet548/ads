@@ -1,4 +1,5 @@
-import type { Brief } from "../types.js";
+
+import { discoveryNumber, type Brief } from "../types.js";
 import type { Research } from "./researcher.js";
 import { defaultNegatives } from "../playbooks/presets.js";
 import { kwKey, kwSingKey, singular } from "./kwKey.js";
@@ -54,6 +55,10 @@ export interface ProcessConfig {
   audienceFromBrief?: boolean;
   /** Demand Gen audience types (team doc "Audience for demand"): brief.audienceType picks one; text and lists live in the playbook. */
   audienceTypes?: Record<string, AudienceTypeConfig>;
+  /** Type by campaign number when the brief gives none: number n → cycle[(n-1) % length]. */
+  audienceTypeCycle?: string[];
+  /** brief.campaignName (and adGroupName) are used exactly as the user gave them. */
+  exactNames?: boolean;
   /** brief.projectRadiusKm around brief.sublocation, on the campaign ("10 km radius of the project"). */
   projectRadius?: boolean;
   /** Team target CPA (Demand Gen "Conversions" goal), in the account currency. brief.targetCpa wins. */
@@ -183,10 +188,22 @@ export function applyProcess(config: ProcessConfig | undefined, brief: Brief, sp
     for (let i = 0; i < notes.length; i++) notes[i] = notes[i].replace(reNote, `$1${amp}`);
   }
 
+  if (config.exactNames && brief.campaignName?.trim()) {
+    // Team: "campaign, ad group and audience name must be exactly …": the user's name is used as given.
+    const n = brief.campaignName.trim();
+    spec.campaignName = n;
+    if ("adGroupName" in spec) spec.adGroupName = (brief.adGroupName ?? n).trim().slice(0, 100);
+    notes.push(`Names exactly as given: campaign "${n}"${"adGroupName" in spec ? `, ad group "${spec.adGroupName}"` : ""}`);
+  }
+
   if (config.audienceFromBrief && "audienceSearchTerms" in spec) {
     // Type 1 brand (default) / 2 brokers' apps + in-market / 3 NRI: what goes in comes from the playbook (audienceTypes).
     const norm = (t: string) => t.toLowerCase().replace(/\s+/g, " ").trim();
-    const typeKey = brief.audienceType ?? "brand";
+    // No type given: the number in the name picks it (team: 1/4/7 brand, 2/5/8 brokers, 3/6/9 nri; playbook audienceTypeCycle).
+    const num = discoveryNumber(brief, [String(spec.campaignName ?? ""), String(spec.adGroupName ?? "")]);
+    const cycle = config.audienceTypeCycle ?? [];
+    const typeKey = brief.audienceType ?? (num && cycle.length ? cycle[(num - 1) % cycle.length] : undefined) ?? "brand";
+    if (!brief.audienceType && num && cycle.length) notes.push(`Discovery ${num} → audience type ${(num - 1) % cycle.length + 1} (${typeKey}), as the team's series 1/4/7, 2/5/8, 3/6/9`);
     const type: AudienceTypeConfig = config.audienceTypes?.[typeKey] ?? { label: "Brand keywords + project URLs", brandKeywords: true, urls: true };
     // A type with no keywords and no URLs (brokers' apps) takes none from the brief either.
     const own = type.brandKeywords || type.termTemplates?.length ? (brief.audienceKeywords ?? []).map(norm) : [];
@@ -208,7 +225,7 @@ export function applyProcess(config: ProcessConfig | undefined, brief: Brief, sp
     spec.audienceSearchTerms = terms; spec.audienceUrls = urls;
     spec.audienceApps = apps; spec.audienceInMarket = type.inMarket ?? [];
     spec.audienceType = typeKey;
-    spec.audienceName = (brief.audienceName ?? spec.adGroupName ?? "").trim() || undefined;
+    spec.audienceName = (brief.audienceName ?? brief.campaignName ?? spec.adGroupName ?? "").trim() || undefined;
     const nUser = new Set(user).size;
     notes.push(`Audience "${spec.audienceName}" (${type.label}): ${[
       terms.length && `${terms.length} search terms${nUser ? ` (${nUser} yours first)` : ""}`,

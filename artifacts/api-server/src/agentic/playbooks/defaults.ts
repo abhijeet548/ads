@@ -381,6 +381,9 @@ const googleDemandGen: PlaybookDefinition = {
     process: {
       appliesTo: "real_estate", firstHeadlineBrand: true, targetCpa: { amount: 400, currency: "INR" }, audienceFromBrief: true, pinRadiusKm: 5, projectRadius: true,
       // Team doc "Audience for demand" (22 Dec 2026): brief.audienceType picks one per campaign (default brand).
+      // Team (22 Dec 2026): Discovery 1, 4, 7 = type 1; 2, 5, 8 = type 2; 3, 6, 9 = type 3 (each campaign gets its own new audience, same content).
+      audienceTypeCycle: ["brand", "brokers", "nri"],
+      exactNames: true,
       audienceTypes: {
         brand: { label: "Discovery type 1: brand keywords + project URLs", brandKeywords: true, urls: true, inMarket: ["Residential Properties"] },
         brokers: {

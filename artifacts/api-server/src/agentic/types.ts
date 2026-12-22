@@ -134,6 +134,9 @@ export const BriefSchema = z.object({
   extraKeywords: z.preprocess(strList, z.array(z.string().min(1).max(80)).max(300).optional()),
   // Only when the user says so: build only the user's keywords, no close variants added by the engine.
   onlyUserKeywords: z.preprocess((v) => typeof v === "string" ? (v.trim() === "" ? undefined : /^(y|yes|true|1|haan|ha)$/i.test(v.trim())) : v, z.boolean().optional()),
+  // The user's exact campaign name (Demand Gen: also the ad group and audience name unless those are given separately).
+  campaignName: z.string().min(2).max(120).optional(),
+  adGroupName: z.string().min(2).max(100).optional(),
   // Demand Gen audience as the user gave it (team, 22 Dec 2026): the custom segment uses THESE first, under THIS name.
   audienceName: z.string().min(1).max(200).optional(),
   audienceKeywords: z.preprocess(strList, z.array(z.string().min(2).max(80)).max(100).optional()),
@@ -155,6 +158,18 @@ export const BriefSchema = z.object({
 });
 export type Brief = z.infer<typeof BriefSchema>;
 
+/**
+ * The campaign's number in the team's Demand Gen series ("…_demand_05", "discovery 5", "DG 5"), from the audience name,
+ * the notes or the product; null when none. Team rule: 1, 4, 7 = type 1; 2, 5, 8 = type 2; 3, 6, 9 = type 3.
+ */
+export function discoveryNumber(b: { campaignName?: string | null; audienceName?: string | null; notes?: string | null; product?: string | null }, extra: string[] = []): number | null {
+  for (const t of [b.campaignName, b.audienceName, ...extra, b.notes, b.product]) {
+    const m = String(t ?? "").match(/(?:demand|discovery|dg)[\s_-]*(?:gen[\s_-]*)?(?:type[\s_-]*)?0*(\d{1,2})(?!\d)/i);
+    if (m && Number(m[1]) > 0) return Number(m[1]);
+  }
+  return null;
+}
+
 /** Sheets often have only "Builder" / "Project name" columns: use them for the required businessName / product. */
 export function fillBriefAliases<T>(raw: T): T {
   if (!raw || typeof raw !== "object") return raw;
@@ -169,6 +184,7 @@ export function fillBriefAliases<T>(raw: T): T {
   if (empty(b.extraKeywords) && !empty(b.keywords)) { b.extraKeywords = b.keywords; delete b.keywords; }
   for (const k of ["audienceTerms", "audienceSearchTerms", "customSegmentKeywords", "segmentKeywords"]) if (empty(b.audienceKeywords) && !empty(b[k])) { b.audienceKeywords = b[k]; delete b[k]; }
   for (const k of ["urls", "audienceUrl", "competitorUrls", "segmentUrls", "websites"]) if (empty(b.audienceUrls) && !empty(b[k])) { b.audienceUrls = b[k]; delete b[k]; }
+  for (const k of ["campaign", "campaign_name", "campaignTitle"]) if (empty(b.campaignName) && !empty(b[k]) && typeof b[k] === "string") { b.campaignName = b[k]; delete b[k]; }
   for (const k of ["discoveryType", "audienceKind", "demandGenType", "discovery"]) if (empty(b.audienceType) && !empty(b[k])) { b.audienceType = b[k]; delete b[k]; }
   for (const k of ["radiusKm", "radius"]) if (empty(b.projectRadiusKm) && !empty(b[k])) { b.projectRadiusKm = typeof b[k] === "string" ? String(b[k]).match(/\d+(\.\d+)?/)?.[0] : b[k]; delete b[k]; }
   return raw;

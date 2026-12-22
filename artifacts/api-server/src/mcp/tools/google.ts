@@ -12,6 +12,23 @@ import { decryptAccountTokens } from "../../lib/tokenCrypto.js";
 import { accountCurrency } from "../currency.js";
 
 /** Google Ads API version. v20 was sunset June 2026; keep this current (see docs/AGENTIC_ENGINE.md). */
+/** Demand Gen button texts Google accepts; anything else is mapped to the nearest one, or left out (automatic). */
+const DG_CTAS = ["Learn more", "Book now", "Contact us", "Get quote", "Apply now", "Sign up", "Download", "Shop now", "Subscribe", "See more", "Visit site", "Get offer", "Call now", "Order now", "Start now", "Watch more"];
+export function demandGenCta(text?: string): string | undefined {
+  const t = (text ?? "").trim().toLowerCase();
+  if (!t) return undefined;
+  const exact = DG_CTAS.find((c) => c.toLowerCase() === t);
+  if (exact) return exact;
+  if (/book|visit|schedule|appointment/.test(t)) return "Book now";
+  if (/enquir|inquir|contact|call back|talk|whatsapp/.test(t)) return "Contact us";
+  if (/quote|price|cost/.test(t)) return "Get quote";
+  if (/offer|deal/.test(t)) return "Get offer";
+  if (/call/.test(t)) return "Call now";
+  if (/register|sign/.test(t)) return "Sign up";
+  if (/know|more|explore|discover|detail/.test(t)) return "Learn more";
+  return undefined;
+}
+
 export const GOOGLE_ADS_API_VERSION = process.env.GOOGLE_ADS_API_VERSION ?? "v26";
 
 async function getGoogleAccount(userId: string) {
@@ -1875,6 +1892,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         const cleanId = (customerId ?? account.googleCustomerId ?? "").replace(/-/g, "");
         if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
+        const cta = demandGenCta(callToActionText);
         const ad: Record<string, any> = {
           name: adName,
           finalUrls: [finalUrl],
@@ -1888,12 +1906,18 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
             ...(portraitMarketingImageAssets.length ? { portraitMarketingImages: portraitMarketingImageAssets.slice(0, Math.max(0, 20 - marketingImageAssets.length - squareMarketingImageAssets.length)).map((a) => ({ asset: a })) } : {}),
             ...(tallPortraitMarketingImageAssets.length ? { tallPortraitMarketingImages: tallPortraitMarketingImageAssets.slice(0, Math.max(0, 20 - marketingImageAssets.length - squareMarketingImageAssets.length - portraitMarketingImageAssets.length)).map((a) => ({ asset: a })) } : {}),
             logoImages: logoImageAssets.map((a) => ({ asset: a })),
-            ...(callToActionText ? { callToActionText } : {}),
+            ...(cta ? { callToActionText: cta } : {}),
           },
         };
-        const res = await callGoogleApi(account.accessToken, `customers/${cleanId}/adGroupAds:mutate`, "POST", {
-          operations: [{ create: { adGroup: `customers/${cleanId}/adGroups/${adGroupId}`, status: "ENABLED", ad } }],
-        }, loginCustomerId) as any;
+        const send = (body: any) => callGoogleApi(account.accessToken, `customers/${cleanId}/adGroupAds:mutate`, "POST", {
+          operations: [{ create: { adGroup: `customers/${cleanId}/adGroups/${adGroupId}`, status: "ENABLED", ad: body } }],
+        }, loginCustomerId) as Promise<any>;
+        // Google takes only its own button texts; if it still refuses, the ad is made with the automatic button.
+        const res = await send(ad).catch((e: any) => {
+          if (!cta || !/CALL_TO_ACTION/i.test(String(e?.message ?? e))) throw e;
+          delete ad.demandGenMultiAssetAd.callToActionText;
+          return send(ad);
+        });
         const rn = res.results?.[0]?.resourceName as string | undefined;
         return { content: [{ type: "text" as const, text: JSON.stringify({ ad_resource_name: rn, ad_id: rn?.split("~").pop() }) }] };
       } catch (e: any) {
@@ -1904,16 +1928,17 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
 
   server.tool(
     "google_create_demandgen_audience",
-    "Create the audience of a Demand Gen ad group and attach it: a custom segment of people who search these terms or browse these sites, plus optional in-market segments found by name (e.g. 'Residential Properties'). Reach widens only through the terms you give; nothing is switched on.",
+    "Create the audience of a Demand Gen ad group and attach it: a custom segment of people who search these terms, browse these sites or use these apps, plus optional in-market segments found by name (e.g. 'Residential Properties'). Reach widens only through the terms you give; nothing is switched on.",
     {
       customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       adGroupId: z.string().describe("Demand Gen ad group ID"),
       audienceName: z.string().max(200).optional().describe("Name for the audience and its custom segment, e.g. the name the user gave"),
       searchTerms: z.array(z.string().min(2).max(80)).max(50).default([]).describe("What the target people search on Google (project names, competitor projects, '3 bhk flats in faridabad' …)"),
       urls: z.array(z.string().min(4).max(200)).max(50).default([]).describe("Sites the target people browse (portal or competitor pages)"),
+      apps: z.array(z.string().min(3).max(150)).max(100).default([]).describe("Apps the target people use: Android package names, e.g. 'com.timesgroup.magicbricks' (text after ' - ' is dropped)"),
       inMarket: z.array(z.string().min(3).max(80)).max(5).default([]).describe("In-market segment names to add when Google has them, e.g. 'Residential Properties'"),
     },
-    async ({ customerId, adGroupId, audienceName: givenName, searchTerms, urls, inMarket }) => {
+    async ({ customerId, adGroupId, audienceName: givenName, searchTerms, urls, apps, inMarket }) => {
       const audienceName = (givenName ?? "").trim() || `Demand Gen audience ${adGroupId}`;
       const account = await getGoogleAccount(auth.userId);
       if (!account) return noAccount();
@@ -1936,11 +1961,13 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         }
         const terms = [...new Set(searchTerms.map((t) => t.trim().toLowerCase()).filter(Boolean))];
         const sites = [...new Set(urls.map((u) => u.trim()).filter(Boolean))];
+        // "com.timesgroup.magicbricks - MagicBricks …" → "com.timesgroup.magicbricks"; only real package names are kept.
+        const appIds = [...new Set(apps.map((a) => a.split(/\s+[-–]\s+|\s/)[0].trim()).filter((a) => /^[A-Za-z][\w]*(\.[\w]+)+$/.test(a)))];
         let customAudience: string | undefined; let usedType = "";
-        if (terms.length || sites.length) {
+        if (terms.length || sites.length || appIds.length) {
           // SEARCH = "People who searched for any of these terms on Google" (+ "people who browse websites similar to" the URLs),
           // as the team sets it by hand; the name is the one the user gave (a number is added only if Google says it is taken).
-          const members = [...terms.map((keyword) => ({ memberType: "KEYWORD", keyword })), ...sites.map((url) => ({ memberType: "URL", url }))];
+          const members = [...terms.map((keyword) => ({ memberType: "KEYWORD", keyword })), ...sites.map((url) => ({ memberType: "URL", url })), ...appIds.map((app) => ({ memberType: "APP", app }))];
           const create = (name: string, type: string) => callGoogleApi(account.accessToken, `customers/${cleanId}/customAudiences:mutate`, "POST", {
             operations: [{ create: { name, type, status: "ENABLED", members } }],
           }, loginCustomerId) as Promise<any>;
@@ -1968,7 +1995,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         await callGoogleApi(account.accessToken, `customers/${cleanId}/adGroupCriteria:mutate`, "POST", {
           operations: [{ create: { adGroup: `customers/${cleanId}/adGroups/${adGroupId}`, status: "ENABLED", audience: { audience } } }],
         }, loginCustomerId);
-        return { content: [{ type: "text" as const, text: JSON.stringify({ audience_resource_name: audience, custom_audience: customAudience ?? null, segment: usedType || null, search_terms: terms.length, urls: sites.length, in_market: found }) }] };
+        return { content: [{ type: "text" as const, text: JSON.stringify({ audience_resource_name: audience, custom_audience: customAudience ?? null, segment: usedType || null, search_terms: terms.length, urls: sites.length, apps: appIds.length, in_market: found }) }] };
       } catch (e: any) {
         return { content: [{ type: "text" as const, text: formatApiError("Google Ads", e) }], isError: true };
       }

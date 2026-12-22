@@ -138,6 +138,12 @@ export const BriefSchema = z.object({
   audienceName: z.string().min(1).max(200).optional(),
   audienceKeywords: z.preprocess(strList, z.array(z.string().min(2).max(80)).max(100).optional()),
   audienceUrls: z.preprocess(strList, z.array(z.string().min(4).max(300)).max(50).optional()),
+  // Demand Gen audience type (team doc "Audience for demand"): 1 brand keywords + URLs, 2 brokers' apps + in-market, 3 NRI keywords + URLs.
+  audienceType: z.preprocess((v) => {
+    if (v == null || (typeof v === "string" && !v.trim())) return undefined;
+    const t = String(v).toLowerCase();
+    return /nri|3/.test(t) ? "nri" : /broker|app|market|2/.test(t) ? "brokers" : /brand|1/.test(t) ? "brand" : t;
+  }, z.enum(["brand", "brokers", "nri"]).optional()),
   // "10 km radius of the project's location": a radius around brief.sublocation (Demand Gen / Search, on the campaign).
   projectRadiusKm: z.coerce.number().min(1).max(50).optional(),
   // Set by the engine once its creatives (photo + project name, configuration, price) are in the image lists.
@@ -163,6 +169,7 @@ export function fillBriefAliases<T>(raw: T): T {
   if (empty(b.extraKeywords) && !empty(b.keywords)) { b.extraKeywords = b.keywords; delete b.keywords; }
   for (const k of ["audienceTerms", "audienceSearchTerms", "customSegmentKeywords", "segmentKeywords"]) if (empty(b.audienceKeywords) && !empty(b[k])) { b.audienceKeywords = b[k]; delete b[k]; }
   for (const k of ["urls", "audienceUrl", "competitorUrls", "segmentUrls", "websites"]) if (empty(b.audienceUrls) && !empty(b[k])) { b.audienceUrls = b[k]; delete b[k]; }
+  for (const k of ["discoveryType", "audienceKind", "demandGenType", "discovery"]) if (empty(b.audienceType) && !empty(b[k])) { b.audienceType = b[k]; delete b[k]; }
   for (const k of ["radiusKm", "radius"]) if (empty(b.projectRadiusKm) && !empty(b[k])) { b.projectRadiusKm = typeof b[k] === "string" ? String(b[k]).match(/\d+(\.\d+)?/)?.[0] : b[k]; delete b[k]; }
   return raw;
 }

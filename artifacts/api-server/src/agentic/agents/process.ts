@@ -52,6 +52,8 @@ export interface ProcessConfig {
   firstHeadlineBrand?: boolean;
   /** Demand Gen audience: the user's own keywords / URLs / name first (brief.audienceKeywords, adGroupPlan, audienceUrls). */
   audienceFromBrief?: boolean;
+  /** Demand Gen audience types (team doc "Audience for demand"): brief.audienceType picks one; text and lists live in the playbook. */
+  audienceTypes?: Record<string, AudienceTypeConfig>;
   /** brief.projectRadiusKm around brief.sublocation, on the campaign ("10 km radius of the project"). */
   projectRadius?: boolean;
   /** Team target CPA (Demand Gen "Conversions" goal), in the account currency. brief.targetCpa wins. */
@@ -72,6 +74,28 @@ const nameSlug = (s: string) =>
   s.normalize("NFKD").replace(/[^\w\s&-]/g, " ").trim().toLowerCase().replace(/\s*&\s*/g, "&").replace(/[\s-]+/g, "_").replace(/_+/g, "_").replace(/^_|_$/g, "");
 
 const vertical = (b: Brief) => (b.vertical ?? "").toLowerCase().replace(/[\s-]/g, "_");
+
+export interface AudienceTypeConfig {
+  label: string;
+  /** Use the user's brand keywords (audienceKeywords / adGroupPlan / extraKeywords) and the AI's audienceSearchTerms. */
+  brandKeywords?: boolean;
+  /** Search terms made from these templates ({project}, {builder}, {city}, {typology}); for NRI. */
+  termTemplates?: string[];
+  /** Keep only AI terms matching this (case-insensitive regex), e.g. NRI intent. */
+  aiTermsMatch?: string;
+  /** Use the project's URLs (brief.audienceUrls + the AI's audienceUrls). */
+  urls?: boolean;
+  /** Apps by country of the ad locations ("IN", "AE", …; "default" when none matches). */
+  apps?: Record<string, string[]>;
+  inMarket?: string[];
+}
+
+/** Country the ads are shown in, from the brief's places (only what the playbook's app lists need). */
+function adCountry(brief: Brief): string {
+  const t = [...(brief.locations ?? []), brief.currency ?? ""].join(" ").toLowerCase();
+  if (/\b(dubai|uae|united arab emirates|abu dhabi|sharjah|ajman|ras al khaimah|aed)\b/.test(t)) return "AE";
+  return "IN";
+}
 
 export function applyProcess(config: ProcessConfig | undefined, brief: Brief, specIn: unknown, research?: Research | null): { spec: unknown; notes: string[] } {
   if (!config || !specIn || typeof specIn !== "object") return { spec: specIn, notes: [] };
@@ -160,15 +184,38 @@ export function applyProcess(config: ProcessConfig | undefined, brief: Brief, sp
   }
 
   if (config.audienceFromBrief && "audienceSearchTerms" in spec) {
-    // What the user typed is the audience; the AI's terms only fill up to Google's 50.
+    // Type 1 brand (default) / 2 brokers' apps + in-market / 3 NRI: what goes in comes from the playbook (audienceTypes).
     const norm = (t: string) => t.toLowerCase().replace(/\s+/g, " ").trim();
-    const user = [...(brief.audienceKeywords ?? []), ...(brief.adGroupPlan ?? []).flatMap((g) => g.keywords), ...(brief.extraKeywords ?? [])].map(norm).filter((t) => t.length >= 2 && t.length <= 80);
-    const terms = [...new Set([...user, ...((spec.audienceSearchTerms as string[]) ?? []).map(norm)])].slice(0, 50);
+    const typeKey = brief.audienceType ?? "brand";
+    const type: AudienceTypeConfig = config.audienceTypes?.[typeKey] ?? { label: "Brand keywords + project URLs", brandKeywords: true, urls: true };
+    // A type with no keywords and no URLs (brokers' apps) takes none from the brief either.
+    const own = type.brandKeywords || type.termTemplates?.length ? (brief.audienceKeywords ?? []).map(norm) : [];
+    const brandUser = type.brandKeywords ? [...(brief.adGroupPlan ?? []).flatMap((g) => g.keywords), ...(brief.extraKeywords ?? [])].map(norm) : [];
+    const city = (brief.sublocation ?? "").split(",").map((x) => x.trim()).filter(Boolean).pop()
+      ?? (brief.locations ?? []).find((x) => !/^\d{6}$/.test(x.trim()) && !/radius/i.test(x)) ?? "";
+    const fill = (t: string) => t.replace(/\{project\}/g, brief.projectName ?? brief.product ?? "").replace(/\{builder\}/g, brief.builderName ?? brief.businessName ?? "")
+      .replace(/\{city\}/g, city).replace(/\{typology\}/g, (brief.typology ?? "").split(/[,&]/)[0].trim());
+    const templ = (type.termTemplates ?? []).filter((t) => !/\{city\}/.test(t) || city).map(fill).map(norm);
+    const re = type.aiTermsMatch ? new RegExp(type.aiTermsMatch, "i") : null;
+    const ai = type.brandKeywords || re ? ((spec.audienceSearchTerms as string[]) ?? []).map(norm).filter((t) => !re || re.test(t)) : [];
+    const user = [...own, ...brandUser].filter((t) => t.length >= 2 && t.length <= 80);
+    const terms = [...new Set([...user, ...templ, ...ai].filter((t) => t.length >= 2 && t.length <= 80))].slice(0, 50);
     const urlKey = (u: string) => u.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/+$/, "");
-    const urls = [...new Map([...(brief.audienceUrls ?? []), ...((spec.audienceUrls as string[]) ?? [])].map((u) => [urlKey(u), u.trim()])).values()].filter((u) => urlKey(u).length >= 4).slice(0, 20);
+    const urlsIn = type.urls ? [...(brief.audienceUrls ?? []), ...((spec.audienceUrls as string[]) ?? [])] : [];
+    const urls = [...new Map(urlsIn.map((u) => [urlKey(u), u.trim()])).values()].filter((u) => urlKey(u).length >= 4).slice(0, 20);
+    const country = adCountry(brief);
+    const apps = type.apps ? (type.apps[country] ?? type.apps.default ?? []) : [];
     spec.audienceSearchTerms = terms; spec.audienceUrls = urls;
+    spec.audienceApps = apps; spec.audienceInMarket = type.inMarket ?? [];
+    spec.audienceType = typeKey;
     spec.audienceName = (brief.audienceName ?? spec.adGroupName ?? "").trim() || undefined;
-    if (user.length || brief.audienceUrls?.length) notes.push(`Audience "${spec.audienceName}": ${new Set(user).size} of your keywords + ${terms.length - new Set(user).size} added, ${urls.length} website(s); people who searched these terms or browse these sites`);
+    const nUser = new Set(user).size;
+    notes.push(`Audience "${spec.audienceName}" (${type.label}): ${[
+      terms.length && `${terms.length} search terms${nUser ? ` (${nUser} yours first)` : ""}`,
+      urls.length && `${urls.length} website(s)`,
+      apps.length && `${apps.length} apps (${country === "AE" ? "Dubai" : "India"} list)`,
+      type.inMarket?.length && `in-market ${type.inMarket.join(", ")}`,
+    ].filter(Boolean).join(", ") || "nothing to add"}`);
   }
 
   if (config.projectRadius && brief.projectRadiusKm && brief.sublocation) {

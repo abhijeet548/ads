@@ -1,6 +1,7 @@
 import type { Brief } from "../types.js";
 import type { Research } from "./researcher.js";
 import { defaultNegatives } from "../playbooks/presets.js";
+import { kwKey, kwSingKey, singular } from "./kwKey.js";
 
 /**
  * Trainer process layer: the team's fixed way of building a campaign, applied by CODE after the AI writes the spec
@@ -40,6 +41,13 @@ export interface ProcessConfig {
    * {project}_{location}. Keywords with any other word (amenities, 2 bhk, price …) stay where the AI put them.
    */
   themeSplit?: boolean;
+  /**
+   * Tight theming (trainer sheet, 22 Dec 2026): one search intent per ad group. Each name form of the brand is its own
+   * group ("l&t aravista price" → l&t_aravista_price, "aravista price" → aravista_price, "lnt aravista" → lnt_aravista);
+   * a keyword whose theme word is not the group's ("cost" in the price group, "clubhouse" in amenities) moves to its own
+   * group; the same keyword in singular and plural is kept once (singular). The user's own keywords never move.
+   */
+  tightThemes?: boolean;
   /** Radius in km around each PIN code Google cannot target as a place (research.radiusPins). */
   pinRadiusKm?: number;
   /** Price + promotion assets from the AI's priceItems / promotion, kept only when every amount is in the sources. */
@@ -50,6 +58,10 @@ export interface ProcessConfig {
 
 export const slug = (s: string) =>
   s.normalize("NFKD").replace(/[^\w\s-]/g, " ").trim().toLowerCase().replace(/[\s-]+/g, "_").replace(/_+/g, "_").replace(/^_|_$/g, "");
+
+/** Like slug, but keeps "&" ("L&T" → "l&t"): used for names only, never for matching. */
+const nameSlug = (s: string) =>
+  s.normalize("NFKD").replace(/[^\w\s&-]/g, " ").trim().toLowerCase().replace(/\s*&\s*/g, "&").replace(/[\s-]+/g, "_").replace(/_+/g, "_").replace(/^_|_$/g, "");
 
 const vertical = (b: Brief) => (b.vertical ?? "").toLowerCase().replace(/[\s-]/g, "_");
 
@@ -78,10 +90,14 @@ export function applyProcess(config: ProcessConfig | undefined, brief: Brief, sp
     const byName = new Map<string, any>();
     const merged: string[] = [];
     for (const g of [...groups]) {
-      let theme = slug(String(g.name ?? ""));
+      const raw = slug(String(g.name ?? ""));
+      // Tight theming keeps the brand form the name already has (aravista_price, lnt_aravista); otherwise builder_project_theme.
+      const keepForm = config.tightThemes && projectOnly && !raw.startsWith(base) && hasSeq(tok(raw), projectOnly.split("_"));
+      let theme = raw;
       for (const w of [base, builder, projectOnly]) if (w && (theme === w || theme.startsWith(w + "_"))) theme = theme.slice(w.length).replace(/^_/, "");
       theme = theme.replace(/^(ad_?group|group)_?\d*_?/, "").replace(/_\d+$/, "");
-      const name = (theme && !["core", "brand", "main", "general", "generic"].includes(theme) ? `${base}_${theme}` : base).slice(0, 100);
+      const name = (keepForm ? raw.replace(/_\d+$/, "")
+        : theme && !["core", "brand", "main", "general", "generic"].includes(theme) ? `${base}_${theme}` : base).slice(0, 100);
       const first = byName.get(name);
       if (first && first !== g) {
         for (const k of g.keywords ?? []) if (!first.keywords.some((x: any) => String(x.text).toLowerCase() === String(k.text).toLowerCase())) first.keywords.push(k);
@@ -117,6 +133,22 @@ export function applyProcess(config: ProcessConfig | undefined, brief: Brief, sp
   if (config.themeSplit && builder && projectOnly && groups.length) {
     const moved = themeSplitBrand(groups, brief, builder, projectOnly, base);
     if (moved.length) notes.push(`Brand keywords re-grouped by theme (team rule T11): ${moved.slice(0, 12).join("; ")}${moved.length > 12 ? " …" : ""}`);
+  }
+
+  if (config.tightThemes && projectOnly && groups.length) {
+    const r = tightenThemes(groups, brief, projectOnly);
+    if (r.dupes.length) notes.push(`Singular + plural of the same keyword kept once (Google matches both): ${r.dupes.slice(0, 12).join("; ")}${r.dupes.length > 12 ? " …" : ""}`);
+    if (r.moved.length) notes.push(`Tight theming, one search intent per ad group (team rule T15): ${r.moved.slice(0, 15).join("; ")}${r.moved.length > 15 ? " …" : ""}. New groups start with the ads of the group they came from: check their theme headlines at review.`);
+  }
+
+  // Names keep "&" from the builder's name as the team writes it (L&T → l&t_aravista_price, not l_t_aravista_price).
+  const amp = nameSlug(brief.builderName ?? brief.businessName ?? "");
+  if (config.adGroupPrefix && builder && amp !== builder && amp.replace(/&/g, "_") === builder) {
+    const re = new RegExp(`(^|_)${builder}(?=_|$)`, "g");
+    for (const g of groups) if (typeof g.name === "string") g.name = g.name.replace(re, `$1${amp}`);
+    if (typeof spec.campaignName === "string") spec.campaignName = spec.campaignName.replace(re, `$1${amp}`);
+    const reNote = new RegExp(`(^|[_\\s])${builder}(?=_)`, "g");
+    for (let i = 0; i < notes.length; i++) notes[i] = notes[i].replace(reNote, `$1${amp}`);
   }
 
   if (config.biddingStrategy && spec.biddingStrategy && spec.biddingStrategy !== config.biddingStrategy) {
@@ -301,4 +333,80 @@ function priceAndPromotion(spec: Record<string, any>, brief: Brief, research: Re
     } else notes.push(`Promotion asset not added: "${p.offerText.slice(0, 80)}" has no ₹ or % discount written on the landing page / official site / brief, and Google refuses a promotion without one. The offer stays in the callouts.`);
   } else notes.push("Promotion asset not added: no ₹ or % discount offer on the landing page, official site or brief (Google needs an amount). Offers like \"First come, first serve\" go in the callouts.");
   delete spec.promotion;
+}
+
+/** Index after the first run of `seq` inside `words` (fuzzy word match), or -1. */
+function seqEnd(words: string[], seq: string[]): { start: number; end: number } | null {
+  for (let i = 0; i + seq.length <= words.length; i++) if (seq.every((p, j) => same(words[i + j], p))) return { start: i, end: i + seq.length };
+  return null;
+}
+const hasSeq = (words: string[], seq: string[]) => !!seqEnd(words, seq);
+
+/**
+ * Splits a brand keyword (or group name) into its name form and its theme: "l&t aravista 3 bhk price" →
+ * form [l, t, aravista], theme [3, bhk, price]. Null when the project is missing or the words before it are not a
+ * name (digits, filler words, more than 3 words: "3 bhk in aravista" is left where it is).
+ */
+function brandParts(text: string, pTok: string[]): { form: string[]; theme: string[] } | null {
+  const words = tok(text);
+  const at = seqEnd(words, pTok);
+  if (!at) return null;
+  const before = words.slice(0, at.start);
+  if (before.length > 3 || before.some((w) => /\d/.test(w) || FILLER.has(w))) return null;
+  return { form: words.slice(0, at.end), theme: words.slice(at.end).filter((w) => w === "new" || !FILLER.has(w)) };
+}
+
+/** Same intent when one theme's words contain the other's (possession ⊂ possession date, price ⊂ price list). */
+const sameIntent = (a: string[], b: string[]) => {
+  // "3bhk" = "3 bhk", "masterplan" = "master plan": the same words written together.
+  if (a.map(singular).join("") === b.map(singular).join("")) return true;
+  const A = new Set(a.flatMap((w) => w.split(/(?<=\d)(?=\p{L})/u)).map(singular)), B = new Set(b.flatMap((w) => w.split(/(?<=\d)(?=\p{L})/u)).map(singular));
+  if (!A.size || !B.size) return A.size === B.size;
+  return [...A].every((w) => B.has(w)) || [...B].every((w) => A.has(w));
+};
+
+/** See ProcessConfig.tightThemes. Mutates groups; returns what changed, for the reviewer. */
+export function tightenThemes(groups: any[], brief: Brief, projectOnly: string): { moved: string[]; dupes: string[] } {
+  const pTok = projectOnly.split("_");
+  const userKw = new Set([...(brief.adGroupPlan ?? []).flatMap((g) => g.keywords), ...(brief.extraKeywords ?? [])].map(kwKey));
+  const moved: string[] = [], dupes: string[] = [];
+
+  // 1. Singular and plural of one keyword: keep one, the singular (the team removed the plurals).
+  const best = new Map<string, { g: any; k: any }>();
+  for (const g of groups) for (const k of g.keywords ?? []) {
+    const key = kwSingKey(k?.text), cur = best.get(key);
+    if (!cur || String(k.text).length < String(cur.k.text).length) best.set(key, { g, k });
+  }
+  for (const g of groups) if (Array.isArray(g.keywords)) g.keywords = g.keywords.filter((k: any) => {
+    const win = best.get(kwSingKey(k?.text));
+    if (!win || win.k === k) return true;
+    if (kwKey(win.k.text) === kwKey(k.text)) return false; // exact duplicate (also caught by the validator)
+    dupes.push(`"${k.text}" (kept "${win.k.text}")`);
+    return false;
+  });
+
+  // 2. One name form + one intent per group.
+  const byName = new Map(groups.map((g) => [g.name, g]));
+  for (const g of [...groups]) {
+    if (!Array.isArray(g.keywords)) continue;
+    const ref = brandParts(String(g.name ?? "").replace(/_/g, " "), pTok);
+    if (!ref) continue;
+    // The group's intent: its name's theme words plus the themes of the user's own keywords in it.
+    const refThemes = [ref.theme, ...g.keywords.filter((k: any) => userKw.has(kwKey(k?.text))).map((k: any) => brandParts(String(k.text), pTok)?.theme).filter(Boolean)];
+    const keep: any[] = [];
+    for (const k of g.keywords) {
+      const kp = userKw.has(kwKey(k?.text)) ? null : brandParts(String(k?.text ?? ""), pTok);
+      if (!kp) { keep.push(k); continue; }
+      const fits = refThemes.some((t: string[]) => sameIntent(t, kp.theme));
+      const target = slug([...kp.form, ...(fits ? ref.theme : kp.theme)].join("_")).slice(0, 100);
+      if (target === slug(String(g.name)) || target === g.name) { keep.push(k); continue; }
+      let dest = byName.get(target);
+      if (!dest) { dest = { ...structuredClone(g), name: target, keywords: [] }; groups.push(dest); byName.set(target, dest); }
+      if (!dest.keywords.some((x: any) => kwKey(x.text) === kwKey(k.text))) dest.keywords.push(k);
+      moved.push(`"${k.text}" → ${target}`);
+    }
+    g.keywords = keep;
+  }
+  for (let i = groups.length - 1; i >= 0; i--) if (Array.isArray(groups[i].keywords) && !groups[i].keywords.length) groups.splice(i, 1);
+  return { moved, dupes };
 }

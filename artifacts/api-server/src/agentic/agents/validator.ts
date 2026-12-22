@@ -1,3 +1,4 @@
+import { kwKey, kwSingKey } from "./kwKey.js";
 import type { Brief, ValidationRules } from "../types.js";
 import type { Research } from "./researcher.js";
 
@@ -165,7 +166,6 @@ export function missingBriefFields(brief: Brief, required: (keyof Brief)[]): str
   }) as string[];
 }
 
-const kwKey = (t: unknown) => String(t ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
 /**
  * Search ad-group theming, checked in code: a keyword lives in one ad group only, and the user's own structure
@@ -176,12 +176,15 @@ export function themingErrors(spec: Record<string, unknown>, brief: Brief): stri
   if (!groups.length || !groups.some((g) => Array.isArray(g.keywords))) return [];
   const errors: string[] = [];
   const where = new Map<string, number>();
+  const sing = new Map<string, number>();
   groups.forEach((g, i) => {
     for (const k of g.keywords ?? []) {
       const key = kwKey(k.text);
       const j = where.get(key);
       if (j !== undefined && j !== i) errors.push(`Keyword "${k.text}" is in two ad groups (${groups[j].name} and ${g.name}): keep it only in the group of its theme`);
       else where.set(key, i);
+      // Singular and plural count as the same keyword for the user's structure (the engine keeps only the singular).
+      if (!sing.has(kwSingKey(k.text))) sing.set(kwSingKey(k.text), i);
     }
   });
   const plan = brief.adGroupPlan ?? [];
@@ -189,8 +192,8 @@ export function themingErrors(spec: Record<string, unknown>, brief: Brief): stri
   for (const pg of plan) {
     const homes = new Set<number>();
     for (const kw of pg.keywords) {
-      const i = where.get(kwKey(kw));
-      if (i === undefined) errors.push(`The user's keyword "${kw}" (ad group ${pg.name}) is missing: add it exactly as written to that ad group`);
+      const i = sing.get(kwSingKey(kw));
+      if (i === undefined) errors.push(`The user's keyword "${kw}" (ad group ${pg.name}) is missing: add it to that ad group (its singular or plural form counts)`);
       else homes.add(i);
     }
     if (homes.size > 1) errors.push(`The user's ad group ${pg.name} is split over ${[...homes].map((i) => groups[i].name).join(", ")}: keep all its keywords in one ad group`);

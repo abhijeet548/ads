@@ -259,5 +259,18 @@ Feedback on BRAND_wal_serenia_search (710-579-1578): the user's ad groups were n
 | # | Rule | How the engine applies it |
 |---|------|---------------------------|
 | T12 | The user's structure is kept | The brief field `adGroupPlan` takes the user's ad groups + keywords (list, rows, or the pasted campaign / adset / keyword table). The strategist must start with every user group (code enforces it); the composer keeps every user keyword in its group. Code rejects a plan where a user keyword is missing, a user group is split, or two user groups are merged. The theme re-grouping step (T11) never moves a user keyword. |
-| T13 | User + our brain | Each user group gets 2-5 close variants of the same theme (project / builder + project / project + area + theme). A few extra groups only for important missing themes. `onlyUserKeywords` (only when the user asks) builds just the user's keywords. Loose keywords go in `extraKeywords` and are placed by theme. |
+| T13 | User + our brain | Each user group gets 2-5 variants of its theme (other name forms, synonyms, new modifiers); T15 then gives each name form and new intent its own group. A few extra groups only for important missing themes. `onlyUserKeywords` (only when the user asks) builds just the user's keywords. Loose keywords go in `extraKeywords` and are placed by theme. |
 | T14 | One theme per ad group | Every keyword carries its group's theme words; a keyword is never in two ad groups (code rejects duplicates across groups). Theme headlines after H12 talk about the group's theme. |
+
+## Trainer update (22 Dec 2026, team sheet on L&T Aravista): tighter theming
+
+The team compared our L&T Aravista build (run 181f8eac) with how they would group the same keywords. Their way is better for ad relevance, so the engine now does it (code, after the AI, playbook flag `process.tightThemes`):
+
+| # | Rule | How the engine applies it |
+|---|------|---------------------------|
+| T15 | One search intent per ad group | Each name form is its own group: builder + project (`l&t_aravista_price`), project only (`aravista_price`), other spellings / forms (`lnt_aravista`, `l&t_realty_aravista`). A keyword stays in a group only when its theme words contain the group's, or the other way round (possession / possession date, rera / rera number, booking / booking amount, price / price list, 3bhk = 3 bhk). Any other modifier gets its own group (cost, clubhouse, swimming pool, unit plan, site plan, layout plan, new launch, construction update, address, sector 86). New groups start with the ads of the group they came from, so the reviewer checks their theme headlines. The user's own keywords never move. |
+| T15b | No plural duplicates | The same keyword in singular and plural is kept once, as the singular ("floor plans" dropped when "floor plan" is there). Google matches both forms anyway. A user's plural counts as present when the singular is kept. |
+| T15c | Names as the team writes them | Ad group and campaign names keep "&" from the builder's name (`l&t_aravista`, `BRAND_l&t_aravista_search`), not `l_t`. |
+
+Small differences that remain from the sheet (judgement calls the AI makes, not code): the sheet also splits "flat booking", "3 bhk price", "new launch price" and "offers" into their own groups, and keeps "payment schedule" in the payment plan group. The code keeps the first four with their parent theme (their words contain it) and gives "payment schedule" its own group (no shared theme word). Tested on L&T Aravista: 52 groups vs about 50 in the sheet, the same keywords, 0 theming errors.
+

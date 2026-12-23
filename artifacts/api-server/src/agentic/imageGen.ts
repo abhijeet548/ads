@@ -5,7 +5,7 @@ import { chatKeys } from "./llm/gateway.js";
 /**
  * Artistic-impression pictures for a project that has no photos anywhere (creative engine, last tier).
  *
- * 1. An AI image model, when a key is set: Gemini (a Gemini key in Administration → Keys & integrations, or GEMINI_API_KEY;
+ * 1. An AI image model, when a key is set: Gemini (a Gemini key in Campaigns → Settings → AI keys, or GEMINI_API_KEY;
  *    image model GEMINI_IMAGE_MODEL, else the newest one the key lists) or OpenAI (OPENAI_API_KEY; OPENAI_IMAGE_MODEL,
  *    default gpt-image-1). Prompts describe only what the brief says (type of project, typology, city, amenities given);
  *    they forbid text, logos, real brands, recognisable people and landmarks, so the picture cannot claim anything false.

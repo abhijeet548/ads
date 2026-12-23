@@ -286,7 +286,7 @@ export async function runCreativeJob(id: string): Promise<void> {
 
     const notes = [
       `Pictures from: ${source}${sourceUrls.length ? ` (${sourceUrls.slice(0, 4).join(", ")})` : ""}. Branding: ${brandFrom ? `logo from ${brandFrom}` : "no logo found"}${accent ? `, colour ${accent}` : ""}.`,
-      ...(made ? [`No photo of this project was found on your uploads, the project's pages, the developer's website or a brochure, so these are artistic impressions made from the brief${source === "AI artistic impression" ? " with an AI image model (they may carry an invisible AI watermark; keep it)" : " (drawn; add an AI image key in Administration → Keys & integrations for photo-like renders)"}. Upload real renders or the brochure when you get them and make the creatives again.`] : []),
+      ...(made ? [`No photo of this project was found on your uploads, the project's pages, the developer's website or a brochure, so these are artistic impressions made from the brief${source === "AI artistic impression" ? " with an AI image model (they may carry an invisible AI watermark; keep it)" : " (drawn; add a Gemini key in Campaigns → Settings → AI keys for photo-like renders)"}. Upload real renders or the brochure when you get them and make the creatives again.`] : []),
       ...(pics.length && pics.length < count ? [`Only ${pics.length} usable photo(s) found, so ${pics.length} creative(s) instead of ${count}.`] : []),
       ...(!req.reraNumber ? ["No RERA number given: add it (with the RERA website) if the project is registered."] : []),
       ...POLICY_NOTES,

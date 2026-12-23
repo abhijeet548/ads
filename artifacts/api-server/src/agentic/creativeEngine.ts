@@ -9,6 +9,7 @@ import { fetchPublicBytes, fetchPublicPage } from "../lib/safeFetch.js";
 import { findLandingMedia, imageSize, SHAPES, storeImage, storePng, type Shape } from "./landingMedia.js";
 import { creativeFacts, fitReadyCreative, renderCreative, type CreativeFacts } from "./creatives.js";
 import { prepareLogo } from "./logoPrep.js";
+import { representativePhotos } from "./stockPhotos.js";
 import { aiImage, aiImageAvailable, illustration, scenePrompts, type Aspect, type SceneFacts } from "./imageGen.js";
 import { findOfficialSite } from "./agents/researcher.js";
 import type { Brief } from "./types.js";
@@ -39,7 +40,7 @@ export interface CreativeRequest {
   reraNumber?: string; reraWebsite?: string; count?: number; cta?: string; disclaimer?: string;
 }
 
-export type CreativeSource = "your ready creatives" | "your uploads" | "project website" | "developer's project page" | "brochure (PDF)" | "AI artistic impression" | "drawn artistic impression";
+export type CreativeSource = "free photo (representative)" | "your ready creatives" | "your uploads" | "project website" | "developer's project page" | "brochure (PDF)" | "AI artistic impression" | "drawn artistic impression";
 export interface CreativeResult {
   source: CreativeSource; sourceUrls: string[];
   logo: string | null; accent: string | null; brandFrom: string | null;
@@ -286,7 +287,7 @@ export async function runCreativeJob(id: string): Promise<void> {
     if (!facts) throw new Error("No project name");
     const creatives = { landscape: [], square: [], portrait: [], tall: [] } as Record<Shape, string[]>;
     const shapes = Object.keys(SHAPES) as Shape[];
-    let source: CreativeSource = "drawn artistic impression"; let made = false; const photos: string[] = []; let realSlots = 0;
+    let source: CreativeSource = "drawn artistic impression"; let made = false; const photos: string[] = []; let realSlots = 0, repSlots = 0;
 
     // Order of preference among what was found: uploads, project pages, developer page, brochure; biggest first.
     const rank: CreativeSource[] = ["your uploads", "project website", "developer's project page", "brochure (PDF)"];
@@ -314,11 +315,29 @@ export async function runCreativeJob(id: string): Promise<void> {
       used.push(...[...new Set(pics.slice(0, count).map((p) => p.from))]);
     }
     realSlots = slot;
-    // 3. Not enough real pictures: the rest are artistic impressions made from the details.
+    const scene: SceneFacts = { project: req.project, typology: req.typology, city: req.city ?? (req.sublocation ?? "").split(",").map((x) => x.trim()).filter(Boolean).pop(), amenities: req.amenities, accent: accent ?? undefined };
+    // 3. Still short: real free photos (CC0 / public domain, no key) of interiors, amenities and lifestyle, never a
+    //    building exterior; printed "Representative image". Before any AI key (owner: keys are the last resort).
+    if (slot < count) {
+      note(`Looking for free real photos (interiors / amenities) for ${count - slot} more creative(s)`);
+      const cands = await representativePhotos(scene, (count - slot) * 2).catch(() => []);
+      const repPics: Pic[] = [];
+      for (const c of cands) {
+        if (repPics.length >= count - slot) break;
+        const seen = [...pics, ...repPics];   // judge dedupes against everything already used and appends the new one
+        if (await judge(c.page, c.bytes, "free photo (representative)", seen)) repPics.push(seen[seen.length - 1]);
+      }
+      const repFacts = { ...facts, fine: /artistic impression/i.test(facts.fine ?? "") ? facts.fine!.replace(/artistic impression/i, "Representative image") : ["Representative image", facts.fine].filter(Boolean).join(" · ") };
+      for (const p of repPics) {
+        photos.push(p.url); slot++; repSlots++;
+        for (const shape of shapes) creatives[shape].push(await storeImage(userId, project, `Creative ${slot} · ${facts.project} · representative (${SHAPES[shape].label})`, await renderCreative(p.bytes, shape, repFacts, logoBytes)));
+      }
+      if (repPics.length) { used.push("free photo (representative)"); sourceUrls.push(...repPics.map((p) => p.url)); note(`${repPics.length} free real photo(s) from the built-in library`); }
+    }
+    // 4. Last resort: artistic impressions (AI key when one is added, else drawn).
     if (slot < count) {
       made = true;
       const missing = count - slot;
-      const scene: SceneFacts = { project: req.project, typology: req.typology, city: req.city ?? (req.sublocation ?? "").split(",").map((x) => x.trim()).filter(Boolean).pop(), amenities: req.amenities, accent: accent ?? undefined };
       const ai = await aiImageAvailable(userId);
       used.push(ai ? "AI artistic impression" : "drawn artistic impression");
       note(`${slot ? `Only ${slot} real picture(s)` : "No project photos found anywhere"}: ${ai ? `making ${missing} artistic impression(s) with AI (${ai})` : `drawing ${missing} artistic impression(s) (no AI image key set)`}`);
@@ -346,8 +365,9 @@ export async function runCreativeJob(id: string): Promise<void> {
 
     const notes = [
       `Pictures from: ${[...new Set([source, ...used])].join(" + ")}${sourceUrls.length ? ` (${sourceUrls.slice(0, 4).join(", ")})` : ""}. Branding: ${brandFrom ? `logo from ${brandFrom}` : "no logo found"}${accent ? `, colour ${accent}` : ""}.`,
-      ...(made && !pics.length && !photos.some((u) => readyUrls.includes(u)) ? [`No photo of this project was found on your uploads, the project's pages, the developer's website or a brochure, so these are artistic impressions made from the brief${source === "AI artistic impression" ? " with an AI image model (they may carry an invisible AI watermark; keep it)" : " (drawn; add a Gemini key in Campaigns → Settings → AI keys for photo-like renders)"}. Upload real renders or the brochure when you get them and make the creatives again.`] : []),
-      ...(made && realSlots ? [`Only ${realSlots} real picture(s) found; the other creative(s) are artistic impressions made from the brief. Upload more renders or the brochure to replace them.`] : []),
+      ...(made && !realSlots && !repSlots ? [`No photo of this project was found on your uploads, the project's pages, the developer's website or a brochure, so these are artistic impressions made from the brief${source === "AI artistic impression" ? " with an AI image model (they may carry an invisible AI watermark; keep it)" : " (drawn; add a Gemini key in Campaigns → Settings → AI keys for photo-like renders)"}. Upload real renders or the brochure when you get them and make the creatives again.`] : []),
+      ...(made && (realSlots || repSlots) ? [`Only ${realSlots + repSlots} real picture(s) found; the other creative(s) are artistic impressions made from the brief. Upload more renders or the brochure to replace them.`] : []),
+      ...(repSlots ? [`${repSlots} creative(s) use free real photos (CC0 / public domain from Wikimedia Commons: business use allowed, no credit needed) of interiors / amenities, not of this project, so they say "Representative image". Swap them for the project's own renders when you get them; never use them to show something the project does not have.`] : []),
       ...(readyUrls.length ? ["Your ready creatives are used as they are: check they show the RERA number and \"artistic impression\" if they need it."] : []),
       ...(logoBytes ? [logoBytes.transparent ? `Logo used as a transparent PNG${logoPng ? ` (${logoPng})` : ""}.` : "The logo has a busy background that could not be removed: it sits on a panel of its own colour. Upload a transparent PNG logo for the best look."] : []),
       ...(!req.reraNumber ? ["No RERA number given: add it (with the RERA website) if the project is registered."] : []),

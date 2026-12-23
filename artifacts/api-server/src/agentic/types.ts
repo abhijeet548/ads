@@ -147,6 +147,12 @@ export const BriefSchema = z.object({
     const t = String(v).toLowerCase();
     return /nri|3/.test(t) ? "nri" : /broker|app|market|2/.test(t) ? "brokers" : /brand|1/.test(t) ? "brand" : t;
   }, z.enum(["brand", "brokers", "nri"]).optional()),
+  // Type 2 only: which broker-app list, said by the user ("Type 2 India" / "Type 2 Dubai"). IN = India, AE = Dubai / UAE.
+  audienceRegion: z.preprocess((v) => {
+    if (v == null || (typeof v === "string" && !v.trim())) return undefined;
+    const t = String(v).toLowerCase();
+    return /dubai|uae|emirates|\bae\b/.test(t) ? "AE" : /india|\bin\b|bharat/.test(t) ? "IN" : v;
+  }, z.enum(["IN", "AE"]).optional()),
   // "10 km radius of the project's location": a radius around brief.sublocation (Demand Gen / Search, on the campaign).
   projectRadiusKm: z.coerce.number().min(1).max(50).optional(),
   // Set by the engine once its creatives (photo + project name, configuration, price) are in the image lists.
@@ -186,6 +192,9 @@ export function fillBriefAliases<T>(raw: T): T {
   for (const k of ["urls", "audienceUrl", "competitorUrls", "segmentUrls", "websites"]) if (empty(b.audienceUrls) && !empty(b[k])) { b.audienceUrls = b[k]; delete b[k]; }
   for (const k of ["campaign", "campaign_name", "campaignTitle"]) if (empty(b.campaignName) && !empty(b[k]) && typeof b[k] === "string") { b.campaignName = b[k]; delete b[k]; }
   for (const k of ["discoveryType", "audienceKind", "demandGenType", "discovery"]) if (empty(b.audienceType) && !empty(b[k])) { b.audienceType = b[k]; delete b[k]; }
+  for (const k of ["brokerRegion", "appRegion", "appsCountry", "brokerApps", "type2Region"]) if (empty(b.audienceRegion) && !empty(b[k])) { b.audienceRegion = b[k]; delete b[k]; }
+  // "Type 2 India" / "Type 2 Dubai" in one value: the place part picks the broker-app list.
+  if (empty(b.audienceRegion) && typeof b.audienceType === "string" && /india|dubai|uae/i.test(b.audienceType)) b.audienceRegion = /india/i.test(b.audienceType) ? "IN" : "AE";
   for (const k of ["radiusKm", "radius"]) if (empty(b.projectRadiusKm) && !empty(b[k])) { b.projectRadiusKm = typeof b[k] === "string" ? String(b[k]).match(/\d+(\.\d+)?/)?.[0] : b[k]; delete b[k]; }
   return raw;
 }

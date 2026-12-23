@@ -36,7 +36,7 @@ const DECLS = [
   { name: "creative_make", description: "Start making the project's ad creatives in the background (4 creatives in all 4 Google sizes; pictures found by the engine, artistic impressions when nothing exists). Returns at once; call it as soon as you know the project name, developer and a website.",
     parametersJsonSchema: { type: "object", properties: {
       projectName: { type: "string" }, builderName: { type: "string" }, landingPageUrl: { type: "string" }, officialWebsite: { type: "string" },
-      projectUrls: { type: "array", items: { type: "string" } }, pdfUrls: { type: "array", items: { type: "string" } }, imageUrls: { type: "array", items: { type: "string" } },
+      projectUrls: { type: "array", items: { type: "string" } }, pdfUrls: { type: "array", items: { type: "string" } }, imageUrls: { type: "array", items: { type: "string" } }, readyCreativeUrls: { type: "array", items: { type: "string" }, description: "finished creatives with their own text: used as they are" },
       logoUrl: { type: "string" }, typology: { type: "string" }, startingPrice: { type: "string" }, sublocation: { type: "string" },
       amenities: { type: "array", items: { type: "string" } }, reraNumber: { type: "string" }, reraWebsite: { type: "string" },
       count: { type: "number" }, fresh: { type: "boolean" },

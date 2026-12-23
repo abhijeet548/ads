@@ -220,7 +220,9 @@ export function applyProcess(config: ProcessConfig | undefined, brief: Brief, sp
     const urlKey = (u: string) => u.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/+$/, "");
     const urlsIn = type.urls ? [...(brief.audienceUrls ?? []), ...((spec.audienceUrls as string[]) ?? [])] : [];
     const urls = [...new Map(urlsIn.map((u) => [urlKey(u), u.trim()])).values()].filter((u) => urlKey(u).length >= 4).slice(0, 20);
-    const country = adCountry(brief);
+    // Type 2: the list the user named (Type 2 India / Type 2 Dubai); only when not named, the ad places decide (with a note).
+    const country = brief.audienceRegion ?? adCountry(brief);
+    if (type.apps && !brief.audienceRegion) notes.push(`Type 2 without "India" or "Dubai": the ${country === "AE" ? "Dubai" : "India"} broker-app list was used from the ad locations. Say "Type 2 India" or "Type 2 Dubai" to choose it.`);
     const apps = type.apps ? (type.apps[country] ?? type.apps.default ?? []) : [];
     spec.audienceSearchTerms = terms; spec.audienceUrls = urls;
     spec.audienceApps = apps; spec.audienceInMarket = type.inMarket ?? [];
@@ -230,7 +232,7 @@ export function applyProcess(config: ProcessConfig | undefined, brief: Brief, sp
     notes.push(`Audience "${spec.audienceName}" (${type.label}): ${[
       terms.length && `${terms.length} search terms${nUser ? ` (${nUser} yours first)` : ""}`,
       urls.length && `${urls.length} website(s)`,
-      apps.length && `${apps.length} apps (${country === "AE" ? "Dubai" : "India"} list)`,
+      apps.length && `${apps.length} broker apps (Type 2 ${country === "AE" ? "Dubai" : "India"} list)`,
       type.inMarket?.length && `in-market ${type.inMarket.join(", ")}`,
     ].filter(Boolean).join(", ") || "nothing to add"}`);
   }

@@ -385,11 +385,11 @@ const googleDemandGen: PlaybookDefinition = {
       audienceTypeCycle: ["brand", "brokers", "nri"],
       exactNames: true,
       audienceTypes: {
-        brand: { label: "Discovery type 1: brand keywords + project URLs", brandKeywords: true, urls: true, inMarket: ["Residential Properties"] },
+        brand: { label: "Type 1: brand keywords + project URLs", brandKeywords: true, urls: true, inMarket: ["Residential Properties"] },
         brokers: {
-          label: "Discovery type 2: brokers' apps + in-market apartments / houses for sale",
+          label: "Type 2: broker apps (India or Dubai list) + in-market apartments / houses for sale",
           inMarket: ["Apartments (For Sale)", "Houses (For Sale)"],
-          // By the country the ads are shown in (Dubai / UAE places → AE, else IN).
+          // "Type 2 India" → IN, "Type 2 Dubai" → AE (brief.audienceRegion); when not said, the ad places decide.
           apps: {
           IN: [
             "com.divum.MoneyControl",
@@ -494,7 +494,7 @@ const googleDemandGen: PlaybookDefinition = {
           },
         },
         nri: {
-          label: "Discovery type 3: NRI keywords + project URLs", urls: true,
+          label: "Type 3: NRI keywords + project URLs", urls: true,
           aiTermsMatch: "\\bnri\\b|non resident|overseas|abroad|from (usa|uk|us|canada|dubai|uae|singapore|australia)",
           termTemplates: ["{project} nri", "{builder} {project} nri", "{project} for nri", "nri property in {city}", "nri investment in {city}",
             "property in {city} for nri", "{typology} in {city} for nri", "nri real estate {city}", "buy property in {city} from abroad", "nri home loan {city}"],

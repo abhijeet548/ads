@@ -6,8 +6,9 @@ import { and, desc, eq, gt, lt } from "drizzle-orm";
 import { db, chatFiles, creativeJobs, type CreativeJob } from "@workspace/db";
 import { logger } from "../lib/logger.js";
 import { fetchPublicBytes, fetchPublicPage } from "../lib/safeFetch.js";
-import { findLandingMedia, imageSize, SHAPES, storeImage, type Shape } from "./landingMedia.js";
-import { creativeFacts, renderCreative, type CreativeFacts } from "./creatives.js";
+import { findLandingMedia, imageSize, SHAPES, storeImage, storePng, type Shape } from "./landingMedia.js";
+import { creativeFacts, fitReadyCreative, renderCreative, type CreativeFacts } from "./creatives.js";
+import { prepareLogo } from "./logoPrep.js";
 import { aiImage, aiImageAvailable, illustration, scenePrompts, type Aspect, type SceneFacts } from "./imageGen.js";
 import { findOfficialSite } from "./agents/researcher.js";
 import type { Brief } from "./types.js";
@@ -32,11 +33,13 @@ import type { Brief } from "./types.js";
 export interface CreativeRequest {
   project: string; builder?: string; landingPageUrl?: string; officialWebsite?: string;
   projectUrls?: string[]; pdfUrls?: string[]; imageUrls?: string[]; logoUrl?: string;
+  /** Finished creatives (pictures that already carry their own text): used as they are, never written over or cut. */
+  readyCreativeUrls?: string[];
   typology?: string; startingPrice?: string; sublocation?: string; city?: string; amenities?: string[];
   reraNumber?: string; reraWebsite?: string; count?: number; cta?: string; disclaimer?: string;
 }
 
-export type CreativeSource = "your uploads" | "project website" | "developer's project page" | "brochure (PDF)" | "AI artistic impression" | "drawn artistic impression";
+export type CreativeSource = "your ready creatives" | "your uploads" | "project website" | "developer's project page" | "brochure (PDF)" | "AI artistic impression" | "drawn artistic impression";
 export interface CreativeResult {
   source: CreativeSource; sourceUrls: string[];
   logo: string | null; accent: string | null; brandFrom: string | null;
@@ -53,6 +56,15 @@ export interface CreativeResult {
 // Same folders as chat uploads (chat/assistant.ts), without importing the chat (it imports this engine).
 const UPLOAD_DIR = process.env.UPLOAD_DIR ?? path.resolve(process.cwd(), "uploads");
 const PRIVATE_UPLOADS = path.join(UPLOAD_DIR, "private"), PUBLIC_UPLOADS = path.join(UPLOAD_DIR, "public");
+/** Our own uploads (…/uploads/<name>) are read from disk; anything else is fetched from the web. */
+async function getBytes(u: string, max: number): Promise<{ url: string; bytes: Buffer; truncated: boolean }> {
+  const m = /^https?:\/\/[^/]+\/uploads\/([a-f0-9]{32}\.(?:jpe?g|png|webp|gif))$/i.exec(u);
+  if (m) {
+    const bytes = await fs.readFile(path.join(PUBLIC_UPLOADS, m[1])).catch(() => null);
+    if (bytes) return { url: u, bytes, truncated: bytes.length > max };
+  }
+  return fetchPublicBytes(u, max);
+}
 
 const ENGINE_NAMES = /^(Landing page|Creative|AI ·|Drawn ·|Brochure ·|Project site ·|Developer page ·)/;
 const words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !["the", "and", "by", "new", "phase", "tower", "towers"].includes(w));
@@ -74,22 +86,44 @@ async function looksLikePhoto(bytes: Buffer): Promise<boolean> {
   return white / px.length < 0.5;
 }
 
-async function judge(url: string, bytes: Buffer, from: CreativeSource, pics: Pic[]): Promise<boolean> {
+/**
+ * Share of small cells with letter-like edges (very sharp light/dark steps). Renders and photos score ≤ 0.10;
+ * finished creatives, banners and posters with their own text score ≥ 0.15.
+ */
+export async function textScore(bytes: Buffer): Promise<number> {
+  const { data, info } = await sharp(bytes).rotate().greyscale().resize(640, 640, { fit: "inside" }).raw().toBuffer({ resolveWithObject: true });
+  const W = info.width, H = info.height; let cells = 0, texty = 0;
+  for (let cy = 0; cy + 8 <= H; cy += 8) for (let cx = 0; cx + 8 <= W; cx += 8) {
+    cells++; let strong = 0, min = 255, max = 0;
+    for (let y = cy; y < cy + 8; y++) for (let x = cx; x < cx + 7; x++) {
+      const v = data[y * W + x]; if (Math.abs(v - data[y * W + x + 1]) > 70) strong++; if (v < min) min = v; if (v > max) max = v;
+    }
+    if (strong >= 4 && max - min > 120) texty++;
+  }
+  return cells ? texty / cells : 0;
+}
+const HAS_TEXT = 0.13;
+
+/** Pictures with their own text found by the engine (yours, via `ready`): kept as ready creatives, never written over. */
+async function judge(url: string, bytes: Buffer, from: CreativeSource, pics: Pic[], ready?: string[]): Promise<boolean> {
   const s = imageSize(bytes);
   if (!s || s.w < 800 || s.h < 450 || s.w / s.h > 2.6 || s.w / s.h < 0.45) return false;
   if (!(await looksLikePhoto(bytes).catch(() => false))) return false;
+  // A picture that already carries text: the user's own → a ready creative; a website's / brochure's → skipped (it may
+  // carry someone else's phone, offer or old price, and our text on top of it would overlap).
+  if ((await textScore(bytes).catch(() => 0)) >= HAS_TEXT) { if (ready && from === "your uploads" && !ready.includes(url)) ready.push(url); return false; }
   const hash = await dHash(bytes).catch(() => null);
   if (hash == null || pics.some((p) => hamming(p.hash, hash) <= 6)) return false;
   pics.push({ url, bytes, w: s.w, h: s.h, from, hash });
   return true;
 }
 
-async function fetchPics(urls: string[], from: CreativeSource, pics: Pic[], max = 12): Promise<number> {
+async function fetchPics(urls: string[], from: CreativeSource, pics: Pic[], max = 12, ready?: string[]): Promise<number> {
   let n = 0;
   for (const u of [...new Set(urls)].slice(0, max * 2)) {
     if (n >= max) break;
-    const r = await fetchPublicBytes(u, 12_000_000).catch(() => null);
-    if (r && !r.truncated && await judge(r.url, r.bytes, from, pics)) n++;
+    const r = await getBytes(u, 12_000_000).catch(() => null);
+    if (r && !r.truncated && await judge(ready ? u : r.url, r.bytes, from, pics, ready)) n++;
   }
   return n;
 }
@@ -159,8 +193,11 @@ export async function runCreativeJob(id: string): Promise<void> {
     // 1. The user's own pictures.
     note("Looking at your uploads for this project");
     const uploads = await db.select().from(chatFiles).where(and(eq(chatFiles.userId, userId), eq(chatFiles.project, project))).orderBy(desc(chatFiles.createdAt)).limit(80);
-    const userImgs = [...(req.imageUrls ?? []), ...uploads.filter((f) => f.mime.startsWith("image/") && f.publicUrl && !ENGINE_NAMES.test(f.name) && !/logo/i.test(f.name)).map((f) => f.publicUrl!)];
-    if (await fetchPics(userImgs, "your uploads", pics)) sourceUrls.push("your uploads");
+    const READY = /creative|banner|\bpost\b|\bads?\b|flyer|hoarding|poster|booking open|launch/i;
+    const own = uploads.filter((f) => f.mime.startsWith("image/") && f.publicUrl && !ENGINE_NAMES.test(f.name) && !/logo/i.test(f.name));
+    const readyUrls: string[] = [...new Set([...(req.readyCreativeUrls ?? []), ...own.filter((f) => READY.test(f.name)).map((f) => f.publicUrl!)])];
+    const userImgs = [...(req.imageUrls ?? []), ...own.filter((f) => !readyUrls.includes(f.publicUrl!)).map((f) => f.publicUrl!)].filter((u) => !readyUrls.includes(u));
+    if (await fetchPics(userImgs, "your uploads", pics, 12, readyUrls)) sourceUrls.push("your uploads");
 
     // Branding: logo + colour (the user's logo first, then the pages').
     let logo = req.logoUrl ?? uploads.find((f) => /logo/i.test(f.name) && f.publicUrl)?.publicUrl ?? null;
@@ -234,10 +271,13 @@ export async function runCreativeJob(id: string): Promise<void> {
     // Branding colour from the logo.
     let accent: string | null = null;
     if (logo) {
-      const r = await fetchPublicBytes(logo, 3_000_000).catch(() => null);
+      const r = await getBytes(logo, 3_000_000).catch(() => null);
       accent = r && !r.truncated ? await brandColour(r.bytes).catch(() => null) : null;
     }
-    const logoBytes = logo ? await fetchPublicBytes(logo, 3_000_000).then((r) => (r.truncated ? null : r.bytes)).catch(() => null) : null;
+    const logoRaw = logo ? await getBytes(logo, 3_000_000).then((r) => (r.truncated ? null : r.bytes)).catch(() => null) : null;
+    // Transparent PNG of the logo itself (background removed when it is plain); saved so the reviewer sees it.
+    const logoBytes = logoRaw ? await prepareLogo(logoRaw).catch(() => null) : null;
+    const logoPng = logoBytes ? await storePng(userId, project, `Logo · ${req.project} (transparent)`, logoBytes.png).catch(() => null) : null;
 
     const count = Math.max(1, Math.min(5, req.count ?? 4));
     const brief = { projectName: req.project, product: req.project, builderName: req.builder, typology: req.typology, startingPrice: req.startingPrice,
@@ -246,48 +286,70 @@ export async function runCreativeJob(id: string): Promise<void> {
     if (!facts) throw new Error("No project name");
     const creatives = { landscape: [], square: [], portrait: [], tall: [] } as Record<Shape, string[]>;
     const shapes = Object.keys(SHAPES) as Shape[];
-    let source: CreativeSource; let made = false; const photos: string[] = [];
+    let source: CreativeSource = "drawn artistic impression"; let made = false; const photos: string[] = []; let realSlots = 0;
 
     // Order of preference among what was found: uploads, project pages, developer page, brochure; biggest first.
     const rank: CreativeSource[] = ["your uploads", "project website", "developer's project page", "brochure (PDF)"];
     pics.sort((a, b) => rank.indexOf(a.from) - rank.indexOf(b.from) || b.w * b.h - a.w * a.h);
-    if (pics.length) {
-      source = pics[0].from;
-      note(`Making ${Math.min(count, pics.length)} creatives in 4 sizes from ${pics.length} photo(s)`);
-      for (const [i, p] of pics.slice(0, count).entries()) {
-        photos.push(p.url);
-        for (const shape of shapes) creatives[shape].push(await storeImage(userId, project, `Creative ${i + 1} · ${facts.project} (${SHAPES[shape].label})`, await renderCreative(p.bytes, shape, facts, logoBytes)));
+    const used: CreativeSource[] = [];
+    let slot = 0;
+    // 1. The user's finished creatives, as they are (fitted to each size, nothing cut, nothing written over).
+    if (readyUrls.length) {
+      note(`Fitting your ${readyUrls.length} ready creative(s) to the 4 sizes`);
+      for (const u of readyUrls.slice(0, count)) {
+        const r = await getBytes(u, 15_000_000).catch(() => null);
+        if (!r || r.truncated || !imageSize(r.bytes)) continue;
+        photos.push(u); slot++;
+        for (const shape of shapes) creatives[shape].push(await storeImage(userId, project, `Creative ${slot} · ${facts.project} · yours (${SHAPES[shape].label})`, await fitReadyCreative(r.bytes, shape)));
       }
-    } else {
-      // 5. Nothing public: artistic impression from the details.
+      if (slot) used.push("your ready creatives");
+    }
+    // 2. Real photos with the facts on them.
+    if (slot < count && pics.length) {
+      note(`Making ${Math.min(count - slot, pics.length)} creatives in 4 sizes from ${pics.length} photo(s)`);
+      for (const p of pics.slice(0, count - slot)) {
+        photos.push(p.url); slot++;
+        for (const shape of shapes) creatives[shape].push(await storeImage(userId, project, `Creative ${slot} · ${facts.project} (${SHAPES[shape].label})`, await renderCreative(p.bytes, shape, facts, logoBytes)));
+      }
+      used.push(...[...new Set(pics.slice(0, count).map((p) => p.from))]);
+    }
+    realSlots = slot;
+    // 3. Not enough real pictures: the rest are artistic impressions made from the details.
+    if (slot < count) {
       made = true;
+      const missing = count - slot;
       const scene: SceneFacts = { project: req.project, typology: req.typology, city: req.city ?? (req.sublocation ?? "").split(",").map((x) => x.trim()).filter(Boolean).pop(), amenities: req.amenities, accent: accent ?? undefined };
       const ai = await aiImageAvailable(userId);
-      source = ai ? "AI artistic impression" : "drawn artistic impression";
-      note(ai ? `No project photos found anywhere: making ${count} artistic impressions with AI (${ai})` : `No project photos found anywhere: drawing ${count} artistic impressions (no AI image key set)`);
-      const prompts = scenePrompts(scene, count);
-      for (let i = 0; i < count; i++) {
+      used.push(ai ? "AI artistic impression" : "drawn artistic impression");
+      note(`${slot ? `Only ${slot} real picture(s)` : "No project photos found anywhere"}: ${ai ? `making ${missing} artistic impression(s) with AI (${ai})` : `drawing ${missing} artistic impression(s) (no AI image key set)`}`);
+      const prompts = scenePrompts(scene, 4);
+      for (let i = 0; i < missing; i++) {
         // AI: one wide and one tall picture per scene; square / 4:5 are cut from them. Drawing: each size drawn as it is.
         const base: Partial<Record<Shape, Buffer>> = {};
         if (ai) {
           for (const [aspect, forShapes] of [["16:9", ["landscape", "square"]], ["9:16", ["tall", "portrait"]]] as [Aspect, Shape[]][]) {
             const r = await aiImage(userId, prompts[i % prompts.length], aspect).catch(() => null);
-            if (r) forShapes.forEach((s) => { base[s] = r.bytes; });
+            if (r) forShapes.forEach((sh) => { base[sh] = r.bytes; });
           }
         }
+        slot++;
         for (const shape of shapes) {
           const b = base[shape] ?? await illustration(scene, SHAPES[shape].w, SHAPES[shape].h, i);
           if (shape === "landscape") photos.push(await storeImage(userId, project, `${base[shape] ? "AI" : "Drawn"} · ${req.project} · artistic impression ${i + 1}`, b));
-          creatives[shape].push(await storeImage(userId, project, `Creative ${i + 1} · ${facts.project} (${SHAPES[shape].label})`, await renderCreative(b, shape, facts, logoBytes)));
+          const redraw = base[shape] ? undefined : (rw: number, rh: number) => illustration(scene, rw, rh, i);
+          creatives[shape].push(await storeImage(userId, project, `Creative ${slot} · ${facts.project} (${SHAPES[shape].label})`, await renderCreative(b, shape, facts, logoBytes, redraw)));
         }
         if (ai && !base.landscape) log.push(`AI image ${i + 1} failed; a drawing was used instead`);
       }
     }
+    source = used[0] ?? "drawn artistic impression";
 
     const notes = [
-      `Pictures from: ${source}${sourceUrls.length ? ` (${sourceUrls.slice(0, 4).join(", ")})` : ""}. Branding: ${brandFrom ? `logo from ${brandFrom}` : "no logo found"}${accent ? `, colour ${accent}` : ""}.`,
-      ...(made ? [`No photo of this project was found on your uploads, the project's pages, the developer's website or a brochure, so these are artistic impressions made from the brief${source === "AI artistic impression" ? " with an AI image model (they may carry an invisible AI watermark; keep it)" : " (drawn; add a Gemini key in Campaigns → Settings → AI keys for photo-like renders)"}. Upload real renders or the brochure when you get them and make the creatives again.`] : []),
-      ...(pics.length && pics.length < count ? [`Only ${pics.length} usable photo(s) found, so ${pics.length} creative(s) instead of ${count}.`] : []),
+      `Pictures from: ${[...new Set([source, ...used])].join(" + ")}${sourceUrls.length ? ` (${sourceUrls.slice(0, 4).join(", ")})` : ""}. Branding: ${brandFrom ? `logo from ${brandFrom}` : "no logo found"}${accent ? `, colour ${accent}` : ""}.`,
+      ...(made && !pics.length && !photos.some((u) => readyUrls.includes(u)) ? [`No photo of this project was found on your uploads, the project's pages, the developer's website or a brochure, so these are artistic impressions made from the brief${source === "AI artistic impression" ? " with an AI image model (they may carry an invisible AI watermark; keep it)" : " (drawn; add a Gemini key in Campaigns → Settings → AI keys for photo-like renders)"}. Upload real renders or the brochure when you get them and make the creatives again.`] : []),
+      ...(made && realSlots ? [`Only ${realSlots} real picture(s) found; the other creative(s) are artistic impressions made from the brief. Upload more renders or the brochure to replace them.`] : []),
+      ...(readyUrls.length ? ["Your ready creatives are used as they are: check they show the RERA number and \"artistic impression\" if they need it."] : []),
+      ...(logoBytes ? [logoBytes.transparent ? `Logo used as a transparent PNG${logoPng ? ` (${logoPng})` : ""}.` : "The logo has a busy background that could not be removed: it sits on a panel of its own colour. Upload a transparent PNG logo for the best look."] : []),
       ...(!req.reraNumber ? ["No RERA number given: add it (with the RERA website) if the project is registered."] : []),
       ...POLICY_NOTES,
     ];

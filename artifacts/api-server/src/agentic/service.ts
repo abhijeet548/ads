@@ -43,7 +43,7 @@ export function briefFingerprint(b: Partial<Brief>, typeKey: string, platform: s
   // Demand Gen types 1/2/3 (brand / brokers / nri) for the same project are separate campaigns, and so are campaigns
   // the user names differently (audienceName = the user's campaign / audience name).
   const n = /demand/i.test(typeKey) ? discoveryNumber(b) : null;
-  const extra = [b.audienceType && b.audienceType !== "brand" ? b.audienceType : "", norm(b.campaignName), norm(b.audienceName), n ? `dg${n}` : ""].filter(Boolean).join("+");
+  const extra = [b.audienceType && b.audienceType !== "brand" ? `${b.audienceType}${b.audienceRegion ? `-${b.audienceRegion}` : ""}` : "", norm(b.campaignName), norm(b.audienceName), n ? `dg${n}` : ""].filter(Boolean).join("+");
   return [acct, typeKey, norm(b.businessName), norm(b.product), (b.locations ?? []).map(norm).sort().join(","), ...(extra ? [extra] : [])].join("|");
 }
 

@@ -701,3 +701,13 @@ broad scopes) with a new classic token with only "repo".
 - No image key is set today (no Gemini key, OPENAI_API_KEY empty): nothing-public projects get drawn impressions until a key is added in Campaigns → Settings → AI keys (Gemini) or OPENAI_API_KEY in .env. The AI image path is written but not yet run against a real key.
 - Tests (public pages read only; test Library files and jobs deleted after): The Icon (Bhumika) site → 4 creatives in 24 s from the project website, logo found, gold brand colour; made-up project → drawn impressions; brochure PDF → photo extracted; chat job reused by the build. Dummy account 7104880929 run d02249e6 (test_towers_demand_12, PAUSED): creatives from the engine, image ad built. Live accounts not touched.
 
+
+## Session 23 Dec 2026 — creative engine 2 (real creatives, no overlap, transparent logo) + Type 1/2 India/2 Dubai/3
+- Owner: use actual creatives first, make only when missing; text, logo and picture never overlap; logo a transparent PNG, box only as last resort.
+  - `agentic/logoPrep.ts` (new): prepareLogo (flood-fill removal of a plain background + enclosed letter bits, soft edges, trim, brightness) and withGlow.
+  - `creatives.ts renderCreative`: two layouts per picture: overlay on the calmest side (busy-ness measured top/bottom) with the logo in the best free corner, or split (photo part + panel) when the picture is busy or the logo is opaque; panel colour = logo background for opaque logos. `fitReadyCreative`: same shape resized, other shapes contain on a blurred copy.
+  - `creativeEngine.ts`: order ready creatives → photos → impressions (mixed when short); textScore (letter-edge cells, photos ≤0.10, creatives ≥0.15, cut 0.13); own uploads read from disk; transparent logo stored as PNG in the Library; notes say what came from where.
+  - `landingMedia.ts`: storePng; the Google square logo is a transparent PNG (was white JPG).
+  - creative_make takes readyCreativeUrls (all chat engines).
+- Team voice notes: audiences named Type 1 / Type 2 / Type 3; Type 2 has Type 2 India and Type 2 Dubai app lists (brief.audienceRegion, parsed from "Type 2 Dubai"); chat asks when only "Type 2"; region is part of the duplicate check. Checked: India 26 apps, Dubai 70 apps, Type 3 NRI terms.
+- Tests: Bhumika uploads → 1 ready creative + 2 photo creatives + 1 drawn, all 4 sizes, logo cut out (transparent). Test files deleted. Live accounts untouched.

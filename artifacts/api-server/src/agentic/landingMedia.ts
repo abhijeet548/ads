@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
+import { prepareLogo } from "./logoPrep.js";
 import { and, eq, isNull } from "drizzle-orm";
 import { db, chatFiles } from "@workspace/db";
 import { fetchPublicBytes, fetchPublicPage } from "../lib/safeFetch.js";
@@ -53,17 +54,19 @@ const crop = (bytes: Buffer, shape: Shape) =>
 
 /** Saves a (cropped) picture as a Library file of this project, so the reviewer and the media guard see it. Reused on re-runs. */
 export async function storeImage(userId: string, project: string | null, name: string, buf: Buffer): Promise<string> { return store(userId, project, name, buf); }
-async function store(userId: string, project: string | null, name: string, buf: Buffer): Promise<string> {
+/** Same, as a PNG (logos keep their transparency). */
+export async function storePng(userId: string, project: string | null, name: string, buf: Buffer): Promise<string> { return store(userId, project, name, buf, "png"); }
+async function store(userId: string, project: string | null, name: string, buf: Buffer, ext: "jpg" | "png" = "jpg"): Promise<string> {
   // Reuse only this project's own copy: two projects' sites often share the same photo files (gal-4.jpg), and a copy
   // tagged for another project is refused by the project check at build time.
   const [hit] = await db.select().from(chatFiles).where(and(eq(chatFiles.userId, userId), eq(chatFiles.name, name), eq(chatFiles.size, buf.length),
     project ? eq(chatFiles.project, project) : isNull(chatFiles.project))).limit(1);
   if (hit?.publicUrl) return hit.publicUrl;
-  const storedName = `${randomUUID().replace(/-/g, "")}.jpg`;
+  const storedName = `${randomUUID().replace(/-/g, "")}.${ext}`;
   await fs.mkdir(PUBLIC_UPLOADS, { recursive: true });
   await fs.writeFile(path.join(PUBLIC_UPLOADS, storedName), buf);
   const publicUrl = `${(process.env.PUBLIC_URL ?? "").replace(/\/$/, "")}/uploads/${storedName}`;
-  await db.insert(chatFiles).values({ id: randomUUID(), userId, name, mime: "image/jpeg", size: buf.length, storedName, publicUrl, project, sessionId: null });
+  await db.insert(chatFiles).values({ id: randomUUID(), userId, name, mime: ext === "png" ? "image/png" : "image/jpeg", size: buf.length, storedName, publicUrl, project, sessionId: null });
   return publicUrl;
 }
 
@@ -125,9 +128,14 @@ export async function findLandingMedia(landingPageUrl: string, opts: { userId?: 
         if (out.logo) { out.skipped++; continue; }
         if (near(ratio, 1, 0.02) && size.w >= 128) out.logo = r.url;
         else if (canStore && Math.max(size.w, size.h) >= 128) {
+          // Square PNG with the logo's own background removed (transparent padding), not a white box.
+          const cut = await prepareLogo(r.bytes).catch(() => null);
           const side = Math.max(size.w, size.h, 256);
-          const buf = await sharp(r.bytes).resize(side, side, { fit: "contain", background: "#ffffff" }).flatten({ background: "#ffffff" }).jpeg({ quality: 90 }).toBuffer();
-          out.logo = await store(opts.userId!, opts.project ?? null, `${label(r.url)} (logo, square)`, buf); out.cropped++;
+          const inner = Math.round(side * 0.86);
+          const buf = cut?.transparent
+            ? await sharp(cut.png).resize(inner, inner, { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } }).extend({ top: (side - inner) >> 1, bottom: side - inner - ((side - inner) >> 1), left: (side - inner) >> 1, right: side - inner - ((side - inner) >> 1), background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer()
+            : await sharp(r.bytes).resize(side, side, { fit: "contain", background: cut?.bg ?? "#ffffff" }).png().toBuffer();
+          out.logo = await store(opts.userId!, opts.project ?? null, `${label(r.url)} (logo, square)`, buf, "png"); out.cropped++;
         } else out.skipped++;
         continue;
       }

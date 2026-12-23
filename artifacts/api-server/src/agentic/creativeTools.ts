@@ -11,6 +11,7 @@ export const CreativeMakeArgs = z.object({
   projectUrls: z.array(z.string().url()).max(5).default([]).describe("Other pages about this project the user gave"),
   pdfUrls: z.array(z.string().url()).max(5).default([]).describe("Brochure PDF links"),
   imageUrls: z.array(z.string().url()).max(20).default([]).describe("Picture links the user gave (their uploads for the project are read anyway)"),
+  readyCreativeUrls: z.array(z.string().url()).max(10).default([]).describe("Finished creatives the user has (pictures that already carry text): used as they are, fitted to each size, never cut or written over"),
   logoUrl: z.string().url().optional(),
   typology: z.string().max(120).optional().describe("Configuration printed on the creative, e.g. \"3 & 4 BHK Apartments\""),
   startingPrice: z.string().max(40).optional().describe("Price exactly as given, e.g. \"₹1.25 Cr*\""),
@@ -25,7 +26,7 @@ export const CreativeMakeArgs = z.object({
 function loosen(raw: unknown): unknown {
   if (!raw || typeof raw !== "object") return raw;
   const o: Record<string, unknown> = { ...(raw as Record<string, unknown>) };
-  for (const k of ["projectUrls", "pdfUrls", "imageUrls", "amenities"]) {
+  for (const k of ["projectUrls", "pdfUrls", "imageUrls", "readyCreativeUrls", "amenities"]) {
     const v = o[k];
     if (typeof v === "string") { try { const j = JSON.parse(v); o[k] = Array.isArray(j) ? j : [String(j)]; } catch { o[k] = v.split(/[,\n]/).map((x) => x.trim()).filter(Boolean); } }
   }
@@ -43,7 +44,7 @@ export async function creativeMake(userId: string, raw: unknown) {
   const { job, reused } = await startCreativeJob(userId, {
     cta: dg.creativeCta, disclaimer: dg.creativeDisclaimer,
     project: a.projectName, builder: a.builderName, landingPageUrl: a.landingPageUrl, officialWebsite: a.officialWebsite, projectUrls: a.projectUrls,
-    pdfUrls: a.pdfUrls, imageUrls: a.imageUrls, logoUrl: a.logoUrl, typology: a.typology, startingPrice: a.startingPrice, sublocation: a.sublocation,
+    pdfUrls: a.pdfUrls, imageUrls: a.imageUrls, readyCreativeUrls: a.readyCreativeUrls, logoUrl: a.logoUrl, typology: a.typology, startingPrice: a.startingPrice, sublocation: a.sublocation,
     amenities: a.amenities, reraNumber: a.reraNumber, reraWebsite: a.reraWebsite, count: raw && typeof raw === "object" && (raw as any).count != null ? a.count : (dg.creatives ?? a.count),
   }, { fresh: a.fresh });
   return {

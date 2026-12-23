@@ -36,7 +36,7 @@ export function imageSize(b: Buffer): { w: number; h: number; type: string } | n
 
 const near = (a: number, b: number, tol: number) => Math.abs(a - b) / b <= tol;
 
-export interface LandingMedia { landscape: string[]; square: string[]; portrait: string[]; tall: string[]; logo: string | null; checked: number; skipped: number; cropped: number }
+export interface LandingMedia { landscape: string[]; square: string[]; portrait: string[]; tall: string[]; logo: string | null; checked: number; skipped: number; cropped: number; /** The page's own big photos (as found, biggest first). */ originals?: string[]; /** PDF links on the page (brochures). */ pdfs?: string[] }
 
 /** Google's image shapes (Demand Gen / Display / PMax). The engine crops every photo to exactly these sizes. */
 export const SHAPES = {
@@ -100,6 +100,7 @@ export async function findLandingMedia(landingPageUrl: string, opts: { userId?: 
   // Site icons last: a real logo image on the page wins over the favicon.
   for (const m of html.matchAll(/<link[^>]+rel=["'][^"']*(?:apple-touch-icon|icon)[^"']*["'][^>]*>/gi)) add(m[0].match(/href=["']([^"']+)/i)?.[1], true);
   for (const m of html.matchAll(/background(?:-image)?\s*:\s*url\(["']?([^"')]+)/gi)) add(m[1]);
+  out.pdfs = [...new Set([...html.matchAll(/\shref=["']([^"']+\.pdf(?:\?[^"']*)?)["']/gi)].map((m) => { try { return new URL(m[1].replace(/&amp;/g, "&"), base).toString(); } catch { return ""; } }).filter(Boolean))].slice(0, 5);
 
   const canStore = Boolean(opts.userId);
   const label = (u: string) => `Landing page · ${decodeURIComponent(u.split("/").pop()?.split("?")[0] ?? "photo").replace(/\.[a-z]+$/i, "").slice(0, 80)}`;
@@ -139,9 +140,10 @@ export async function findLandingMedia(landingPageUrl: string, opts: { userId?: 
       else out.skipped++;
     } catch { out.skipped++; }
   }
+  big.sort((a, b) => b.w * b.h - a.w * a.h);
+  out.originals = big.map((b) => b.url);
   // Fill the missing shapes from the biggest remaining photos (centre crop).
   if (canStore) {
-    big.sort((a, b) => b.w * b.h - a.w * a.h);
     for (const b of big) {
       try {
         // Photos already used as they are in one shape still give crops for the other shapes.

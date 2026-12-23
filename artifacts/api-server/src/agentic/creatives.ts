@@ -1,6 +1,5 @@
 import sharp from "sharp";
-import { fetchPublicBytes } from "../lib/safeFetch.js";
-import { imageSize, SHAPES, storeImage, type Shape } from "./landingMedia.js";
+import { SHAPES, type Shape } from "./landingMedia.js";
 import type { Brief } from "./types.js";
 
 /**
@@ -33,9 +32,19 @@ function wrap(text: string, chars: number, lines: number): string[] {
   return out;
 }
 
-export interface CreativeFacts { project: string; builder?: string; config?: string; price?: string; place?: string; cta: string }
+export interface CreativeFacts {
+  project: string; builder?: string; config?: string; price?: string; place?: string; cta: string;
+  /** Tiny line at the bottom corner: "Artistic impression · RERA No. … · <RERA website>". */
+  fine?: string;
+  /** Developer's brand colour (from the logo); gold when unknown. */
+  accent?: string;
+}
 
-export function creativeFacts(brief: Brief): CreativeFacts | null {
+const lum = (c: string) => { const m = c.replace("#", ""); const [r, g, b] = [0, 2, 4].map((i) => parseInt(m.slice(i, i + 2), 16) / 255); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+const lighten = (c: string, t: number) => "#" + [0, 2, 4].map((i) => { const v = parseInt(c.replace("#", "").slice(i, i + 2), 16); return Math.round(v + (255 - v) * t).toString(16).padStart(2, "0"); }).join("");
+const isHex = (c?: string) => /^#[0-9a-f]{6}$/i.test(c ?? "");
+
+export function creativeFacts(brief: Brief, opts: { cta?: string; disclaimer?: string; accent?: string } = {}): CreativeFacts | null {
   const project = (brief.projectName ?? "").trim() || (brief.product ?? "").split(/[-–|,]/)[0].trim();
   if (!project) return null;
   const builder = (brief.builderName ?? "").trim();
@@ -46,7 +55,9 @@ export function creativeFacts(brief: Brief): CreativeFacts | null {
     config: (brief.typology ?? "").trim() || undefined,
     price: price ? (/^(starting|from|starts)/i.test(price) ? price : `Starting ${price}`) : undefined,
     place: (brief.sublocation ?? "").trim() || undefined,
-    cta: "Book a Site Visit",
+    cta: opts.cta ?? "Book a Site Visit",
+    fine: [opts.disclaimer ?? "Artistic impression", brief.reraNumber ? `RERA No. ${brief.reraNumber.trim()}` : "", (brief.reraWebsite ?? "").replace(/^https?:\/\//, "").replace(/\/$/, "")].filter(Boolean).join(" · "),
+    accent: isHex(opts.accent) ? opts.accent : undefined,
   };
 }
 
@@ -60,11 +71,14 @@ function overlay(f: CreativeFacts, w: number, h: number, logo: boolean): string 
   const items: Item[] = [];
   const line = (t: string, size: number, color: string, bold = false, gap = 0.35): Item =>
     ({ size, gap, svg: (y) => `<text x="${pad}" y="${y}" font-family="${FONT}"${bold ? ' font-weight="700"' : ""} font-size="${size}" fill="${color}">${esc(t)}</text>` });
+  // Brand colour: the button in the developer's colour; light text versions of it on the dark band.
+  const accent = isHex(f.accent) ? f.accent! : "#f5b400";
+  const soft = lum(accent) < 0.55 ? lighten(accent, 0.55) : accent;
   const name = f.project.toUpperCase();
   items.push(line(name, fit(name, maxW, Math.round(base * 1.25), true), "#ffffff", true, 0.25));
-  if (f.builder) items.push(line(`by ${f.builder}`, Math.round(base * 0.55), "#f5d48a"));
+  if (f.builder) items.push(line(`by ${f.builder}`, Math.round(base * 0.55), soft));
   if (f.config) { const s = Math.round(base * 0.62); for (const l of wrap(f.config, Math.floor(maxW / (s * 0.52)), 2)) items.push(line(l, fit(l, maxW, s), "#ffffff", false, 0.25)); }
-  if (f.price) items.push(line(f.price, fit(f.price, maxW, Math.round(base * 0.9), true), "#f5d48a", true, 0.45));
+  if (f.price) items.push(line(f.price, fit(f.price, maxW, Math.round(base * 0.9), true), soft, true, 0.45));
   if (f.place) { const s = Math.round(base * 0.5); const l = wrap(f.place, Math.floor(maxW / (s * 0.52)), 1)[0]; items.push(line(l, fit(l, maxW, s), "#e6e6e6", false, 0.4)); }
   // Call to action: a gold pill (bottom right on wide shapes, under the text otherwise).
   const cs = Math.round(base * 0.55); const cw = Math.round(f.cta.length * cs * 0.6 + cs * 1.6); const ch = Math.round(cs * 2);
@@ -74,14 +88,17 @@ function overlay(f: CreativeFacts, w: number, h: number, logo: boolean): string 
   const out: string[] = [];
   items.forEach((it, i) => { y += (i ? Math.round(it.size * it.gap) : 0) + it.size; out.push(it.svg(y - Math.round(it.size * 0.2))); });
   const cx = wide ? w - pad - cw : pad; const cy = h - pad - ch;
-  const cta = `<rect x="${cx}" y="${cy}" rx="${ch / 2}" width="${cw}" height="${ch}" fill="#f5b400"/><text x="${cx + cw / 2}" y="${cy + ch * 0.66}" text-anchor="middle" font-family="${FONT}" font-weight="700" font-size="${cs}" fill="#1a1a1a">${esc(f.cta)}</text>`;
+  const cta = `<rect x="${cx}" y="${cy}" rx="${ch / 2}" width="${cw}" height="${ch}" fill="${accent}"/><text x="${cx + cw / 2}" y="${cy + ch * 0.66}" text-anchor="middle" font-family="${FONT}" font-weight="700" font-size="${cs}" fill="${lum(accent) > 0.5 ? "#1a1a1a" : "#ffffff"}">${esc(f.cta)}</text>`;
+  // Very small legal line in the bottom-right corner (inside the margin, never over the facts).
+  const fs = Math.max(12, Math.round(Math.min(w, h) * 0.016));
+  const fine = f.fine ? `<text x="${w - Math.round(pad * 0.5)}" y="${h - Math.round(pad * 0.3)}" text-anchor="end" font-family="${FONT}" font-size="${fs}" fill="#ffffff" fill-opacity="0.8">${esc(f.fine)}</text>` : "";
   const top = h - pad - ctaGap - textH - pad;
   const chip = logo ? `<rect x="${pad * 0.6}" y="${pad * 0.6}" rx="${Math.round(pad * 0.3)}" width="${Math.round(Math.min(w, h) * 0.2)}" height="${Math.round(Math.min(w, h) * 0.2)}" fill="#ffffff" fill-opacity="0.95"/>` : "";
   const fade = Math.round((h - top) * 0.35);
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">
 <defs><linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity="0"/><stop offset="0.3" stop-color="#000" stop-opacity="0.6"/><stop offset="1" stop-color="#000" stop-opacity="0.85"/></linearGradient></defs>
 <rect x="0" y="${Math.max(0, top - fade)}" width="${w}" height="${h - Math.max(0, top - fade)}" fill="url(#b)"/>
-${chip}${out.join("\n")}${cta}</svg>`;
+${chip}${out.join("\n")}${cta}${fine}</svg>`;
 }
 
 /** One creative: photo (attention crop) + text band + logo. */
@@ -95,32 +112,4 @@ export async function renderCreative(photo: Buffer, shape: Shape, f: CreativeFac
     layers.push({ input: lg, top: Math.round(pad * 0.6 + (side - inner) / 2), left: Math.round(pad * 0.6 + (side - inner) / 2) });
   }
   return sharp(photo).rotate().resize(w, h, { fit: "cover", position: sharp.strategy.attention }).composite(layers).jpeg({ quality: 90 }).toBuffer();
-}
-
-/**
- * Makes `count` creatives (one per photo, the biggest photos first) in every shape and saves them in the Library.
- * Returns their links by shape, and what was written on them (for the reviewer).
- */
-export async function makeCreatives(userId: string, project: string | null, brief: Brief, photos: string[], count = 4):
-  Promise<{ byShape: Record<Shape, string[]>; facts: CreativeFacts } | null> {
-  const f = creativeFacts(brief);
-  if (!f || !photos.length) return null;
-  const got: { bytes: Buffer; px: number }[] = [];
-  await Promise.all([...new Set(photos)].slice(0, 12).map(async (u) => {
-    const r = await fetchPublicBytes(u, 8_000_000).catch(() => null);
-    const s = r && !r.truncated ? imageSize(r.bytes) : null;
-    if (r && s && s.w >= 600) got.push({ bytes: r.bytes, px: s.w * s.h });
-  }));
-  if (!got.length) return null;
-  got.sort((a, b) => b.px - a.px);
-  const logoRes = brief.logoUrl ? await fetchPublicBytes(brief.logoUrl, 3_000_000).catch(() => null) : null;
-  const logo = logoRes && !logoRes.truncated ? logoRes.bytes : null;
-  const byShape = { landscape: [], square: [], portrait: [], tall: [] } as Record<Shape, string[]>;
-  for (const [i, g] of got.slice(0, count).entries()) {
-    for (const shape of Object.keys(SHAPES) as Shape[]) {
-      const buf = await renderCreative(g.bytes, shape, f, logo);
-      byShape[shape].push(await storeImage(userId, project, `Creative ${i + 1} · ${f.project} (${SHAPES[shape].label})`, buf));
-    }
-  }
-  return { byShape, facts: f };
 }

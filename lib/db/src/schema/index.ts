@@ -15,3 +15,4 @@ export * from "./agentic";
 export * from "./chat";
 export * from "./email_alerts";
 export * from "./ad_account_status";
+export * from "./creatives";

@@ -1,3 +1,4 @@
+import { creativeMake, creativeStatus } from "../creativeTools.js";
 import fs from "fs/promises";
 import { type Access, accessContext, accessOf, platformAllowed, toolPlatform, checkOperationsAccess, runAllowed } from "../../lib/access.js";
 import { skillsBlock } from "../skills.js";
@@ -129,6 +130,22 @@ const TOOLS: Anthropic.Beta.BetaToolUnion[] = [
     },
   },
   {
+    name: "creative_make",
+    description: "Start making the project's ad creatives in the background (4 creatives in all 4 Google sizes with project name, developer, configuration, price, location, button and a tiny \"Artistic impression\" line). It finds the pictures itself (user's uploads, project pages, the developer's page about the project, brochure PDFs; artistic impressions when nothing exists). Returns at once; call it as soon as you know the project name, developer and a website, then keep going with the brief.",
+    input_schema: { type: "object", properties: {
+      projectName: { type: "string" }, builderName: { type: "string" }, landingPageUrl: { type: "string" }, officialWebsite: { type: "string" },
+      projectUrls: { type: "array", items: { type: "string" } }, pdfUrls: { type: "array", items: { type: "string" } }, imageUrls: { type: "array", items: { type: "string" } },
+      logoUrl: { type: "string" }, typology: { type: "string" }, startingPrice: { type: "string" }, sublocation: { type: "string" },
+      amenities: { type: "array", items: { type: "string" } }, reraNumber: { type: "string" }, reraWebsite: { type: "string" },
+      count: { type: "number" }, fresh: { type: "boolean", description: "make again (new photos, changed price)" },
+    }, required: ["projectName"] },
+  },
+  {
+    name: "creative_status",
+    description: "Progress / result of creative_make by jobId or projectName: source of the pictures, links of the creatives by size, what is printed, notes (RERA, policy).",
+    input_schema: { type: "object", properties: { jobId: { type: "string" }, projectName: { type: "string" } } },
+  },
+  {
     name: "read_webpage",
     description: "Read a public web page (e.g. the project's landing page) as text.",
     input_schema: { type: "object", properties: { url: { type: "string" } }, required: ["url"] },
@@ -169,6 +186,7 @@ Rules:
 - Google: campaigns go in CLIENT accounts, never in a manager (MCC) account; customer IDs are 10 digits without dashes. Meta ad accounts look like act_123.
 - Money is ALWAYS in the ad account's currency (the "currency" field in tool results; ₹ for INR). Never convert to USD or write "$" unless the account is a USD account. Budgets are daily; show the monthly figure too (daily × 30.4), e.g. ₹1,500/day (≈ ₹45,600/month).
 ${REAL_ESTATE_BRIEF_GUIDE}
+- Creatives (Demand Gen, Display, PMax, Meta): as soon as you know the project name, developer and a website (or the user uploads a brochure), call creative_make once with what you know (typology, startingPrice, sublocation, reraNumber when known) and keep going with the brief: it runs in the background. Never ask the user to share images; their uploads are used first when they have any. Before the summary call creative_status: show the 4 creatives (one link per size), say in one line where the pictures came from, and give its notes in short (artistic impression, RERA number missing, policy). If the price, typology or location change, call creative_make again with fresh: true. The build reuses them by itself.
 - Images and videos the user uploads have public URLs (given next to the file); put them in imageUrls (wide 1.91:1) / squareImageUrls (1:1) / portraitImageUrls (4:5) / tallImageUrls (9:16) / logoUrl / videoUrls as the campaign type needs; the engine crops any photo to the exact Google sizes and makes the 4:5 and 9:16 Demand Gen photos itself, so wrong shapes are fine.
 - Each upload says which project it was uploaded for. Use a file ONLY in a campaign for that same project; never reuse one project's photo or video for another project. If a file has no project, or the project is unclear, ask before using it. The server refuses a brief whose uploads belong to another project.
 - Bulk work (many cities/projects/rows of a sheet) = one create operation per campaign, up to 200 per draft.
@@ -194,6 +212,14 @@ export async function runTool(userId: string, block: { name: string; input: unkn
   if ("args" in input) input.args = asObj(input.args);
   if ("operations" in input) input.operations = asObj(input.operations);
   switch (block.name) {
+    case "creative_make": {
+      try { const r = await creativeMake(userId, input); return { content: JSON.stringify(r), detail: `${r.project}: ${r.status}` }; }
+      catch (e) { return { content: `Creatives not started: ${(e as Error).message}`, isError: true }; }
+    }
+    case "creative_status": {
+      try { const r = await creativeStatus(userId, input); return { content: JSON.stringify(r).slice(0, 30_000), detail: String((r as any).status ?? "") }; }
+      catch (e) { return { content: (e as Error).message, isError: true }; }
+    }
     case "read_webpage": {
       try {
         const page = await fetchPublicPage(String(input.url ?? ""));

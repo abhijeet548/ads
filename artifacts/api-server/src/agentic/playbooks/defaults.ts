@@ -504,6 +504,9 @@ const googleDemandGen: PlaybookDefinition = {
     demandGen: {
       // 4 creatives (project photo + name, configuration, price, location, call to action) in every shape, before the plain photos.
       creatives: 4,
+      // Printed on every creative: the button text and the very small line (RERA number / website added when given).
+      creativeCta: "Book a Site Visit",
+      creativeDisclaimer: "Artistic impression",
       campaignLevelLocations: true,
       presenceOnly: true,
       // "Let me choose": YouTube in-feed, Discover, Gmail, Maps. Not in-stream, Shorts or the Display Network.

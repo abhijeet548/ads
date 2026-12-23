@@ -256,6 +256,8 @@ export const PROMPT_LIBRARY: LibraryPrompt[] = [
   { tool: "manage_scheduled_task", category: "Reports", text: "Pause my weekly Monday brief" },
   { tool: "generate_looker_studio_link", category: "Reports", text: "Make a Looker Studio dashboard link for my Google Ads account" },
   { tool: "get_benchmark_context", category: "Reports", text: "Compare my CTR, CPC and cost per lead with real estate benchmarks in India" },
+  { tool: "creative_make", category: "Campaign Factory", text: "Make 4 Demand Gen creatives for Bhumika The Icon (retail shops, starting ₹60 Lacs*, Sector 27A Faridabad) from the project's website or brochure" },
+  { tool: "creative_status", category: "Campaign Factory", text: "Are the creatives for The Icon ready? Show me the 4 sizes and where the pictures came from" },
   { tool: "factory_overview", category: "Campaign Factory", text: "Show the Campaign Factory status: what is waiting for review and what is running" },
   { tool: "factory_list_runs", category: "Campaign Factory", text: "List campaign runs waiting for my review" },
   { tool: "factory_get_run", category: "Campaign Factory", text: "Show full detail of my latest campaign run: plan, ads and what was created" },

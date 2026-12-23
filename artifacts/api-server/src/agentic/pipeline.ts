@@ -17,7 +17,7 @@ import { BuildStepError, deriveValues, executeSteps } from "./agents/builder.js"
 import { proposalToSteps, runChangeAgent, type Proposal } from "./agents/change.js";
 import { diagnose } from "./agents/healer.js";
 import { findLandingMedia, fitImages, deriveImages, type Shape } from "./landingMedia.js";
-import { makeCreatives } from "./creatives.js";
+import { requestFromBrief, startCreativeJob, waitCreativeJob, type CreativeResult } from "./creativeEngine.js";
 import { diffSnapshots, takeSnapshot, type Snapshot } from "./sync.js";
 import { knowledgeFor } from "./knowledge/store.js";
 import { addLlmCost, logEvent } from "./events.js";
@@ -170,25 +170,34 @@ export async function processJob(job: Job): Promise<void> {
           }
         }
         // Team (22 Dec 2026): 4 creatives with the project's facts on the photo, in every shape, put before the plain photos.
-        const want = Number((def.defaults as { demandGen?: { creatives?: number } }).demandGen?.creatives ?? 0);
-        if (def.specKind === "google_demandgen" && want > 0 && !nb.creativesMade) {
-          const made = await makeCreatives(run.userId, project, nb, [...(nb.squareImageUrls ?? []), ...(nb.imageUrls ?? []), ...(nb.portraitImageUrls ?? [])], want).catch((e) => { void log("info", `Creatives not made: ${(e as Error).message}`); return null; });
-          if (made) {
+        // Made by the creative engine (creativeEngine.ts): a job the chat started for the same facts is reused (or waited
+        // for); otherwise one starts now. It finds photos itself (uploads → project pages → developer's project page →
+        // brochure) or makes artistic impressions when nothing exists.
+        const dg = (def.defaults as { demandGen?: { creatives?: number; creativeCta?: string; creativeDisclaimer?: string } }).demandGen ?? {};
+        const want = Number(dg.creatives ?? 0);
+        if (def.specKind === "google_demandgen" && want > 0 && !nb.creativesMade && (nb.projectName || nb.product)) {
+          const req = requestFromBrief(nb, { count: want, cta: dg.creativeCta, disclaimer: dg.creativeDisclaimer });
+          const started = await startCreativeJob(run.userId, req).catch((e) => { void log("info", `Creative engine did not start: ${(e as Error).message}`); return null; });
+          const job = started ? (started.job.status === "running" ? await waitCreativeJob(started.job.id, 6 * 60_000) : started.job) : null;
+          const r = job?.status === "done" ? (job.result as CreativeResult) : null;
+          if (r?.creatives.square.length) {
             const per = 5;   // Google: 20 images in all four shapes together
-            nb = { ...nb, creativesMade: true,
-              imageUrls: [...made.byShape.landscape, ...(nb.imageUrls ?? [])].slice(0, per),
-              squareImageUrls: [...made.byShape.square, ...(nb.squareImageUrls ?? [])].slice(0, per),
-              portraitImageUrls: [...made.byShape.portrait, ...(nb.portraitImageUrls ?? [])].slice(0, per),
-              tallImageUrls: [...made.byShape.tall, ...(nb.tallImageUrls ?? [])].slice(0, per) };
-            const f = made.facts;
-            done.push(`${made.byShape.square.length} creatives in all 4 sizes with "${[f.project, f.builder && `by ${f.builder}`, f.config, f.price, f.place].filter(Boolean).join(" · ")}" (check the text at review)`);
-          }
+            // Made artistic impressions go in only as creatives (with the label), never as plain "photos".
+            nb = { ...nb, creativesMade: true, logoUrl: nb.logoUrl ?? r.logo ?? undefined,
+              imageUrls: [...r.creatives.landscape, ...(nb.imageUrls ?? [])].slice(0, per),
+              squareImageUrls: [...r.creatives.square, ...(nb.squareImageUrls ?? [])].slice(0, per),
+              portraitImageUrls: [...r.creatives.portrait, ...(nb.portraitImageUrls ?? [])].slice(0, per),
+              tallImageUrls: [...r.creatives.tall, ...(nb.tallImageUrls ?? [])].slice(0, per) };
+            const f = r.facts;
+            done.push(`${r.creatives.square.length} creatives in all 4 sizes${started?.reused ? " (made earlier in the chat)" : ""} from ${r.source}${f ? ` with "${[f.project, f.builder && `by ${f.builder}`, f.config, f.price, f.place].filter(Boolean).join(" · ")}"` : ""} (check the text at review)`);
+            await log("info", `Creative notes: ${r.notes.join(" ")}`);
+          } else if (job) await log("info", `Creatives not made: ${job.status === "running" ? "still being made after 6 minutes; the plain photos are used" : job.error ?? "no result"}`);
         }
         if (!done.length) return cur;
         const note = `Photos fitted to Google's sizes (1200×628, 1200×1200, 960×1200, 1080×1920): ${done.join(", ")}. Saved in the Library; check them at review.`;
         await log("info", note);
         const fresh = await loadRun(run.id);
-        await updateRun(run.id, { brief: { ...(fresh.brief as object), imageUrls: nb.imageUrls, squareImageUrls: nb.squareImageUrls, portraitImageUrls: nb.portraitImageUrls, tallImageUrls: nb.tallImageUrls, creativesMade: nb.creativesMade } as never });
+        await updateRun(run.id, { brief: { ...(fresh.brief as object), imageUrls: nb.imageUrls, squareImageUrls: nb.squareImageUrls, portraitImageUrls: nb.portraitImageUrls, tallImageUrls: nb.tallImageUrls, creativesMade: nb.creativesMade, logoUrl: nb.logoUrl } as never });
         return nb;
       };
       const needsPicturesToPlan = def.requiredBriefFields.some(isAssetField);

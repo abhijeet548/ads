@@ -293,3 +293,22 @@ Small differences that remain from the sheet (judgement calls the AI makes, not 
 | DG13 | Team series: Discovery 1, 4, 7 same audience; 2, 5, 8 same; 3, 6, 9 same (each built new, same content) | No type given: the number in the campaign / audience name ("…_demand_05", "discovery 5") picks it: 1/4/7 brand, 2/5/8 brokers, 3/6/9 nri (playbook process.audienceTypeCycle). A type the user states wins. Each campaign gets its own new audience. |
 | DG14 | AI named the campaign itself; two of the series clashed | brief.campaignName is used exactly for the campaign, the ad group and the audience (unless adGroupName / audienceName are given). The number is part of the duplicate check, so 04 / 05 / 06 of one project go together. |
 
+## Creative engine (owner, 23 Dec 2026)
+The engine makes the ad pictures by itself, in the background, while the chat goes on (tools `creative_make` / `creative_status`; the Demand Gen build reuses the chat's set or makes one). Code: `agentic/creativeEngine.ts`, `imageGen.ts`, `creatives.ts`.
+
+| # | Rule |
+|---|---|
+| CE1 | Where pictures come from, in order: (1) the user's uploads for the project; (2) the project's own pages (landing page, project websites given); (3) the developer's official website: only its page about this project gives photos, the home page gives only branding; (4) brochures (PDF): uploaded, linked on those pages or given; (5) nothing anywhere: artistic impressions from the brief (AI image if a Gemini / OpenAI image key is set, otherwise a drawn illustration). |
+| CE2 | Branding: the developer's logo (user's, else the pages') in a white chip, and the logo's main colour on the button and the price line. |
+| CE3 | Photos are checked: at least 800×450, not a floor plan / map / text page (mostly white), the same photo only once. |
+| CE4 | Printed only from the brief: project, "by" developer, configuration, starting price, location, the button (playbook demandGen.creativeCta) and a very small line: "Artistic impression" (playbook demandGen.creativeDisclaimer) + RERA number + RERA website when given. |
+| CE5 | AI image prompts describe only what the brief says (kind of project, typology, city, listed amenities) and forbid text, logos, brands, recognisable people and landmarks. |
+
+### Law and policy notes (shown with every set)
+- **RERA:** ads of a registered project must show its RERA registration number and the state RERA website (RERA Act 2016, section 11(2)). With reraNumber / reraWebsite in the brief they are printed on every creative.
+- **Not misleading:** Google Ads (Misrepresentation policy) and Meta (advertising standards) refuse pictures that mislead. A creative must not show towers, views, amenities or finishes the project does not have, and never another project's photos. Artistic impressions say so on the picture.
+- **Copyright:** pictures come only from the user's uploads, the project's / developer's own pages and brochures; never from property portals or other developers.
+- **Disclaimers readable:** "Artistic impression" is small but readable (about 1.6% of the picture height, at least 12 px), as ASCI expects of disclaimers.
+- **AI images:** allowed in Google and Meta ads when they do not mislead. Images from some AI models carry an invisible watermark (Gemini: SynthID); leave it in. Meta may show an "AI info" label.
+- **Price with \*:** the terms ("plus taxes and charges", etc.) must be on the landing page.
+

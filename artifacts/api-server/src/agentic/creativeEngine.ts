@@ -1,0 +1,371 @@
+import { createHash, randomUUID } from "node:crypto";
+import fs from "node:fs/promises";
+import path from "node:path";
+import sharp from "sharp";
+import { and, desc, eq, gt, lt } from "drizzle-orm";
+import { db, chatFiles, creativeJobs, type CreativeJob } from "@workspace/db";
+import { logger } from "../lib/logger.js";
+import { fetchPublicBytes, fetchPublicPage } from "../lib/safeFetch.js";
+import { findLandingMedia, imageSize, SHAPES, storeImage, type Shape } from "./landingMedia.js";
+import { creativeFacts, renderCreative, type CreativeFacts } from "./creatives.js";
+import { aiImage, aiImageAvailable, illustration, scenePrompts, type Aspect, type SceneFacts } from "./imageGen.js";
+import { findOfficialSite } from "./agents/researcher.js";
+import type { Brief } from "./types.js";
+
+/**
+ * Creative engine (owner, 23 Dec 2026): makes the ad pictures of a project by itself, in the background, while the chat
+ * goes on, so nobody waits for or hunts for images.
+ *
+ * Where pictures come from, in this order (the first that gives real photos wins; branding is taken in any case):
+ *   1. the user's own uploads for this project (Library) and links they gave;
+ *   2. the project's own pages: landing page and project websites the user named;
+ *   3. the developer's official website: its page about THIS project (photos of other projects are never used, that would
+ *      mislead buyers); the home page gives only the branding (logo, colour);
+ *   4. brochures (PDF): uploaded for the project, linked on those pages, or given as links; the photos inside are used;
+ *   5. nothing public at all: an artistic impression from the brief's details: an AI image when an image key is set,
+ *      otherwise a drawn illustration.
+ * Then 4 creatives (project name, developer, configuration, price, location, call to action) in every Google size, with
+ * "Artistic impression" (and the RERA number when given) printed very small in a corner. Everything is saved in the
+ * Library for the project and reused by the campaign build.
+ */
+
+export interface CreativeRequest {
+  project: string; builder?: string; landingPageUrl?: string; officialWebsite?: string;
+  projectUrls?: string[]; pdfUrls?: string[]; imageUrls?: string[]; logoUrl?: string;
+  typology?: string; startingPrice?: string; sublocation?: string; city?: string; amenities?: string[];
+  reraNumber?: string; reraWebsite?: string; count?: number; cta?: string; disclaimer?: string;
+}
+
+export type CreativeSource = "your uploads" | "project website" | "developer's project page" | "brochure (PDF)" | "AI artistic impression" | "drawn artistic impression";
+export interface CreativeResult {
+  source: CreativeSource; sourceUrls: string[];
+  logo: string | null; accent: string | null; brandFrom: string | null;
+  /** Base pictures used (real photos, or the made artistic impressions). */
+  photos: string[];
+  /** True when the pictures are artistic impressions made by the engine (no real photo was found). */
+  made: boolean;
+  creatives: Record<Shape, string[]>;
+  facts: CreativeFacts | null;
+  notes: string[];
+  log: string[];
+}
+
+// Same folders as chat uploads (chat/assistant.ts), without importing the chat (it imports this engine).
+const UPLOAD_DIR = process.env.UPLOAD_DIR ?? path.resolve(process.cwd(), "uploads");
+const PRIVATE_UPLOADS = path.join(UPLOAD_DIR, "private"), PUBLIC_UPLOADS = path.join(UPLOAD_DIR, "public");
+
+const ENGINE_NAMES = /^(Landing page|Creative|AI ·|Drawn ·|Brochure ·|Project site ·|Developer page ·)/;
+const words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !["the", "and", "by", "new", "phase", "tower", "towers"].includes(w));
+
+// ── Picture checks ──
+interface Pic { url: string; bytes: Buffer; w: number; h: number; from: CreativeSource; hash: bigint }
+/** 64-bit difference hash: near-identical pictures (same photo in two sizes) are kept once. */
+async function dHash(bytes: Buffer): Promise<bigint> {
+  const px = await sharp(bytes).rotate().greyscale().resize(9, 8, { fit: "fill" }).raw().toBuffer();
+  let h = 0n;
+  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) h = (h << 1n) | (px[y * 9 + x] > px[y * 9 + x + 1] ? 1n : 0n);
+  return h;
+}
+const hamming = (a: bigint, b: bigint) => { let x = a ^ b, n = 0; while (x) { n += Number(x & 1n); x >>= 1n; } return n; };
+/** Floor plans, maps, price sheets and text pages are mostly white: not ad photos. */
+async function looksLikePhoto(bytes: Buffer): Promise<boolean> {
+  const px = await sharp(bytes).rotate().greyscale().resize(32, 32, { fit: "fill" }).raw().toBuffer();
+  let white = 0; for (const v of px) if (v > 232) white++;
+  return white / px.length < 0.5;
+}
+
+async function judge(url: string, bytes: Buffer, from: CreativeSource, pics: Pic[]): Promise<boolean> {
+  const s = imageSize(bytes);
+  if (!s || s.w < 800 || s.h < 450 || s.w / s.h > 2.6 || s.w / s.h < 0.45) return false;
+  if (!(await looksLikePhoto(bytes).catch(() => false))) return false;
+  const hash = await dHash(bytes).catch(() => null);
+  if (hash == null || pics.some((p) => hamming(p.hash, hash) <= 6)) return false;
+  pics.push({ url, bytes, w: s.w, h: s.h, from, hash });
+  return true;
+}
+
+async function fetchPics(urls: string[], from: CreativeSource, pics: Pic[], max = 12): Promise<number> {
+  let n = 0;
+  for (const u of [...new Set(urls)].slice(0, max * 2)) {
+    if (n >= max) break;
+    const r = await fetchPublicBytes(u, 12_000_000).catch(() => null);
+    if (r && !r.truncated && await judge(r.url, r.bytes, from, pics)) n++;
+  }
+  return n;
+}
+
+/** Photos inside a brochure PDF (pages 1-20), biggest first. */
+async function pdfPhotos(bytes: Buffer, max = 10): Promise<Buffer[]> {
+  const { getDocumentProxy, extractImages } = await import("unpdf");
+  const pdf = await getDocumentProxy(new Uint8Array(bytes));
+  const out: { buf: Buffer; px: number }[] = [];
+  const seen = new Set<string>();
+  for (let p = 1; p <= Math.min(pdf.numPages, 20) && out.length < max * 3; p++) {
+    const imgs = await extractImages(pdf, p, { format: "png" }).catch(() => []);
+    for (const im of imgs) {
+      if (im.width < 800 || im.height < 450 || (im.key && seen.has(im.key))) continue;
+      if (im.key) seen.add(im.key);
+      out.push({ buf: await sharp(Buffer.from(im.data)).jpeg({ quality: 90 }).toBuffer(), px: im.width * im.height });
+    }
+  }
+  return out.sort((a, b) => b.px - a.px).slice(0, max * 2).map((x) => x.buf);
+}
+
+/** Developer's brand colour from the logo: its most common strong colour (white / grey / black and faint pixels ignored). */
+async function brandColour(bytes: Buffer): Promise<string | null> {
+  const { data, info } = await sharp(bytes).rotate().flatten({ background: "#ffffff" }).resize(96, 96, { fit: "inside" }).raw().toBuffer({ resolveWithObject: true });
+  const buckets = Array.from({ length: 12 }, () => ({ n: 0, r: 0, g: 0, b: 0 }));
+  for (let i = 0; i < data.length; i += info.channels) {
+    const R = data[i], G = data[i + 1], B = data[i + 2];
+    const mx = Math.max(R, G, B), mn = Math.min(R, G, B), d = mx - mn;
+    if (mx < 50 || d / mx < 0.35) continue;   // dark, grey or pale
+    const h = d === 0 ? 0 : mx === R ? ((G - B) / d + 6) % 6 : mx === G ? (B - R) / d + 2 : (R - G) / d + 4;
+    const k = buckets[Math.floor(h * 2) % 12];
+    k.n++; k.r += R; k.g += G; k.b += B;
+  }
+  const top = buckets.sort((a, b) => b.n - a.n)[0];
+  if (top.n < 15) return null;
+  return "#" + [top.r, top.g, top.b].map((v) => Math.round(v / top.n).toString(16).padStart(2, "0")).join("");
+}
+
+// ── The job ──
+const POLICY_NOTES = [
+  "RERA: ads of a registered project must show its RERA registration number and the state RERA website (RERA Act, section 11(2)); give reraNumber and reraWebsite and they are printed on every creative.",
+  "Google Ads (Misrepresentation) and Meta (advertising standards) refuse pictures that mislead: a creative must not show towers, views, amenities or finishes the project does not have, or another project's photos.",
+  "Copyright: pictures come only from your uploads, the project's / developer's own pages and brochures, never from property portals or other developers.",
+  "\"Artistic impression\" is printed small on every creative (renders and drawings are not photos of the finished project); keep it readable, as ASCI asks of disclaimers.",
+  "A price with * needs its terms (e.g. \"*plus taxes and charges\") on the landing page.",
+];
+
+function factsKey(req: CreativeRequest): string {
+  // Only what is printed on the creatives: a chat's job (which may know more sources) is then reused by the build.
+  const norm = (x: unknown) => String(x ?? "").toLowerCase().replace(/\s+/g, " ").trim();
+  const k = [req.project, req.builder, req.typology, req.startingPrice, req.sublocation, req.reraNumber, req.reraWebsite, req.count ?? 4, req.cta, req.disclaimer].map(norm).join("|");
+  return createHash("sha256").update(k).digest("hex").slice(0, 40);
+}
+
+async function setStep(id: string, step: string) {
+  await db.update(creativeJobs).set({ step, updatedAt: new Date() }).where(eq(creativeJobs.id, id));
+}
+
+export async function runCreativeJob(id: string): Promise<void> {
+  const [job] = await db.select().from(creativeJobs).where(eq(creativeJobs.id, id));
+  if (!job) return;
+  const req = job.input as CreativeRequest;
+  const userId = job.userId; const project = job.project;
+  const log: string[] = []; const pics: Pic[] = []; const sourceUrls: string[] = [];
+  const note = (m: string) => { log.push(m); void setStep(id, m); };
+  try {
+    // 1. The user's own pictures.
+    note("Looking at your uploads for this project");
+    const uploads = await db.select().from(chatFiles).where(and(eq(chatFiles.userId, userId), eq(chatFiles.project, project))).orderBy(desc(chatFiles.createdAt)).limit(80);
+    const userImgs = [...(req.imageUrls ?? []), ...uploads.filter((f) => f.mime.startsWith("image/") && f.publicUrl && !ENGINE_NAMES.test(f.name) && !/logo/i.test(f.name)).map((f) => f.publicUrl!)];
+    if (await fetchPics(userImgs, "your uploads", pics)) sourceUrls.push("your uploads");
+
+    // Branding: logo + colour (the user's logo first, then the pages').
+    let logo = req.logoUrl ?? uploads.find((f) => /logo/i.test(f.name) && f.publicUrl)?.publicUrl ?? null;
+    let brandFrom: string | null = logo ? "your logo" : null;
+    const pdfLinks = new Set<string>(req.pdfUrls ?? []);
+
+    // 2. The project's own pages.
+    const pages = [...new Set([req.landingPageUrl, ...(req.projectUrls ?? [])].filter(Boolean) as string[])].slice(0, 4);
+    for (const u of pages) {
+      note(`Reading the project page ${u}`);
+      const m = await findLandingMedia(u, { userId, project }).catch(() => null);
+      if (!m) continue;
+      (m.pdfs ?? []).forEach((p) => pdfLinks.add(p));
+      if (!logo && m.logo) { logo = m.logo; brandFrom = new URL(u).hostname; }
+      if (pics.length < 4 && await fetchPics(m.originals ?? [], "project website", pics)) sourceUrls.push(u);
+    }
+
+    // 3. The developer's official website: branding, and photos only from its page about this project.
+    let official = req.officialWebsite ?? null;
+    if (!official && req.builder) {
+      note("Finding the developer's official website");
+      official = await findOfficialSite({ builderName: req.builder, businessName: req.builder, landingPageUrl: req.landingPageUrl ?? "" } as Brief).catch(() => null);
+    }
+    if (official) {
+      note(`Reading the developer's website ${official}`);
+      const home = await fetchPublicPage(official, 2000, true).catch(() => null);
+      const homeMedia = !logo ? await findLandingMedia(official, { userId, project }, 12).catch(() => null) : null;
+      if (!logo && homeMedia?.logo) { logo = homeMedia.logo; brandFrom = new URL(official).hostname; }
+      const want = words(req.project);
+      if (home?.html && want.length && pics.length < 4) {
+        const links = [...home.html.matchAll(/<a\b[^>]*href=["']([^"'#]+)["'][^>]*>([\s\S]*?)<\/a>/gi)]
+          .map((m) => ({ href: m[1], text: m[2].replace(/<[^>]+>/g, " ") }))
+          .filter((l) => want.every((w) => (l.href + " " + l.text).toLowerCase().includes(w)))
+          .map((l) => { try { return new URL(l.href, home.url).toString(); } catch { return ""; } })
+          .filter((u) => u && !/\.(pdf|jpe?g|png|webp)(\?|$)/i.test(u));
+        for (const u of [...new Set(links)].slice(0, 2)) {
+          note(`Reading the developer's page about ${req.project}`);
+          const m = await findLandingMedia(u, { userId, project }).catch(() => null);
+          if (!m) continue;
+          (m.pdfs ?? []).forEach((p) => pdfLinks.add(p));
+          if (await fetchPics(m.originals ?? [], "developer's project page", pics)) sourceUrls.push(u);
+        }
+      }
+    }
+
+    // 4. Brochures: uploaded PDFs for this project and PDF links found or given.
+    if (pics.length < 4) {
+      const files = uploads.filter((f) => f.mime === "application/pdf");
+      const buffers: { name: string; bytes: Buffer }[] = [];
+      for (const f of files.slice(0, 3)) {
+        const bytes = await fs.readFile(path.join(PRIVATE_UPLOADS, f.storedName)).catch(() => fs.readFile(path.join(PUBLIC_UPLOADS, f.storedName)).catch(() => null));
+        if (bytes) buffers.push({ name: f.name, bytes });
+      }
+      for (const u of [...pdfLinks].slice(0, 3)) {
+        const r = await fetchPublicBytes(u, 40_000_000).catch(() => null);
+        if (r && !r.truncated && /pdf/i.test(r.type + u)) buffers.push({ name: u, bytes: r.bytes });
+      }
+      for (const b of buffers) {
+        note(`Taking the photos out of the brochure ${b.name.split("/").pop()}`);
+        const imgs = await pdfPhotos(b.bytes).catch((e) => { log.push(`Brochure ${b.name} unreadable: ${(e as Error).message}`); return []; });
+        let n = 0;
+        for (const [i, buf] of imgs.entries()) {
+          if (pics.length >= 8) break;
+          const url = await storeImage(userId, project, `Brochure · ${req.project} · photo ${i + 1}`, buf);
+          if (await judge(url, buf, "brochure (PDF)", pics)) n++;
+        }
+        if (n) sourceUrls.push(b.name);
+      }
+    }
+
+    // Branding colour from the logo.
+    let accent: string | null = null;
+    if (logo) {
+      const r = await fetchPublicBytes(logo, 3_000_000).catch(() => null);
+      accent = r && !r.truncated ? await brandColour(r.bytes).catch(() => null) : null;
+    }
+    const logoBytes = logo ? await fetchPublicBytes(logo, 3_000_000).then((r) => (r.truncated ? null : r.bytes)).catch(() => null) : null;
+
+    const count = Math.max(1, Math.min(5, req.count ?? 4));
+    const brief = { projectName: req.project, product: req.project, builderName: req.builder, typology: req.typology, startingPrice: req.startingPrice,
+      sublocation: req.sublocation, reraNumber: req.reraNumber, reraWebsite: req.reraWebsite } as Brief;
+    const facts = creativeFacts(brief, { cta: req.cta, disclaimer: req.disclaimer, accent: accent ?? undefined });
+    if (!facts) throw new Error("No project name");
+    const creatives = { landscape: [], square: [], portrait: [], tall: [] } as Record<Shape, string[]>;
+    const shapes = Object.keys(SHAPES) as Shape[];
+    let source: CreativeSource; let made = false; const photos: string[] = [];
+
+    // Order of preference among what was found: uploads, project pages, developer page, brochure; biggest first.
+    const rank: CreativeSource[] = ["your uploads", "project website", "developer's project page", "brochure (PDF)"];
+    pics.sort((a, b) => rank.indexOf(a.from) - rank.indexOf(b.from) || b.w * b.h - a.w * a.h);
+    if (pics.length) {
+      source = pics[0].from;
+      note(`Making ${Math.min(count, pics.length)} creatives in 4 sizes from ${pics.length} photo(s)`);
+      for (const [i, p] of pics.slice(0, count).entries()) {
+        photos.push(p.url);
+        for (const shape of shapes) creatives[shape].push(await storeImage(userId, project, `Creative ${i + 1} · ${facts.project} (${SHAPES[shape].label})`, await renderCreative(p.bytes, shape, facts, logoBytes)));
+      }
+    } else {
+      // 5. Nothing public: artistic impression from the details.
+      made = true;
+      const scene: SceneFacts = { project: req.project, typology: req.typology, city: req.city ?? (req.sublocation ?? "").split(",").map((x) => x.trim()).filter(Boolean).pop(), amenities: req.amenities, accent: accent ?? undefined };
+      const ai = await aiImageAvailable(userId);
+      source = ai ? "AI artistic impression" : "drawn artistic impression";
+      note(ai ? `No project photos found anywhere: making ${count} artistic impressions with AI (${ai})` : `No project photos found anywhere: drawing ${count} artistic impressions (no AI image key set)`);
+      const prompts = scenePrompts(scene, count);
+      for (let i = 0; i < count; i++) {
+        // AI: one wide and one tall picture per scene; square / 4:5 are cut from them. Drawing: each size drawn as it is.
+        const base: Partial<Record<Shape, Buffer>> = {};
+        if (ai) {
+          for (const [aspect, forShapes] of [["16:9", ["landscape", "square"]], ["9:16", ["tall", "portrait"]]] as [Aspect, Shape[]][]) {
+            const r = await aiImage(userId, prompts[i % prompts.length], aspect).catch(() => null);
+            if (r) forShapes.forEach((s) => { base[s] = r.bytes; });
+          }
+        }
+        for (const shape of shapes) {
+          const b = base[shape] ?? await illustration(scene, SHAPES[shape].w, SHAPES[shape].h, i);
+          if (shape === "landscape") photos.push(await storeImage(userId, project, `${base[shape] ? "AI" : "Drawn"} · ${req.project} · artistic impression ${i + 1}`, b));
+          creatives[shape].push(await storeImage(userId, project, `Creative ${i + 1} · ${facts.project} (${SHAPES[shape].label})`, await renderCreative(b, shape, facts, logoBytes)));
+        }
+        if (ai && !base.landscape) log.push(`AI image ${i + 1} failed; a drawing was used instead`);
+      }
+    }
+
+    const notes = [
+      `Pictures from: ${source}${sourceUrls.length ? ` (${sourceUrls.slice(0, 4).join(", ")})` : ""}. Branding: ${brandFrom ? `logo from ${brandFrom}` : "no logo found"}${accent ? `, colour ${accent}` : ""}.`,
+      ...(made ? [`No photo of this project was found on your uploads, the project's pages, the developer's website or a brochure, so these are artistic impressions made from the brief${source === "AI artistic impression" ? " with an AI image model (they may carry an invisible AI watermark; keep it)" : " (drawn; add an AI image key in Administration → Keys & integrations for photo-like renders)"}. Upload real renders or the brochure when you get them and make the creatives again.`] : []),
+      ...(pics.length && pics.length < count ? [`Only ${pics.length} usable photo(s) found, so ${pics.length} creative(s) instead of ${count}.`] : []),
+      ...(!req.reraNumber ? ["No RERA number given: add it (with the RERA website) if the project is registered."] : []),
+      ...POLICY_NOTES,
+    ];
+    const result: CreativeResult = { source, sourceUrls, logo, accent, brandFrom, photos, made, creatives, facts, notes, log };
+    await db.update(creativeJobs).set({ status: "done", step: `Done: ${creatives.square.length} creatives in 4 sizes`, result: result as never, updatedAt: new Date() }).where(eq(creativeJobs.id, id));
+  } catch (e) {
+    logger.warn({ err: (e as Error).message, id }, "creative job failed");
+    await db.update(creativeJobs).set({ status: "failed", error: (e as Error).message.slice(0, 500), result: { log } as never, updatedAt: new Date() }).where(eq(creativeJobs.id, id));
+  }
+}
+
+// Two jobs at a time; more wait their turn (each one downloads and draws a lot).
+let active = 0; const waiting: (() => void)[] = [];
+async function slot<T>(fn: () => Promise<T>): Promise<T> {
+  if (active >= 2) await new Promise<void>((r) => waiting.push(r));
+  active++;
+  try { return await fn(); } finally { active--; waiting.shift()?.(); }
+}
+
+let cleaned = false;
+async function cleanStale() {
+  if (cleaned) return; cleaned = true;
+  // A restart stops running jobs: mark them failed so they can be started again.
+  await db.update(creativeJobs).set({ status: "failed", error: "Stopped by a server restart; start it again." })
+    .where(and(eq(creativeJobs.status, "running"), lt(creativeJobs.updatedAt, new Date(Date.now() - 10 * 60_000)))).catch(() => {});
+}
+
+/** Starts (or reuses) a job and returns at once; the work goes on in the background. */
+export async function startCreativeJob(userId: string, req: CreativeRequest, opts: { fresh?: boolean } = {}): Promise<{ job: CreativeJob; reused: boolean }> {
+  await cleanStale();
+  const project = req.project.trim().slice(0, 120);
+  const key = factsKey(req);
+  if (!opts.fresh) {
+    const [same] = await db.select().from(creativeJobs).where(and(eq(creativeJobs.userId, userId), eq(creativeJobs.project, project), eq(creativeJobs.factsKey, key),
+      gt(creativeJobs.createdAt, new Date(Date.now() - 7 * 86400_000)))).orderBy(desc(creativeJobs.createdAt)).limit(1);
+    if (same && (same.status === "done" || same.status === "running")) return { job: same, reused: true };
+  }
+  const id = randomUUID();
+  await db.insert(creativeJobs).values({ id, userId, project, factsKey: key, status: "running", step: "Queued", input: req as never });
+  void slot(() => runCreativeJob(id)).catch((e) => logger.error({ err: e, id }, "creative job crashed"));
+  const [job] = await db.select().from(creativeJobs).where(eq(creativeJobs.id, id));
+  return { job, reused: false };
+}
+
+export async function getCreativeJob(userId: string, opts: { jobId?: string; project?: string }): Promise<CreativeJob | null> {
+  if (opts.jobId) return (await db.select().from(creativeJobs).where(and(eq(creativeJobs.id, opts.jobId), eq(creativeJobs.userId, userId))))[0] ?? null;
+  if (opts.project) return (await db.select().from(creativeJobs).where(and(eq(creativeJobs.userId, userId), eq(creativeJobs.project, opts.project.trim().slice(0, 120))))
+    .orderBy(desc(creativeJobs.createdAt)).limit(1))[0] ?? null;
+  return null;
+}
+
+export async function waitCreativeJob(id: string, ms: number): Promise<CreativeJob | null> {
+  const until = Date.now() + ms;
+  for (;;) {
+    const [j] = await db.select().from(creativeJobs).where(eq(creativeJobs.id, id));
+    if (!j || j.status !== "running" || Date.now() > until) return j ?? null;
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+}
+
+/** What a campaign brief says about the creatives (same facts as the chat sends, so the chat's job is reused). */
+export function requestFromBrief(brief: Brief, opts: { count?: number; cta?: string; disclaimer?: string } = {}): CreativeRequest {
+  return {
+    project: (brief.projectName || brief.product || "").trim(), builder: brief.builderName ?? brief.businessName,
+    landingPageUrl: brief.landingPageUrl, officialWebsite: (brief as any).officialWebsite, logoUrl: brief.logoUrl,
+    typology: brief.typology, startingPrice: brief.startingPrice, sublocation: brief.sublocation, amenities: (brief as any).amenities,
+    reraNumber: brief.reraNumber, reraWebsite: brief.reraWebsite, count: opts.count, cta: opts.cta, disclaimer: opts.disclaimer,
+  };
+}
+
+/** Plain-words status for chats and tools. */
+export function describeJob(j: CreativeJob) {
+  const r = (j.result ?? {}) as Partial<CreativeResult>;
+  return {
+    jobId: j.id, project: j.project, status: j.status, step: j.step, error: j.error ?? undefined,
+    source: r.source, made: r.made, logo: r.logo, brandColour: r.accent,
+    creatives: r.creatives ? Object.fromEntries(Object.entries(r.creatives).map(([k, v]) => [`${k} ${SHAPES[k as Shape].label}`, v])) : undefined,
+    printed: r.facts ? [r.facts.project, r.facts.builder && `by ${r.facts.builder}`, r.facts.config, r.facts.price, r.facts.place, r.facts.cta, r.facts.fine].filter(Boolean) : undefined,
+    notes: r.notes, log: r.log?.slice(-8),
+  };
+}

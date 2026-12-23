@@ -11,6 +11,7 @@ import { submitOperations, review, type Operation } from "../../agentic/service.
 import { decideKnowledge, proposeKnowledge } from "../../agentic/knowledge/store.js";
 import { ProposalSchema as LearnerProposalSchema } from "../../agentic/knowledge/learner.js";
 import { logEvent } from "../../agentic/events.js";
+import { CreativeMakeArgs, CreativeStatusArgs, creativeMake, creativeStatus } from "../../agentic/creativeTools.js";
 import type { Stage } from "../../agentic/types.js";
 
 /**
@@ -227,6 +228,20 @@ export function registerFactoryTools(server: McpServer, auth: AuthContext) {
       if (!out.length) return text(`No uploads${q ? ` matching "${search}"` : ""}. Ask the user to upload them in the panel chat at ${(process.env.PUBLIC_URL ?? "").replace(/\/$/, "")}/chat and choose the project they are for.`);
       return text(out);
     },
+  );
+
+  server.tool(
+    "creative_make",
+    "Make the project's ad creatives in the background (4 creatives in 1200×628, 1200×1200, 960×1200, 1080×1920 with project name, developer, configuration, price, location, a call to action and a very small \"Artistic impression\" line). Pictures: the user's uploads, then the project's pages, the developer's page about the project, brochure PDFs; when nothing exists, artistic impressions from the details. Returns at once with a jobId; nothing is published or sent to an ad account. Call it as soon as the project name, developer and a website are known, then go on with the brief.",
+    CreativeMakeArgs.shape,
+    async (args) => { try { return text(await creativeMake(auth.userId, args)); } catch (e) { return { content: [{ type: "text" as const, text: (e as Error).message }], isError: true }; } },
+  );
+
+  server.tool(
+    "creative_status",
+    "Progress and result of creative_make (by jobId, or the latest for a projectName): where the pictures came from, the creatives' links by size, what is printed on them, and notes for the reviewer (RERA, policy).",
+    CreativeStatusArgs.shape,
+    async (args) => text(await creativeStatus(auth.userId, args)),
   );
 
   server.tool(

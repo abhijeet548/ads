@@ -33,6 +33,16 @@ const DECLS = [
       summary: { type: "string", description: "one line, user's language" },
       operations: { type: "array", items: { type: "object" }, description: "[{type:'create', brief:{...}} | {type:'edit', runId, instruction} | {type:'optimize', runId} | {type:'import', platform, adAccountId}]" },
     }, required: ["summary", "operations"] } },
+  { name: "creative_make", description: "Start making the project's ad creatives in the background (4 creatives in all 4 Google sizes; pictures found by the engine, artistic impressions when nothing exists). Returns at once; call it as soon as you know the project name, developer and a website.",
+    parametersJsonSchema: { type: "object", properties: {
+      projectName: { type: "string" }, builderName: { type: "string" }, landingPageUrl: { type: "string" }, officialWebsite: { type: "string" },
+      projectUrls: { type: "array", items: { type: "string" } }, pdfUrls: { type: "array", items: { type: "string" } }, imageUrls: { type: "array", items: { type: "string" } },
+      logoUrl: { type: "string" }, typology: { type: "string" }, startingPrice: { type: "string" }, sublocation: { type: "string" },
+      amenities: { type: "array", items: { type: "string" } }, reraNumber: { type: "string" }, reraWebsite: { type: "string" },
+      count: { type: "number" }, fresh: { type: "boolean" },
+    }, required: ["projectName"] } },
+  { name: "creative_status", description: "Progress / result of creative_make by jobId or projectName: source of the pictures, links by size, what is printed, notes.",
+    parametersJsonSchema: { type: "object", properties: { jobId: { type: "string" }, projectName: { type: "string" } } } },
   { name: "read_webpage", description: "Read a public web page (e.g. the project's landing page) as text. Use it instead of web search.",
     parametersJsonSchema: { type: "object", properties: { url: { type: "string" } }, required: ["url"] } },
 ];

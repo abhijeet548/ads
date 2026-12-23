@@ -2,6 +2,8 @@ import { pool } from "@workspace/db";
 import { logger } from "../lib/logger.js";
 import { ccIdentity, runBrainWork } from "./chat/claudeCode.js";
 import { giveUpTask } from "./llm/brain.js";
+import { enqueue } from "./queue.js";
+import type { Stage } from "./types.js";
 import { emailPerson } from "./emailAlerts.js";
 import { panelUrl } from "../lib/mailer.js";
 
@@ -15,6 +17,9 @@ import { panelUrl } from "../lib/mailer.js";
  * Same safety as "Do it now": the agent only has the two brain tools (read a task, submit JSON), every answer is
  * validated by code, and nothing can touch an ad account or switch anything on. Weekly optimiser / learner tasks
  * are left for the manual button, so they never use up the plan unasked.
+ * Claude Code is the default brain: AI steps go to it even when API keys are saved (gateway asks claudeBrainReady).
+ * The keys are the fallback: when the Claude plan hits its limit or its login stops working, the waiting steps are
+ * handed back to the queue and run on the keys (Campaigns → Settings → AI keys), so builds never stall.
  * Switch off with AGENTIC_AUTO_BRAIN=off.
  */
 const ENABLED = (process.env.AGENTIC_AUTO_BRAIN ?? "on") !== "off";
@@ -28,6 +33,33 @@ const active = new Map<string, Set<string>>();        // Claude account (person)
 const pausedUntil = new Map<string, { until: number; reason: string }>();
 let timer: NodeJS.Timeout | null = null;
 let ticking = false;
+
+/**
+ * Can Claude Code take this workspace's AI steps right now? (enabled, a Claude plan for the owner, not paused by a limit.)
+ * Used by the gateway: yes → the step goes to Claude Code even when API keys exist; no → the keys answer.
+ */
+export async function claudeBrainReady(ownerId: string): Promise<boolean> {
+  if (!ENABLED) return false;
+  const p = pausedUntil.get(ownerId);
+  if (p && p.until > Date.now()) return false;
+  const { rows } = await pool.query<{ email: string }>(`SELECT email FROM users WHERE id = $1`, [ownerId]);
+  if (!rows[0]) return false;
+  return !!(await ccIdentity({ actorId: ownerId, email: rows[0].email }).catch(() => null));
+}
+
+/** Claude Code cannot take these steps (limit / login): give them back to the queue so the API keys run them. */
+async function handBackToKeys(ownerId: string, runId: string, stage: string, reason: string): Promise<boolean> {
+  const { poolSize } = await import("./llm/gateway.js");
+  // Only when a key exists, and only for a step Claude Code really cannot take now (else it would park again: loop).
+  if ((await poolSize(ownerId)) === 0 || (await claudeBrainReady(ownerId))) return false;
+  const { rowCount } = await pool.query(`UPDATE brain_tasks SET status = 'discarded', updated_at = NOW() WHERE run_id = $1 AND status IN ('pending','rejected')`, [runId]);
+  if (!rowCount) return false;
+  await pool.query(`UPDATE agent_runs SET status = 'running', updated_at = NOW() WHERE id = $1 AND status = 'awaiting_brain'`, [runId]);
+  await enqueue({ runId, stage: stage as Stage });
+  await pool.query(`INSERT INTO agent_run_events (run_id, stage, type, message) SELECT id, stage, 'info', $2 FROM agent_runs WHERE id = $1`,
+    [runId, `Claude Code is not available right now (${reason.slice(0, 120)}): this step runs on the saved AI key instead`]).catch(() => {});
+  return true;
+}
 
 export function autoBrainStatus(personId: string) {
   const p = pausedUntil.get(personId);
@@ -59,8 +91,8 @@ async function tick() {
   try {
     // Build steps only (strategy / campaign spec / change for a review); not the weekly optimiser or learner.
     // person = who started the campaign in the chat (chat_sessions.user_id); null = the workspace owner.
-    const { rows } = await pool.query<{ user_id: string; run_id: string; owner_email: string; person_id: string | null; person_email: string | null }>(
-      `SELECT t.user_id, t.run_id, MIN(t.id) AS first, o.email AS owner_email, p.id AS person_id, p.email AS person_email
+    const { rows } = await pool.query<{ user_id: string; run_id: string; stage: string; owner_email: string; person_id: string | null; person_email: string | null }>(
+      `SELECT t.user_id, t.run_id, MAX(t.stage) AS stage, MIN(t.id) AS first, o.email AS owner_email, p.id AS person_id, p.email AS person_email
        FROM brain_tasks t JOIN agent_runs r ON r.id = t.run_id JOIN users o ON o.id = t.user_id
        LEFT JOIN chat_sessions s ON s.id = r.chat_session_id LEFT JOIN users p ON p.id = s.user_id AND p.id <> t.user_id
        WHERE t.status IN ('pending','rejected') AND t.run_id IS NOT NULL AND t.stage <> 'optimize' AND t.kind <> 'learner'
@@ -74,17 +106,21 @@ async function tick() {
         ...(r.person_id && r.person_email ? [{ id: r.person_id, email: r.person_email }] : []),
         { id: r.user_id, email: r.owner_email },
       ];
+      let started = false, busy = false, why = "";
       for (const who of choices) {
         const p = pausedUntil.get(who.id);
-        if (p && p.until > Date.now()) continue;
+        if (p && p.until > Date.now()) { why = p.reason; continue; }
         const set = active.get(who.id) ?? new Set<string>();
-        if (set.size >= PARALLEL) break;   // this person's plan is busy: wait for it rather than use someone else's
+        if (set.size >= PARALLEL) { busy = true; break; }   // this person's plan is busy: wait for it rather than use someone else's
         const cc = await ccIdentity({ actorId: who.id, email: who.email });
-        if (!cc) continue;   // no Claude linked: try the next choice, else the step waits for "Do it now" / an API key
+        if (!cc) { why = why || "no Claude plan linked"; continue; }   // try the next choice
         set.add(r.run_id); active.set(who.id, set); running.add(r.run_id);
         void work(who.id, r.run_id, cc, who.id !== r.user_id);
+        started = true;
         break;
       }
+      // Nobody's Claude can take it (limit / login): the saved API keys run it instead of waiting.
+      if (!started && !busy) await handBackToKeys(r.user_id, r.run_id, r.stage, why || "no Claude plan").catch((e) => logger.warn({ err: e, runId: r.run_id }, "Hand back to keys failed"));
     }
   } catch (e) {
     logger.error({ err: e }, "Auto brain tick failed");

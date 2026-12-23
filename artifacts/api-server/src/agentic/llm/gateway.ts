@@ -50,6 +50,9 @@ function envKeys(): PoolKey[] {
   return out;
 }
 
+/** How many AI keys this workspace can use right now. */
+export async function poolSize(userId: string | null): Promise<number> { return (await poolFor(userId)).length; }
+
 async function poolFor(userId: string | null): Promise<PoolKey[]> {
   const rows = await db.select().from(llmKeys).where(and(
     eq(llmKeys.isActive, true),
@@ -192,7 +195,11 @@ OUTPUT RULES:
 - Reply with ONE JSON object only. No prose, no markdown.
 - Use only facts from the brief and the research data provided. If something is unknown, leave the optional field out — never invent IDs, numbers, prices, claims, phone numbers or URLs.`;
   if (opts.brain && opts.userId) {
-    const useClaude = BRAIN_MODE === "claude" || (BRAIN_MODE === "auto" && (await poolFor(opts.userId)).length === 0);
+    // Claude Code first (the owner's default); API keys only when Claude Code cannot take it (limit, login, not set up).
+    // AGENTIC_BRAIN=api keeps the old keys-first behaviour.
+    const { claudeBrainReady } = await import("../autoBrain.js");
+    // "claude" and "auto" are the same now: Claude Code whenever it can take the step, keys only as the fallback.
+    const useClaude = BRAIN_MODE !== "api" && ((await claudeBrainReady(opts.userId).catch(() => false)) || (await poolFor(opts.userId)).length === 0);
     if (useClaude) {
       const data = await resolveViaBrain({
         userId: opts.userId, ...opts.brain, system, prompt: opts.prompt, schema: opts.schema, validate: opts.validate,

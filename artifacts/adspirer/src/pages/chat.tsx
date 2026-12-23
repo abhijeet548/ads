@@ -11,7 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
-import { Copy, Menu, Bot, Film, FileText, Image as ImageIcon, Loader2, Paperclip, Pencil, Plus, Send, Trash2, X, CheckCircle2, AlertTriangle, Wrench } from "lucide-react";
+import { Copy, Menu, Bot, Film, FileText, Image as ImageIcon, Loader2, Paperclip, Pencil, Plus, Send, Trash2, X, CheckCircle2, AlertTriangle, Wrench, MessageCircleQuestion } from "lucide-react";
 import { VoiceButton } from "@/components/voice";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { BulkPanel, ScopeBar, ScopePicker, type ChatScope } from "@/components/chat-scope";
@@ -252,6 +252,16 @@ function Conversation({ sessionId, initialText }: { sessionId: string; initialTe
   });
   const scope = data?.session?.scope ?? null;
   const needScope = !!data && (!scope || (scope.mode === "accounts" && !scope.accounts?.length));
+  // The chat is waiting for the user: its last reply ends with a question (see ASK_RULE on the server).
+  const lastMsg = messages[messages.length - 1];
+  const waiting = !busy && !!lastMsg && lastMsg.role === "assistant" && !lastMsg.meta?.error && !!splitAsk(lastMsg.text).ask;
+  useEffect(() => {
+    if (!waiting) return;
+    const strip = (t: string) => t.replace(/^● Your answer needed · /, "");
+    const was = strip(document.title);
+    document.title = `● Your answer needed · ${was}`;
+    return () => { document.title = strip(document.title); };
+  }, [waiting]);
   const canSend = !needScope && !busy && !send.isPending && !uploading && !needProject && (text.trim().length > 0 || pending.some((p) => p.file));
 
   if (needScope) {
@@ -288,7 +298,7 @@ function Conversation({ sessionId, initialText }: { sessionId: string; initialTe
               <Button variant="outline" size="sm" className="text-xs" onClick={() => setMsgLimit((n) => n + 150)}>Show earlier messages</Button>
             </div>
           )}
-          {messages.map((m, i) => <MessageView key={m.id} m={m} prev={messages[i - 1]} sessionId={sessionId} latestDraftId={latestDraftId} />)}
+          {messages.map((m, i) => <MessageView key={m.id} m={m} prev={messages[i - 1]} sessionId={sessionId} latestDraftId={latestDraftId} waiting={waiting && i === messages.length - 1} />)}
           <ChatBuildProgress sessionId={sessionId} />
           {!busy && messages.length > 0 && messages[messages.length - 1].role === "assistant" && messages[messages.length - 1].meta?.error && (
             <div className="flex flex-wrap items-center gap-2 pl-10">
@@ -346,8 +356,8 @@ function Conversation({ sessionId, initialText }: { sessionId: string; initialTe
             <input ref={fileInput} type="file" multiple accept={CHAT_ACCEPT} className="hidden" onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
             <VoiceButton text={text} setText={(v) => { setText(v); if (box.current) { box.current.style.height = "auto"; box.current.style.height = `${Math.min(box.current.scrollHeight, 192)}px`; } }} />
             <Textarea
-              ref={box} value={text} rows={1} placeholder={isTouch ? "Message the Ads Assistant…" : "Message the Ads Assistant… (Shift+Enter for a new line)"}
-              className="max-h-48 min-h-[42px] resize-none"
+              ref={box} value={text} rows={1} placeholder={waiting ? "Type your answer here…" : isTouch ? "Message the Ads Assistant…" : "Message the Ads Assistant… (Shift+Enter for a new line)"}
+              className={`max-h-48 min-h-[42px] resize-none ${waiting ? "border-amber-400 ring-2 ring-amber-300 dark:border-amber-600 dark:ring-amber-700" : ""}`}
               onChange={(e) => { setText(e.target.value); e.target.style.height = "auto"; e.target.style.height = `${Math.min(e.target.scrollHeight, 192)}px`; }}
               onPaste={(e) => { const imgs = Array.from(e.clipboardData.files); if (imgs.length) { e.preventDefault(); addFiles(imgs); } }}
               // Desktop: Enter sends, Shift+Enter new line. Phones/tablets: Enter is a new line; the button sends.
@@ -378,10 +388,10 @@ function ThinkingFor({ since }: { since?: string }) {
 function ChatBuildProgress({ sessionId }: { sessionId: string }) {
   const { data } = useQuery({
     queryKey: ["chat-unfinished", sessionId],
-    queryFn: () => api<{ runs: { id: string }[]; builds?: { id: string; name: string; status: string; progress: RunProgress | null }[] }>(`/sessions/${sessionId}/unfinished`),
+    queryFn: () => api<{ runs: { id: string }[]; builds?: { id: string; name: string; status: string; progress: RunProgress | null; reason?: string }[] }>(`/sessions/${sessionId}/unfinished`),
     refetchInterval: (q) => ((q.state.data?.runs?.length ?? 0) > 0 ? 8000 : 30000),
   });
-  const builds = (data?.builds ?? []).filter((b) => b.progress);
+  const builds = (data?.builds ?? []).filter((b) => b.progress || b.status === "needs_input");
   if (!builds.length) return null;
   return (
     <div className="ml-10 space-y-2 rounded-xl border bg-card p-3">
@@ -390,9 +400,15 @@ function ChatBuildProgress({ sessionId }: { sessionId: string }) {
         <div key={b.id} className="space-y-1">
           <div className="flex min-w-0 items-center justify-between gap-2 text-sm">
             <span className="min-w-0 truncate font-medium" title={b.name}>{b.name}</span>
-            <Link href={`/factory?run=${b.id}`} className="shrink-0 text-xs text-primary underline">{b.progress!.percent >= 100 ? "Check it" : "Open"}</Link>
+            <Link href={`/factory?run=${b.id}`} className="shrink-0 text-xs text-primary underline">{(b.progress?.percent ?? 0) >= 100 ? "Check it" : "Open"}</Link>
           </div>
-          <BuildProgress p={b.progress} compact />
+          {b.status === "needs_input"
+            ? <div className="rounded-md border-2 border-amber-400 bg-amber-50 p-2 text-sm dark:border-amber-600 dark:bg-amber-950/40">
+                <div className="mb-0.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-amber-800 dark:text-amber-300"><MessageCircleQuestion className="h-4 w-4" />Waiting for you</div>
+                {b.reason && <p className="text-foreground">{b.reason}</p>}
+                <p className="mt-1 text-[11px] text-amber-800/80 dark:text-amber-300/80">Answer here in the chat, or open it to fix it.</p>
+              </div>
+            : <BuildProgress p={b.progress} compact />}
         </div>
       ))}
     </div>
@@ -405,7 +421,18 @@ function msgTime(iso: string): { short: string; full: string } {
   return { short: today ? t : `${d.toLocaleDateString(undefined, { day: "numeric", month: "short" })}, ${t}`, full: d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" }) };
 }
 
-function MessageView({ m, sessionId, latestDraftId, prev }: { m: Message; sessionId: string; latestDraftId: number; prev?: Message }) {
+/** Splits off the closing question of a reply (last paragraph ending with "?"), so the chat can highlight it. */
+function splitAsk(text: string): { body: string; ask: string | null } {
+  const t = (text ?? "").trimEnd();
+  const parts = t.split(/\n{2,}/);
+  const last = parts[parts.length - 1] ?? "";
+  // A question mark in the closing paragraph (links don't count) = the reply waits for the user.
+  const plain = last.replace(/\(?https?:\/\/\S+/g, "").replace(/`[^`]*`/g, "");
+  if (/[?？]/.test(plain) && last.length < 1500) return { body: parts.slice(0, -1).join("\n\n"), ask: last };
+  return { body: t, ask: null };
+}
+
+function MessageView({ m, sessionId, latestDraftId, prev, waiting }: { m: Message; sessionId: string; latestDraftId: number; prev?: Message; waiting?: boolean }) {
   const [preview, setPreview] = useState<Attachment | null>(null);
   const tm = msgTime(m.createdAt);
   // How long the AI took: from the question just before this reply.
@@ -458,9 +485,21 @@ function MessageView({ m, sessionId, latestDraftId, prev }: { m: Message; sessio
           {took !== null && took >= 1 && <span title="Time from your message to this reply">· replied in {dur(took)}</span>}
           {meta.provider && <span>· {meta.provider === "gemini" ? "Gemini (backup)" : meta.provider === "claude-code" ? (meta.via === "team-key" ? "Claude Code (team key)" : "Claude Code (your Claude plan)") : "Claude"}</span>}
         </div>
-        <div className={`prose prose-sm max-w-none dark:prose-invert text-foreground prose-p:text-foreground prose-li:text-foreground prose-strong:text-foreground prose-headings:text-foreground prose-a:text-primary prose-code:text-foreground ${meta.error ? "text-red-700 dark:text-red-300" : ""}`}>
-          <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: (p) => <a {...p} target="_blank" rel="noreferrer" /> }}>{m.text}</ReactMarkdown>
-        </div>
+        {(() => {
+          const prose = `prose prose-sm max-w-none dark:prose-invert text-foreground prose-p:text-foreground prose-li:text-foreground prose-strong:text-foreground prose-headings:text-foreground prose-a:text-primary prose-code:text-foreground ${meta.error ? "text-red-700 dark:text-red-300" : ""}`;
+          const md = (t: string) => <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: (p) => <a {...p} target="_blank" rel="noreferrer" /> }}>{t}</ReactMarkdown>;
+          const { body, ask } = waiting ? splitAsk(m.text) : { body: m.text, ask: null };
+          return (<>
+            {body && <div className={prose}>{md(body)}</div>}
+            {ask && (
+              <div role="status" className="rounded-lg border-2 border-amber-400 bg-amber-50 p-3 shadow-sm dark:border-amber-600 dark:bg-amber-950/40">
+                <div className="mb-1 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-amber-800 dark:text-amber-300"><MessageCircleQuestion className="h-4 w-4" />Your answer needed</div>
+                <div className={prose}>{md(ask)}</div>
+                <div className="mt-1 text-[11px] text-amber-800/80 dark:text-amber-300/80">Reply in the box below; nothing moves on until you answer.</div>
+              </div>
+            )}
+          </>);
+        })()}
         {meta.drafts && <DraftCard draft={meta.drafts} submitted={meta.submitted} sessionId={sessionId} messageId={m.id} replaced={!meta.submitted && m.id < latestDraftId} />}
       </div>
     </div>

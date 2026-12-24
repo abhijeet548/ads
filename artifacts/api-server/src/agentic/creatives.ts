@@ -238,23 +238,36 @@ const defs = (gold: string, goldLight: string, goldDeep: string) =>
 
 /** How busy (detailed) a part of the picture is: the brightness spread there, 0-128. Plain sky / ground ≈ 10-30. */
 async function busy(img: Buffer, left: number, top: number, width: number, height: number): Promise<{ sd: number; lum: number }> {
-  const st = await sharp(img).extract({ left: Math.max(0, Math.round(left)), top: Math.max(0, Math.round(top)), width: Math.max(1, Math.round(width)), height: Math.max(1, Math.round(height)) }).greyscale().stats();
+  // stats() reads the input image, not the cropped one: crop to a buffer first.
+  const meta = await sharp(img).metadata();
+  const L0 = Math.max(0, Math.min(Math.round(left), (meta.width ?? 1) - 1)), T0 = Math.max(0, Math.min(Math.round(top), (meta.height ?? 1) - 1));
+  const crop = await sharp(img).extract({ left: L0, top: T0, width: Math.max(1, Math.min(Math.round(width), (meta.width ?? 1) - L0)), height: Math.max(1, Math.min(Math.round(height), (meta.height ?? 1) - T0)) }).greyscale().png().toBuffer();
+  const st = await sharp(crop).stats();
   return { sd: st.channels[0].stdev, lum: st.channels[0].mean / 255 };
 }
 
 /** Puts the logo at (x, y) within maxW×maxH: plain when it stands out, with a soft glow when it would not. */
-async function logoLayer(L: PreparedLogo, x: number, y: number, maxW: number, maxH: number, _bgLum: number): Promise<{ input: Buffer; left: number; top: number; w: number; h: number }> {
-  // The logo always sits on its own small plate, so it reads clearly on any photo: a dark glass plate with a thin gold
-  // edge for transparent logos (a dark logo gets a light plate), its own background colour for opaque ones.
-  const pad = Math.round(Math.min(maxW, maxH) * 0.14);
+/** Enough contrast between the logo and the background for it to read plainly (no box, no shadow). */
+const LOGO_CONTRAST = 0.3;
+
+async function logoLayer(L: PreparedLogo, x: number, y: number, maxW: number, maxH: number, bgLum: number): Promise<{ input: Buffer; left: number; top: number; w: number; h: number }> {
+  // Team (24 Dec 2026): the logo sits plainly on the picture, no plate and no shadow, in the corner where it stands out.
+  // Only when it would not read there (too little contrast, or a logo whose own background could not be removed) it
+  // goes on a clean white box: the last resort.
+  const plain = L.transparent && Math.abs(L.lum - bgLum) >= LOGO_CONTRAST;
+  if (plain) {
+    const k = Math.min(maxW / L.w, maxH / L.h);
+    const w = Math.max(1, Math.round(L.w * k)), h = Math.max(1, Math.round(L.h * k));
+    return { input: await sharp(L.png).resize(w, h).png().toBuffer(), left: Math.round(x), top: Math.round(y), w, h };
+  }
+  const pad = Math.round(Math.min(maxW, maxH) * 0.12);
   const k = Math.min((maxW - pad * 2) / L.w, (maxH - pad * 2) / L.h);
   const w = Math.max(1, Math.round(L.w * k)), h = Math.max(1, Math.round(L.h * k));
   const W = w + pad * 2, H = h + pad * 2;
-  const fill = !L.transparent ? (L.bg ?? "#ffffff") : L.lum < 0.45 ? "#ffffff" : "#08122a";
-  const op = !L.transparent ? 1 : L.lum < 0.45 ? 0.92 : 0.72;
-  const plate = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect x="1" y="1" width="${W - 2}" height="${H - 2}" rx="${Math.round(pad * 0.9)}" fill="${fill}" fill-opacity="${op}" stroke="#d9ad5b" stroke-opacity="0.8" stroke-width="1.5"/></svg>`);
-  const inner = await sharp(L.png).resize(w, h).png().toBuffer();
-  const img = await sharp(plate).composite([{ input: inner, left: pad, top: pad }]).png().toBuffer();
+  // A logo with its own dark background keeps that colour (a white box around it would look pasted).
+  const fill = !L.transparent && L.bg && lum(L.bg) < 0.5 ? L.bg : "#ffffff";
+  const box = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect width="${W}" height="${H}" rx="${Math.round(pad * 0.8)}" fill="${fill}"/></svg>`);
+  const img = await sharp(box).composite([{ input: await sharp(L.png).resize(w, h).png().toBuffer(), left: pad, top: pad }]).png().toBuffer();
   return { input: img, left: Math.round(x), top: Math.round(y), w: W, h: H };
 }
 
@@ -307,6 +320,10 @@ export async function renderCreative(photo: Buffer, shape: Shape, f: CreativeFac
     : { x: m + pad, y: (z.side === "top" ? m + pad : h - bandH + pad * 0.4), w: w - 2 * (m + pad), h: bandH - m - pad * 1.6 - (z.side === "bottom" ? fineSize * 1.6 : 0) };
   // Logo space (kept off the text): reserved in the text area's far corner side.
   const logoMaxW = Math.round(w * (column ? 0.2 : 0.3)), logoMaxH = Math.round(Math.min(w, h) * 0.13);
+  // The logo's own spot (like the team's sample): just above the text, on the dark shade, where a light or gold logo
+  // reads plainly without any box. The text area gives up that much height.
+  const slotH = Math.round(Math.min(w, h) * (column ? 0.1 : 0.085)), slotGap = Math.round(pad * 0.45);
+  if (L) { area.y += slotH + slotGap; area.h -= slotH + slotGap; }
   const u0 = Math.round(Math.min(w, h) * (column ? (ratio > 1.5 ? 0.062 : 0.05) : ratio < 0.7 ? 0.092 : 0.072));
   const { items } = await fitBlock(f, area.w, area.h, u0, gold);
   const bh = blockH(items);
@@ -343,18 +360,33 @@ export async function renderCreative(photo: Buffer, shape: Shape, f: CreativeFac
   if (L) {
     // Logo: corner away from the text block; the candidate that does not touch any text box and stands out most.
     const inset = m + Math.round(pad * 0.5);
-    const cands = column
-      ? [{ x: z.side === "left" ? w - inset - logoMaxW : inset, y: inset }, { x: z.side === "left" ? w - inset - logoMaxW : inset, y: h - inset - logoMaxH }]
-      : [{ x: w - inset - logoMaxW, y: z.side === "top" ? h - inset - logoMaxH : inset }, { x: inset, y: z.side === "top" ? h - inset - logoMaxH : inset }];
-    const clear = (c: { x: number; y: number }) => !drawn.boxes.some((b) => c.x < b.x + b.w && c.x + logoMaxW > b.x && c.y < b.y + b.h && c.y + logoMaxH > b.y);
-    const scored = await Promise.all(cands.filter(clear).map(async (c) => ({ ...c, ...(await busy(full, c.x, c.y, logoMaxW, logoMaxH)) })));
-    scored.sort((a, b) => (Math.abs(L.lum - b.lum) - Math.abs(L.lum - a.lum)) * 100 + (a.sd - b.sd) * 0.5);
+    // Bottom spots stay above the legal line.
+    const insetB = inset + (f.fine ? Math.round(fineSize * 1.8) : 0);
+    // First choice: the spot above the text (on the shade); then the free corners.
+    const slot = { x: column ? area.x : w / 2 - logoMaxW / 2, y: by - slotH - slotGap, slot: true, mh: slotH };
+    const cands: { x: number; y: number; slot?: boolean; mh?: number }[] = [slot, ...(column
+      ? [{ x: z.side === "left" ? w - inset - logoMaxW : inset, y: inset }, { x: z.side === "left" ? w - inset - logoMaxW : inset, y: h - insetB - logoMaxH }]
+      : [{ x: w - inset - logoMaxW, y: z.side === "top" ? h - insetB - logoMaxH : inset }, { x: inset, y: z.side === "top" ? h - insetB - logoMaxH : inset }])];
+    const clear = (c: { x: number; y: number; mh?: number }) => c.y >= m && !drawn.boxes.some((b) => c.x < b.x + b.w && c.x + logoMaxW > b.x && c.y < b.y + b.h && c.y + (c.mh ?? logoMaxH) > b.y);
+    // Measured on the finished background (photo + shade), where the logo really sits.
+    const under = await sharp(full).composite([layers[0]]).jpeg({ quality: 90 }).toBuffer();
+    const scored = await Promise.all(cands.filter(clear).map(async (c) => ({ ...c, ...(await busy(under, c.x, c.y, logoMaxW, c.mh ?? logoMaxH)) })));
+    // Most contrast wins (the spot above the text gets a small bonus: it is the designed place); a spot where the logo
+    // reads plainly always beats one that would need the white box.
+    const score = (c: { lum: number; sd: number; slot?: boolean }) => { const ct = Math.abs(L.lum - c.lum) + (c.slot ? 0.08 : 0); return (L.transparent && Math.abs(L.lum - c.lum) >= LOGO_CONTRAST ? 10 : 0) + ct * 10 - c.sd * 0.005; };
+    scored.sort((a, b) => score(b) - score(a));
     const best = scored[0];
     if (best) {
-      const lay = await logoLayer(L, best.x, best.y, logoMaxW, logoMaxH, best.lum);
-      // Right-corner logos keep their right edge on the margin; bottom ones their bottom edge.
-      if (best.x > w / 2) lay.left = Math.round(best.x + logoMaxW - lay.w);
-      if (best.y > h / 2) lay.top = Math.round(best.y + logoMaxH - lay.h);
+      const lay = await logoLayer(L, best.x, best.y, logoMaxW, best.mh ?? logoMaxH, best.lum);
+      if (best.slot) {
+        // Above the text: centred in bands, on the text's left edge in columns; bottom edge just above the text.
+        if (!column) lay.left = Math.round(w / 2 - lay.w / 2);
+        lay.top = Math.round(best.y + slotH - lay.h);
+      } else {
+        // Right-corner logos keep their right edge on the margin; bottom ones their bottom edge.
+        if (best.x > w / 2) lay.left = Math.round(best.x + logoMaxW - lay.w);
+        if (best.y > h / 2) lay.top = Math.round(best.y + logoMaxH - lay.h);
+      }
       layers.push(lay);
     }
   }

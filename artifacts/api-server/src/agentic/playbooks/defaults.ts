@@ -513,6 +513,8 @@ const googleDemandGen: PlaybookDefinition = {
     demandGen: {
       // 4 creatives (project photo + name, configuration, price, location, call to action) in every shape, before the plain photos.
       creatives: 4,
+      // Team (24 Dec 2026): never more than 4 images in the ad: the best creative in each of the 4 sizes.
+      imagesPerShape: 1,
       // Printed on every creative: the button text and the very small line (RERA number / website added when given).
       creativeCta: "Book a Site Visit",
       creativeDisclaimer: "Artistic impression",
@@ -533,7 +535,7 @@ const googleDemandGen: PlaybookDefinition = {
     "DG2 Bidding (engine): Conversions with target CPA ₹400 for INR accounts unless the brief gives targetCpa.",
     "DG3 Locations (engine): set on the campaign, not the ad group, with Presence (people in or regularly in the places). Channels (engine): YouTube in-feed, Discover, Gmail and Maps (no in-stream, Shorts or Display). Conversion goal (engine): only Submit lead forms (account default); view-through conversions on.",
     "DG4 Audience by brief.audienceType (team doc \"Audience for demand\"; the engine builds it): brand (type 1, default) = the user's keywords first, then your audienceSearchTerms (15-30: project name forms, nearby competing projects of similar price and typology, \"<typology> in <area>\") + the project's URLs + in-market Residential Properties; brokers (type 2) = brokers' / property apps + in-market Apartments (For Sale) and Houses (For Sale), no keywords; nri (type 3) = NRI-intent audienceSearchTerms (\"<project> nri\", \"nri investment in <city>\", \"property in <city> for nri\"; only NRI terms are kept) + the project's URLs. Segment = \"people who searched for these terms\" + \"browse these websites\" + \"use these apps\", attached to the ad group under brief.audienceName.",
-    "DG8 Creatives (engine): 4 creatives in every shape from the project's own photos, with the project name, developer, configuration, starting price, location and \"Book a Site Visit\", taken only from the brief (typology, startingPrice, sublocation). The reviewer checks the text is right.",
+    "DG8 Creatives (engine): premium design (gold serif name, city, pin + location, configuration, price box, button, gold frame), measured so no text is ever cut; the ad gets 4 images only, one per size (1.91:1, 1:1, 4:5, 9:16), from the project's own photos, with the project name, developer, configuration, starting price, location and \"Book a Site Visit\", taken only from the brief (typology, startingPrice, sublocation). The reviewer checks the text is right.",
     "DG9 Locations (engine): a 10 km radius around the project's exact location (its map link / the map on its site; else brief.sublocation; brief.projectRadiusKm changes the size) plus the nearby posh-area PIN codes from the brief as a 5 km radius each; no city. All on the campaign.",
     "DG10 Business name on the ad = the project name (engine). Several Discovery campaigns of one project use the same ad copy: the engine copies the first one's headlines and descriptions.",
     "DG5 Sitelinks: 4-6 on the campaign (Price List, Floor Plans, Site Visit, Location, Payment Plan, Brochure …), each pointing to the landing page (#1, #2 … sections allowed).",

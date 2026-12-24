@@ -245,8 +245,9 @@ export function applyProcess(config: ProcessConfig | undefined, brief: Brief, sp
     const user = [...own, ...brandUser].filter((t) => t.length >= 2 && t.length <= 80);
     const terms = [...new Set([...user, ...templ, ...ai].filter((t) => t.length >= 2 && t.length <= 80))].slice(0, 50);
     const urlKey = (u: string) => u.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/+$/, "");
-    const urlsIn = type.urls ? [...(brief.audienceUrls ?? []), ...((spec.audienceUrls as string[]) ?? [])] : [];
-    const urls = [...new Map(urlsIn.map((u) => [urlKey(u), u.trim()])).values()].filter((u) => urlKey(u).length >= 4).slice(0, 20);
+    // Checked by the pipeline (audienceUrls.ts: opened, about the project) → only those; else the brief's + the AI's.
+    const urlsIn = type.urls ? (spec.audienceUrlsChecked ? ((spec.audienceUrls as string[]) ?? []) : [...(brief.audienceUrls ?? []), ...((spec.audienceUrls as string[]) ?? [])]) : [];
+    const urls = [...new Map(urlsIn.map((u) => [urlKey(u), u.trim()])).values()].filter((u) => urlKey(u).length >= 4).slice(0, 30);
     // Type 2: the list the user named (Type 2 India / Type 2 Dubai); else the landing page's location (team doc), else the ad places.
     const fromPage = type.regionFromLanding && !brief.audienceRegion ? landingCountry(research, brief.landingPageUrl) : null;
     const country = brief.audienceRegion ?? fromPage ?? adCountry(brief);

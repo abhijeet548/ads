@@ -172,10 +172,14 @@ const POLICY_NOTES = [
   "A price with * needs its terms (e.g. \"*plus taxes and charges\") on the landing page.",
 ];
 
+/** Bump when the look of the creatives changes (creatives.ts). */
+const CREATIVE_DESIGN = "premium-2026-12-24";
+
 function factsKey(req: CreativeRequest): string {
   // Only what is printed on the creatives: a chat's job (which may know more sources) is then reused by the build.
   const norm = (x: unknown) => String(x ?? "").toLowerCase().replace(/\s+/g, " ").trim();
-  const k = [req.project, req.builder, req.typology, req.startingPrice, req.sublocation, req.reraNumber, req.reraWebsite, req.count ?? 4, req.cta, req.disclaimer].map(norm).join("|");
+  // CREATIVE_DESIGN: a new design never reuses creatives drawn in the old one.
+  const k = [CREATIVE_DESIGN, req.project, req.builder, req.typology, req.startingPrice, req.sublocation, req.reraNumber, req.reraWebsite, req.count ?? 4, req.cta, req.disclaimer].map(norm).join("|");
   return createHash("sha256").update(k).digest("hex").slice(0, 40);
 }
 

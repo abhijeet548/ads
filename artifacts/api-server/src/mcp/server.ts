@@ -48,6 +48,8 @@ const MEMBER_UTILITY_TOOLS = new Set([
 export function memberMcpAllowed(name: string): boolean {
   if (/^(google|meta|linkedin|tiktok|amazon|microsoft|chatgpt)_(list_|get_|search_|analyze_|check_|detect_|keyword_suggestions$|suggest_ad_content$)/.test(name)) return true;
   if (name.startsWith("factory_")) return name !== "factory_review" && name !== "factory_decide_knowledge";
+  // Creatives only draw pictures into the Library (nothing in an ad account): members make them for their campaigns.
+  if (name === "creative_make" || name === "creative_status") return true;
   return MEMBER_UTILITY_TOOLS.has(name);
 }
 

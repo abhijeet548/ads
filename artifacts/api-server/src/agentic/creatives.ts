@@ -1,6 +1,6 @@
 import sharp from "sharp";
 import { SHAPES, type Shape } from "./landingMedia.js";
-import { prepareLogo, withGlow, type PreparedLogo } from "./logoPrep.js";
+import { prepareLogo, type PreparedLogo } from "./logoPrep.js";
 import type { Brief } from "./types.js";
 
 /**
@@ -243,20 +243,19 @@ async function busy(img: Buffer, left: number, top: number, width: number, heigh
 }
 
 /** Puts the logo at (x, y) within maxW×maxH: plain when it stands out, with a soft glow when it would not. */
-async function logoLayer(L: PreparedLogo, x: number, y: number, maxW: number, maxH: number, bgLum: number): Promise<{ input: Buffer; left: number; top: number; w: number; h: number }> {
-  const k = Math.min(maxW / L.w, maxH / L.h);
+async function logoLayer(L: PreparedLogo, x: number, y: number, maxW: number, maxH: number, _bgLum: number): Promise<{ input: Buffer; left: number; top: number; w: number; h: number }> {
+  // The logo always sits on its own small plate, so it reads clearly on any photo: a dark glass plate with a thin gold
+  // edge for transparent logos (a dark logo gets a light plate), its own background colour for opaque ones.
+  const pad = Math.round(Math.min(maxW, maxH) * 0.14);
+  const k = Math.min((maxW - pad * 2) / L.w, (maxH - pad * 2) / L.h);
   const w = Math.max(1, Math.round(L.w * k)), h = Math.max(1, Math.round(L.h * k));
-  if (!L.transparent) {
-    // Opaque logo: on a small rounded chip of its own background colour, so it never looks like a pasted box.
-    const pad = Math.round(Math.min(w, h) * 0.18);
-    const chip = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w + pad * 2}" height="${h + pad * 2}"><rect width="${w + pad * 2}" height="${h + pad * 2}" rx="${pad}" fill="${L.bg ?? "#ffffff"}"/></svg>`);
-    const inner = await sharp(L.png).resize(w, h).png().toBuffer();
-    const img = await sharp(chip).composite([{ input: inner, left: pad, top: pad }]).png().toBuffer();
-    return { input: img, left: Math.round(x), top: Math.round(y), w: w + pad * 2, h: h + pad * 2 };
-  }
-  if (Math.abs(L.lum - bgLum) >= 0.33) return { input: await sharp(L.png).resize(w, h).png().toBuffer(), left: Math.round(x), top: Math.round(y), w, h };
-  const g = await withGlow(L.png, w, h, L.lum < 0.5 ? "#ffffff" : "#000000", Math.abs(L.lum - bgLum) < 0.15 ? 0.95 : 0.7);
-  return { input: g.png, left: Math.round(x - g.pad), top: Math.round(y - g.pad), w, h };
+  const W = w + pad * 2, H = h + pad * 2;
+  const fill = !L.transparent ? (L.bg ?? "#ffffff") : L.lum < 0.45 ? "#ffffff" : "#08122a";
+  const op = !L.transparent ? 1 : L.lum < 0.45 ? 0.92 : 0.72;
+  const plate = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect x="1" y="1" width="${W - 2}" height="${H - 2}" rx="${Math.round(pad * 0.9)}" fill="${fill}" fill-opacity="${op}" stroke="#d9ad5b" stroke-opacity="0.8" stroke-width="1.5"/></svg>`);
+  const inner = await sharp(L.png).resize(w, h).png().toBuffer();
+  const img = await sharp(plate).composite([{ input: inner, left: pad, top: pad }]).png().toBuffer();
+  return { input: img, left: Math.round(x), top: Math.round(y), w: W, h: H };
 }
 
 /**
@@ -279,11 +278,19 @@ export async function renderCreative(photo: Buffer, shape: Shape, f: CreativeFac
   const gold = accent, goldLight = "#f7e4a8", goldDeep = "#a8792e", goldDark = "#241a08";
   const fineSize = Math.max(11, Math.round(Math.min(w, h) * 0.017));
   const src = redraw ? await redraw(w, h) : photo;
-  const full = await sharp(src).rotate().resize(w, h, { fit: "cover", position: sharp.strategy.attention }).jpeg({ quality: 95 }).toBuffer();
+  // Project photos often carry their own fine print / watermark on the edges: trim 6% off each side first (not for
+  // drawn pictures). Then a little more colour and contrast, so the background looks rich, not flat.
+  let base = sharp(src).rotate();
+  if (!redraw) {
+    const meta = await sharp(src).rotate().toBuffer({ resolveWithObject: true });
+    const tw = Math.round(meta.info.width * 0.06), th = Math.round(meta.info.height * 0.06);
+    if (meta.info.width - 2 * tw > 300 && meta.info.height - 2 * th > 300) base = sharp(meta.data).extract({ left: tw, top: th, width: meta.info.width - 2 * tw, height: meta.info.height - 2 * th });
+  }
+  const full = await base.resize(w, h, { fit: "cover", position: sharp.strategy.attention }).modulate({ saturation: 1.12 }).linear(1.06, -6).jpeg({ quality: 95 }).toBuffer();
 
   // Where the text goes: the calmer side.
   const colW = Math.round(w * (ratio > 1.5 ? 0.46 : 0.56));
-  const bandH = Math.round(h * (ratio < 0.7 ? 0.5 : 0.56));
+  const bandH = Math.round(h * (ratio < 0.7 ? 0.58 : 0.6));
   const sides = column
     ? [{ side: "left" as const, ...(await busy(full, 0, 0, colW, h)) }, { side: "right" as const, ...(await busy(full, w - colW, 0, colW, h)) }]
     : [{ side: "top" as const, ...(await busy(full, 0, 0, w, bandH)) }, { side: "bottom" as const, ...(await busy(full, 0, h - bandH, w, bandH)) }];
@@ -299,8 +306,8 @@ export async function renderCreative(photo: Buffer, shape: Shape, f: CreativeFac
     ? { x: (z.side === "left" ? m : w - colW) + pad * 0.6, y: m + pad, w: colW - m - pad * 1.4, h: h - 2 * (m + pad) - fineSize * 1.6 }
     : { x: m + pad, y: (z.side === "top" ? m + pad : h - bandH + pad * 0.4), w: w - 2 * (m + pad), h: bandH - m - pad * 1.6 - (z.side === "bottom" ? fineSize * 1.6 : 0) };
   // Logo space (kept off the text): reserved in the text area's far corner side.
-  const logoMaxW = Math.round(w * (column ? 0.18 : 0.26)), logoMaxH = Math.round(Math.min(w, h) * 0.1);
-  const u0 = Math.round(Math.min(w, h) * (column ? (ratio > 1.5 ? 0.062 : 0.05) : ratio < 0.7 ? 0.075 : 0.06));
+  const logoMaxW = Math.round(w * (column ? 0.2 : 0.3)), logoMaxH = Math.round(Math.min(w, h) * 0.13);
+  const u0 = Math.round(Math.min(w, h) * (column ? (ratio > 1.5 ? 0.062 : 0.05) : ratio < 0.7 ? 0.092 : 0.072));
   const { items } = await fitBlock(f, area.w, area.h, u0, gold);
   const bh = blockH(items);
   const align: "start" | "middle" = column ? "start" : "middle";
@@ -313,7 +320,8 @@ export async function renderCreative(photo: Buffer, shape: Shape, f: CreativeFac
   const shade = column
     ? `<linearGradient id="sh" x1="${z.side === "left" ? 0 : 1}" y1="0" x2="${z.side === "left" ? 1 : 0}" y2="0"><stop offset="0" stop-color="${navy}" stop-opacity="${strong.toFixed(2)}"/><stop offset="${(colW / w).toFixed(2)}" stop-color="${navy}" stop-opacity="${(strong * 0.75).toFixed(2)}"/><stop offset="${Math.min(1, (colW / w) * 1.45).toFixed(2)}" stop-color="${navy}" stop-opacity="0"/></linearGradient>`
     : `<linearGradient id="sh" x1="0" y1="${z.side === "top" ? 0 : 1}" x2="0" y2="${z.side === "top" ? 1 : 0}"><stop offset="0" stop-color="${navy}" stop-opacity="${strong.toFixed(2)}"/><stop offset="${(bandH / h).toFixed(2)}" stop-color="${navy}" stop-opacity="${(strong * 0.7).toFixed(2)}"/><stop offset="${Math.min(1, (bandH / h) * 1.35).toFixed(2)}" stop-color="${navy}" stop-opacity="0"/></linearGradient>`;
-  let svg = defs(gold, goldLight, goldDeep).replace("</defs>", `${shade}</defs>`) + `<rect width="${w}" height="${h}" fill="url(#sh)"/>`;
+  const vig = `<radialGradient id="vg" cx="0.5" cy="0.5" r="0.75"><stop offset="0.6" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.38"/></radialGradient>`;
+  let svg = defs(gold, goldLight, goldDeep).replace("</defs>", `${shade}${vig}</defs>`) + `<rect width="${w}" height="${h}" fill="url(#vg)"/><rect width="${w}" height="${h}" fill="url(#sh)"/>`;
   // Gold frame.
   svg += `<rect x="${m}" y="${m}" width="${w - 2 * m}" height="${h - 2 * m}" rx="${Math.round(m * 0.8)}" fill="none" stroke="${gold}" stroke-opacity="0.75" stroke-width="${Math.max(1.5, Math.min(w, h) * 0.0025).toFixed(1)}"/>`;
   svg += drawn.svg;

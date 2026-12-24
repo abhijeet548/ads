@@ -88,6 +88,14 @@ const nameSlug = (s: string) =>
 
 const vertical = (b: Brief) => (b.vertical ?? "").toLowerCase().replace(/[\s-]/g, "_");
 
+/** The Demand Gen audience type of a brief (given, or by the number in the name) and its playbook settings. */
+export function audienceTypeFor(config: ProcessConfig, brief: Brief, spec: Record<string, unknown>): { num: number | null; typeKey: string; type: AudienceTypeConfig } {
+  const num = discoveryNumber(brief, [String(spec.campaignName ?? ""), String(spec.adGroupName ?? "")]) ?? null;
+  const cycle = config.audienceTypeCycle ?? [];
+  const typeKey = brief.audienceType ?? (num && cycle.length ? cycle[(num - 1) % cycle.length] : undefined) ?? "brand";
+  return { num, typeKey, type: config.audienceTypes?.[typeKey] ?? { label: "Brand keywords + project URLs", brandKeywords: true, urls: true } };
+}
+
 export interface AudienceTypeConfig {
   label: string;
   /** Use the user's brand keywords (audienceKeywords / adGroupPlan / extraKeywords) and the AI's audienceSearchTerms. */
@@ -226,11 +234,9 @@ export function applyProcess(config: ProcessConfig | undefined, brief: Brief, sp
     // Type 1 brand (default) / 2 brokers' apps + in-market / 3 NRI: what goes in comes from the playbook (audienceTypes).
     const norm = (t: string) => t.toLowerCase().replace(/\s+/g, " ").trim();
     // No type given: the number in the name picks it (team: 1/4/7 brand, 2/5/8 brokers, 3/6/9 nri; playbook audienceTypeCycle).
-    const num = discoveryNumber(brief, [String(spec.campaignName ?? ""), String(spec.adGroupName ?? "")]);
+    const { num, typeKey, type } = audienceTypeFor(config, brief, spec);
     const cycle = config.audienceTypeCycle ?? [];
-    const typeKey = brief.audienceType ?? (num && cycle.length ? cycle[(num - 1) % cycle.length] : undefined) ?? "brand";
     if (!brief.audienceType && num && cycle.length) notes.push(`Discovery ${num} → audience type ${(num - 1) % cycle.length + 1} (${typeKey}), as the team's series 1/4/7, 2/5/8, 3/6/9`);
-    const type: AudienceTypeConfig = config.audienceTypes?.[typeKey] ?? { label: "Brand keywords + project URLs", brandKeywords: true, urls: true };
     // A type with no keywords and no URLs (brokers' apps) takes none from the brief either.
     const own = type.brandKeywords || type.termTemplates?.length || type.onlyUserKeywords ? (brief.audienceKeywords ?? []).map(norm) : [];
     // Only the user's keywords: their audience keywords, else the keywords they gave for the campaign.

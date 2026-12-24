@@ -173,7 +173,7 @@ const POLICY_NOTES = [
 ];
 
 /** Bump when the look of the creatives changes (creatives.ts). */
-const CREATIVE_DESIGN = "premium-2026-12-24";
+const CREATIVE_DESIGN = "premium-2026-12-24b";
 
 function factsKey(req: CreativeRequest): string {
   // Only what is printed on the creatives: a chat's job (which may know more sources) is then reused by the build.

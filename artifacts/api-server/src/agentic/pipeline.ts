@@ -12,7 +12,7 @@ import { addPageFacts, runResearch, type Research } from "./agents/researcher.js
 import { runComposer } from "./agents/composer.js";
 import { missingBriefFields, validateSpec } from "./agents/validator.js";
 import { applyCompliance } from "./agents/compliance.js";
-import { applyProcess, type ProcessConfig } from "./agents/process.js";
+import { applyProcess, audienceTypeFor, type ProcessConfig } from "./agents/process.js";
 import { BuildStepError, deriveValues, executeSteps } from "./agents/builder.js";
 import { proposalToSteps, runChangeAgent, type Proposal } from "./agents/change.js";
 import { diagnose } from "./agents/healer.js";
@@ -296,7 +296,8 @@ export async function processJob(job: Job): Promise<void> {
         ? await shareProjectCopy(run, run.spec as Record<string, any>).catch((e) => `Ad copy not matched to the project's other campaigns: ${(e as Error).message.slice(0, 120)}`) : null;
       // Demand Gen audience websites (team: 25-30 pages about this project): every one opened, unrelated ones dropped.
       let urlNote: string | null = null;
-      if (pcfg?.audienceFromBrief && def.specKind === "google_demandgen" && run.spec && typeof run.spec === "object" && !(run.spec as any).audienceUrlsChecked) {
+      if (pcfg?.audienceFromBrief && def.specKind === "google_demandgen" && run.spec && typeof run.spec === "object" && !(run.spec as any).audienceUrlsChecked
+        && audienceTypeFor(pcfg, brief, run.spec as Record<string, unknown>).type.urls) {
         const sp = run.spec as Record<string, any>;
         const cands = [...(brief.audienceUrls ?? []), ...(Array.isArray(sp.audienceUrls) ? sp.audienceUrls : []), brief.landingPageUrl, research?.officialWebsite].filter((u): u is string => typeof u === "string" && !!u);
         const v = await verifyAudienceUrls(brief, cands).catch(() => null);

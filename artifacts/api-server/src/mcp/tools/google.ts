@@ -1957,7 +1957,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
           const want = name.trim().toLowerCase();
           const rank = (u: any) => { const n = String(u.name ?? "").toLowerCase(); return n === want ? 0 : /for sale/.test(n) ? 1 : /rent/.test(n) && !/rent/.test(want) ? 9 : 5; };
           const hit = all.sort((a: any, b: any) => rank(a) - rank(b))[0];
-          if (hit?.userInterestId) { segments.push({ userInterest: { userInterestCategory: `customers/${cleanId}/userInterests/${hit.userInterestId}` } }); found.push(hit.name); }
+          if (hit?.userInterestId && !found.includes(hit.name)) { segments.push({ userInterest: { userInterestCategory: `customers/${cleanId}/userInterests/${hit.userInterestId}` } }); found.push(hit.name); }
         }
         const terms = [...new Set(searchTerms.map((t) => t.trim().toLowerCase()).filter(Boolean))];
         const sites = [...new Set(urls.map((u) => u.trim()).filter(Boolean))];

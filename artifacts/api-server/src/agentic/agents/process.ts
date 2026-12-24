@@ -93,6 +93,24 @@ export interface AudienceTypeConfig {
   /** Apps by country of the ad locations ("IN", "AE", …; "default" when none matches). */
   apps?: Record<string, string[]>;
   inMarket?: string[];
+  /** Keywords only as the user gave them (brief.audienceKeywords, else their ad-group / extra keywords): no AI, no templates. */
+  onlyUserKeywords?: boolean;
+  /** In-market segments only for residential projects (homes / villas); other projects get none. */
+  inMarketResidentialOnly?: boolean;
+  /** Pick the apps list by the landing page's location (Dubai / UAE page → AE, Indian page → IN) when the user did not say. */
+  regionFromLanding?: boolean;
+}
+
+/** Country of the project by its landing page text: "AE" for Dubai / UAE pages, "IN" for Indian ones, null when unclear. */
+export function landingCountry(research?: Research | null, url?: string): "IN" | "AE" | null {
+  const page = research?.pageFacts?.[0];
+  const t = `${url ?? ""} ${page?.url ?? ""} ${page?.title ?? ""} ${(page?.text ?? "").slice(0, 20000)}`.toLowerCase();
+  const n = (re: RegExp) => (t.match(re) ?? []).length;
+  const ae = n(/\bdubai\b|\buae\b|united arab emirates|abu dhabi|sharjah|\baed\b|\bdirhams?\b|\bdld\b|\brera dubai\b|emaar|damac|\bdhs?\b/g);
+  const ind = n(/₹|\b(lakh|lacs?|crore|cr)\b|\binr\b|\bindia\b|\brera\b|gurugram|gurgaon|noida|faridabad|delhi|mumbai|pune|bangalore|bengaluru|hyderabad|chennai|kolkata|ahmedabad|\bbhk\b/g);
+  if (ae >= 2 && ae > ind) return "AE";
+  if (ind >= 2 && ind >= ae) return "IN";
+  return null;
 }
 
 /** Country the ads are shown in, from the brief's places (only what the playbook's app lists need). */
@@ -206,26 +224,33 @@ export function applyProcess(config: ProcessConfig | undefined, brief: Brief, sp
     if (!brief.audienceType && num && cycle.length) notes.push(`Discovery ${num} → audience type ${(num - 1) % cycle.length + 1} (${typeKey}), as the team's series 1/4/7, 2/5/8, 3/6/9`);
     const type: AudienceTypeConfig = config.audienceTypes?.[typeKey] ?? { label: "Brand keywords + project URLs", brandKeywords: true, urls: true };
     // A type with no keywords and no URLs (brokers' apps) takes none from the brief either.
-    const own = type.brandKeywords || type.termTemplates?.length ? (brief.audienceKeywords ?? []).map(norm) : [];
-    const brandUser = type.brandKeywords ? [...(brief.adGroupPlan ?? []).flatMap((g) => g.keywords), ...(brief.extraKeywords ?? [])].map(norm) : [];
+    const own = type.brandKeywords || type.termTemplates?.length || type.onlyUserKeywords ? (brief.audienceKeywords ?? []).map(norm) : [];
+    // Only the user's keywords: their audience keywords, else the keywords they gave for the campaign.
+    const brandUser = type.brandKeywords || (type.onlyUserKeywords && !own.length) ? [...(brief.adGroupPlan ?? []).flatMap((g) => g.keywords), ...(brief.extraKeywords ?? [])].map(norm) : [];
     const city = (brief.sublocation ?? "").split(",").map((x) => x.trim()).filter(Boolean).pop()
       ?? (brief.locations ?? []).find((x) => !/^\d{6}$/.test(x.trim()) && !/radius/i.test(x)) ?? "";
     const fill = (t: string) => t.replace(/\{project\}/g, brief.projectName ?? brief.product ?? "").replace(/\{builder\}/g, brief.builderName ?? brief.businessName ?? "")
       .replace(/\{city\}/g, city).replace(/\{typology\}/g, (brief.typology ?? "").split(/[,&]/)[0].trim());
-    const templ = (type.termTemplates ?? []).filter((t) => !/\{city\}/.test(t) || city).map(fill).map(norm);
+    const templ = type.onlyUserKeywords ? [] : (type.termTemplates ?? []).filter((t) => !/\{city\}/.test(t) || city).map(fill).map(norm);
     const re = type.aiTermsMatch ? new RegExp(type.aiTermsMatch, "i") : null;
-    const ai = type.brandKeywords || re ? ((spec.audienceSearchTerms as string[]) ?? []).map(norm).filter((t) => !re || re.test(t)) : [];
+    const ai = !type.onlyUserKeywords && (type.brandKeywords || re) ? ((spec.audienceSearchTerms as string[]) ?? []).map(norm).filter((t) => !re || re.test(t)) : [];
     const user = [...own, ...brandUser].filter((t) => t.length >= 2 && t.length <= 80);
     const terms = [...new Set([...user, ...templ, ...ai].filter((t) => t.length >= 2 && t.length <= 80))].slice(0, 50);
     const urlKey = (u: string) => u.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/+$/, "");
     const urlsIn = type.urls ? [...(brief.audienceUrls ?? []), ...((spec.audienceUrls as string[]) ?? [])] : [];
     const urls = [...new Map(urlsIn.map((u) => [urlKey(u), u.trim()])).values()].filter((u) => urlKey(u).length >= 4).slice(0, 20);
-    // Type 2: the list the user named (Type 2 India / Type 2 Dubai); only when not named, the ad places decide (with a note).
-    const country = brief.audienceRegion ?? adCountry(brief);
-    if (type.apps && !brief.audienceRegion) notes.push(`Type 2 without "India" or "Dubai": the ${country === "AE" ? "Dubai" : "India"} broker-app list was used from the ad locations. Say "Type 2 India" or "Type 2 Dubai" to choose it.`);
+    // Type 2: the list the user named (Type 2 India / Type 2 Dubai); else the landing page's location (team doc), else the ad places.
+    const fromPage = type.regionFromLanding && !brief.audienceRegion ? landingCountry(research, brief.landingPageUrl) : null;
+    const country = brief.audienceRegion ?? fromPage ?? adCountry(brief);
+    if (type.apps) notes.push(`Broker apps: the ${country === "AE" ? "Dubai" : "India"} list (${brief.audienceRegion ? "as you said" : fromPage ? "the landing page is for " + (country === "AE" ? "Dubai" : "India") : "from the ad locations; the landing page did not say"})`);
     const apps = type.apps ? (type.apps[country] ?? type.apps.default ?? []) : [];
+    // In-market only for homes when the playbook says so (team doc: residential → the 4 "for sale" segments).
+    const kind = /shop|retail|office|commercial|food|restaurant|showroom|mall|sco\b|plaza|plot|land\b/i.test(`${brief.typology ?? ""} ${brief.product ?? ""}`) ? "other" : "residential";
+    const inMarket = type.inMarketResidentialOnly && kind !== "residential" ? [] : type.inMarket ?? [];
+    if (type.inMarketResidentialOnly && kind !== "residential" && type.inMarket?.length) notes.push(`No in-market segments: the project is not residential (team rule: in-market only for residential); only the broker apps are used`);
+    if (type.onlyUserKeywords && !terms.length && (type.brandKeywords || type.onlyUserKeywords)) notes.push(`No audience keywords given: this type uses only your keywords. Add them (audienceKeywords) for the search part of the audience`);
     spec.audienceSearchTerms = terms; spec.audienceUrls = urls;
-    spec.audienceApps = apps; spec.audienceInMarket = type.inMarket ?? [];
+    spec.audienceApps = apps; spec.audienceInMarket = inMarket;
     spec.audienceType = typeKey;
     spec.audienceName = (brief.audienceName ?? brief.campaignName ?? spec.adGroupName ?? "").trim() || undefined;
     const nUser = new Set(user).size;
@@ -233,7 +258,7 @@ export function applyProcess(config: ProcessConfig | undefined, brief: Brief, sp
       terms.length && `${terms.length} search terms${nUser ? ` (${nUser} yours first)` : ""}`,
       urls.length && `${urls.length} website(s)`,
       apps.length && `${apps.length} broker apps (Type 2 ${country === "AE" ? "Dubai" : "India"} list)`,
-      type.inMarket?.length && `in-market ${type.inMarket.join(", ")}`,
+      inMarket.length && `in-market ${inMarket.join(", ")}`,
     ].filter(Boolean).join(", ") || "nothing to add"}`);
   }
 

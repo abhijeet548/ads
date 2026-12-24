@@ -385,11 +385,15 @@ const googleDemandGen: PlaybookDefinition = {
       audienceTypeCycle: ["brand", "brokers", "nri"],
       exactNames: true,
       audienceTypes: {
-        brand: { label: "Type 1: brand keywords + project URLs", brandKeywords: true, urls: true, inMarket: ["Residential Properties"] },
+        // Team doc "audience final 24 dec": keywords only as the user gives them, URLs found by the engine, no interests / in-market.
+        brand: { label: "Type 1: your keywords + project URLs", onlyUserKeywords: true, urls: true },
         brokers: {
-          label: "Type 2: broker apps (India or Dubai list) + in-market apartments / houses for sale",
-          inMarket: ["Apartments (For Sale)", "Houses (For Sale)"],
-          // "Type 2 India" → IN, "Type 2 Dubai" → AE (brief.audienceRegion); when not said, the ad places decide.
+          label: "Type 2: broker apps only (India or Dubai list by the landing page) + in-market homes for sale (residential)",
+          // Team doc 24 Dec: residential projects get exactly these four; others only the apps.
+          inMarket: ["New Houses (For Sale)", "New Apartments (For Sale)", "Houses (For Sale)", "Apartments (For Sale)"],
+          inMarketResidentialOnly: true,
+          // "Type 2 India" / "Type 2 Dubai" (brief.audienceRegion) wins; else the landing page's location; else the ad places.
+          regionFromLanding: true,
           apps: {
           IN: [
             "com.divum.MoneyControl",
@@ -494,7 +498,8 @@ const googleDemandGen: PlaybookDefinition = {
           },
         },
         nri: {
-          label: "Type 3: NRI keywords + project URLs", urls: true,
+          // Team doc 24 Dec: keywords only as the user gives them, URLs found by the engine, no interests / in-market.
+          label: "Type 3: your NRI keywords + project URLs", urls: true, onlyUserKeywords: true,
           aiTermsMatch: "\\bnri\\b|non resident|overseas|abroad|from (usa|uk|us|canada|dubai|uae|singapore|australia)",
           termTemplates: ["{project} nri", "{builder} {project} nri", "{project} for nri", "nri property in {city}", "nri investment in {city}",
             "property in {city} for nri", "{typology} in {city} for nri", "nri real estate {city}", "buy property in {city} from abroad", "nri home loan {city}"],

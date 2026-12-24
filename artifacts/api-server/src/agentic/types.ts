@@ -113,6 +113,10 @@ export const BriefSchema = z.object({
   maxCpc: z.preprocess((v) => (typeof v === "string" ? (v.trim() === "" ? undefined : Number(v.replace(/[^\d.]/g, ""))) : v), z.number().positive().max(100000).optional()), // account currency
   reraNumber: z.string().optional(),
   reraWebsite: z.string().optional(),
+  /** Maharashtra / UAE: the regulator's QR code picture (MahaRERA / DLD permit), printed on every creative. */
+  qrCodeUrl: z.string().url().optional(),
+  /** Set by the build: the creative engine's job for this campaign (its compliance check is read before building). */
+  creativeJobId: z.string().max(64).optional(),
   reraExempt: z.string().optional(),
   // RERA QR code printed on the ad images/videos (TRAINER_RULES R3). Confirmed by the reviewer at go-live.
   reraQrOnImages: z.preprocess((v) => typeof v === "string" ? (v.trim() === "" ? undefined : /^(y|yes|true|1|haan|ha)$/i.test(v.trim())) : v, z.boolean().optional()),               // reason, e.g. "project has OC"

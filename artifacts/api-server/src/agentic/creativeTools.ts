@@ -18,6 +18,8 @@ export const CreativeMakeArgs = z.object({
   sublocation: z.string().max(160).optional().describe("Location printed on the creative, e.g. \"Sector 27A, Faridabad\""),
   amenities: z.array(z.string().max(60)).max(10).default([]),
   reraNumber: z.string().max(80).optional(), reraWebsite: z.string().max(120).optional(),
+  qrCodeUrl: z.string().url().optional().describe("Maharashtra / UAE: the MahaRERA or DLD permit QR code picture (an upload's link); found on the landing page when not given"),
+  city: z.string().max(60).optional().describe("City of the project (Maharashtra / UAE projects get the regulator's number + QR code on every ad)"),
   count: z.number().int().min(1).max(5).default(4),
   fresh: z.boolean().default(false).describe("Make them again even if the same creatives exist (e.g. after new photos were uploaded)"),
 });
@@ -45,7 +47,7 @@ export async function creativeMake(userId: string, raw: unknown) {
     cta: dg.creativeCta, disclaimer: dg.creativeDisclaimer,
     project: a.projectName, builder: a.builderName, landingPageUrl: a.landingPageUrl, officialWebsite: a.officialWebsite, projectUrls: a.projectUrls,
     pdfUrls: a.pdfUrls, imageUrls: a.imageUrls, readyCreativeUrls: a.readyCreativeUrls, logoUrl: a.logoUrl, typology: a.typology, startingPrice: a.startingPrice, sublocation: a.sublocation,
-    amenities: a.amenities, reraNumber: a.reraNumber, reraWebsite: a.reraWebsite, count: raw && typeof raw === "object" && (raw as any).count != null ? a.count : (dg.creatives ?? a.count),
+    amenities: a.amenities, reraNumber: a.reraNumber, reraWebsite: a.reraWebsite, qrCodeUrl: a.qrCodeUrl, city: a.city, count: raw && typeof raw === "object" && (raw as any).count != null ? a.count : (dg.creatives ?? a.count),
   }, { fresh: a.fresh });
   return {
     ...describeJob(job), reused,

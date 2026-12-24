@@ -19,7 +19,8 @@ import { diagnose } from "./agents/healer.js";
 import { findLandingMedia, fitImages, deriveImages, type Shape } from "./landingMedia.js";
 import { shareProjectCopy } from "./sameCopy.js";
 import { AUDIENCE_URLS_MAX, AUDIENCE_URLS_MIN, verifyAudienceUrls } from "./audienceUrls.js";
-import { requestFromBrief, startCreativeJob, waitCreativeJob, type CreativeResult } from "./creativeEngine.js";
+import { getCreativeJob, requestFromBrief, startCreativeJob, waitCreativeJob, type CreativeResult } from "./creativeEngine.js";
+import { complianceRegion } from "./compliance.js";
 import { diffSnapshots, takeSnapshot, type Snapshot } from "./sync.js";
 import { knowledgeFor } from "./knowledge/store.js";
 import { addLlmCost, logEvent } from "./events.js";
@@ -177,9 +178,14 @@ export async function processJob(job: Job): Promise<void> {
         // brochure) or makes artistic impressions when nothing exists.
         const dg = (def.defaults as { demandGen?: { creatives?: number; creativeCta?: string; creativeDisclaimer?: string; imagesPerShape?: number } }).demandGen ?? {};
         const want = Number(dg.creatives ?? 0);
+        // UAE / Maharashtra: the regulator's number and QR are mandatory on the creatives (compliance.ts).
         if (def.specKind === "google_demandgen" && want > 0 && !nb.creativesMade && (nb.projectName || nb.product)) {
           const req = requestFromBrief(nb, { count: want, cta: dg.creativeCta, disclaimer: dg.creativeDisclaimer });
-          const started = await startCreativeJob(run.userId, req).catch((e) => { void log("info", `Creative engine did not start: ${(e as Error).message}`); return null; });
+          let started = await startCreativeJob(run.userId, req).catch((e) => { void log("info", `Creative engine did not start: ${(e as Error).message}`); return null; });
+          // A job made before this project was known as UAE / Maharashtra (e.g. in the chat, without the city) has no
+          // regulator's QR / number: make it again with the compliance check.
+          if (started?.reused && started.job.status === "done" && complianceRegion({ ...req, city: req.city }) && !(started.job.result as CreativeResult | null)?.compliance)
+            started = await startCreativeJob(run.userId, req, { fresh: true }).catch(() => started);
           const job = started ? (started.job.status === "running" ? await waitCreativeJob(started.job.id, 6 * 60_000) : started.job) : null;
           const r = job?.status === "done" ? (job.result as CreativeResult) : null;
           if (r?.creatives.square.length) {
@@ -194,6 +200,8 @@ export async function processJob(job: Job): Promise<void> {
             const f = r.facts;
             done.push(`${r.creatives.square.length} creatives in all 4 sizes${started?.reused ? " (made earlier in the chat)" : ""} from ${r.source}${f ? ` with "${[f.project, f.builder && `by ${f.builder}`, f.config, f.price, f.place].filter(Boolean).join(" · ")}"` : ""} (check the text at review)`);
             await log("info", `Creative notes: ${r.notes.join(" ")}`);
+            // Kept on the run: the validate stage stops the build when a mandatory item (UAE / Maharashtra QR, number) is missing.
+            nb = { ...nb, creativeJobId: job!.id } as Brief;
           } else if (job) await log("info", `Creatives not made: ${job.status === "running" ? "still being made after 6 minutes; the plain photos are used" : job.error ?? "no result"}`);
         }
         // The ad's image limit holds even when only plain photos were found (team: never more than 4 images).
@@ -209,7 +217,7 @@ export async function processJob(job: Job): Promise<void> {
         const note = `Photos fitted to Google's sizes (1200×628, 1200×1200, 960×1200, 1080×1920): ${done.join(", ")}. Saved in the Library; check them at review.`;
         await log("info", note);
         const fresh = await loadRun(run.id);
-        await updateRun(run.id, { brief: { ...(fresh.brief as object), imageUrls: nb.imageUrls, squareImageUrls: nb.squareImageUrls, portraitImageUrls: nb.portraitImageUrls, tallImageUrls: nb.tallImageUrls, creativesMade: nb.creativesMade, logoUrl: nb.logoUrl } as never });
+        await updateRun(run.id, { brief: { ...(fresh.brief as object), imageUrls: nb.imageUrls, squareImageUrls: nb.squareImageUrls, portraitImageUrls: nb.portraitImageUrls, tallImageUrls: nb.tallImageUrls, creativesMade: nb.creativesMade, creativeJobId: (nb as any).creativeJobId, logoUrl: nb.logoUrl } as never });
         return nb;
       };
       const needsPicturesToPlan = def.requiredBriefFields.some(isAssetField);
@@ -236,6 +244,7 @@ export async function processJob(job: Job): Promise<void> {
         // The plan waiting for the AI (or failing) must not lose the pictures found meanwhile.
         if (mediaTask) await mediaTask;
       }
+
       const { strategy, usage } = planned;
       await addLlmCost(run.id, usage);
       await updateRun(run.id, { strategy });
@@ -286,6 +295,18 @@ export async function processJob(job: Job): Promise<void> {
     }
 
     case "validate": {
+      // UAE / Maharashtra (team rule): the regulator's number and QR code are mandatory on the creatives. When the
+      // creative engine could not find them, stop here with the question (the chat asks the user), before anything is built.
+      const cjId = (brief as any).creativeJobId as string | undefined;
+      if (def.specKind === "google_demandgen" && cjId) {
+        const cj = await getCreativeJob(run.userId, { jobId: cjId }).catch(() => null);
+        const comp = (cj?.result as CreativeResult | null)?.compliance;
+        if (comp?.missing.length) {
+          await updateRun(run.id, { status: "needs_input", error: comp.ask });
+          await log("info", comp.ask);
+          return;
+        }
+      }
       // Independent re-check with the *current* playbook + policy layer before touching the ad account.
       const research = run.research as Research | null;
       const pcfg = (def.defaults as { process?: ProcessConfig }).process;

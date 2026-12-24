@@ -32,7 +32,7 @@ export interface CreativeFacts {
 const lum = (c: string) => { const m = c.replace("#", ""); const [r, g, b] = [0, 2, 4].map((i) => parseInt(m.slice(i, i + 2), 16) / 255); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
 const isHex = (c?: string) => /^#[0-9a-f]{6}$/i.test(c ?? "");
 
-export function creativeFacts(brief: Brief, opts: { cta?: string; disclaimer?: string; accent?: string } = {}): CreativeFacts | null {
+export function creativeFacts(brief: Brief, opts: { cta?: string; disclaimer?: string; accent?: string; reraLabel?: string } = {}): CreativeFacts | null {
   const project = (brief.projectName ?? "").trim() || (brief.product ?? "").split(/[-–|,]/)[0].trim();
   if (!project) return null;
   const builder = (brief.builderName ?? "").trim();
@@ -50,7 +50,7 @@ export function creativeFacts(brief: Brief, opts: { cta?: string; disclaimer?: s
     place: place || undefined,
     city: city && !project.toLowerCase().includes(city.toLowerCase()) ? city : undefined,
     cta: opts.cta ?? "Book a Site Visit",
-    fine: [opts.disclaimer ?? "Artistic impression", brief.reraNumber ? `RERA No. ${brief.reraNumber.trim()}` : "", (brief.reraWebsite ?? "").replace(/^https?:\/\//, "").replace(/\/$/, "")].filter(Boolean).join(" · "),
+    fine: [opts.disclaimer ?? "Artistic impression", brief.reraNumber ? `${opts.reraLabel ?? "RERA No."} ${brief.reraNumber.trim()}` : "", (brief.reraWebsite ?? "").replace(/^https?:\/\//, "").replace(/\/$/, "")].filter(Boolean).join(" · "),
     accent: isHex(opts.accent) ? opts.accent : undefined,
   };
 }
@@ -249,12 +249,14 @@ async function busy(img: Buffer, left: number, top: number, width: number, heigh
 /** Puts the logo at (x, y) within maxW×maxH: plain when it stands out, with a soft glow when it would not. */
 /** Enough contrast between the logo and the background for it to read plainly (no box, no shadow). */
 const LOGO_CONTRAST = 0.3;
+/** …and a calm enough spot (grey-level spread): on a busy patch (buildings, trees) a plain logo gets lost. */
+const LOGO_BUSY = 42;
 
-async function logoLayer(L: PreparedLogo, x: number, y: number, maxW: number, maxH: number, bgLum: number): Promise<{ input: Buffer; left: number; top: number; w: number; h: number }> {
+async function logoLayer(L: PreparedLogo, x: number, y: number, maxW: number, maxH: number, bgLum: number, bgSd = 0): Promise<{ input: Buffer; left: number; top: number; w: number; h: number }> {
   // Team (24 Dec 2026): the logo sits plainly on the picture, no plate and no shadow, in the corner where it stands out.
   // Only when it would not read there (too little contrast, or a logo whose own background could not be removed) it
   // goes on a clean white box: the last resort.
-  const plain = L.transparent && Math.abs(L.lum - bgLum) >= LOGO_CONTRAST;
+  const plain = L.transparent && Math.abs(L.lum - bgLum) >= LOGO_CONTRAST && bgSd <= LOGO_BUSY;
   if (plain) {
     const k = Math.min(maxW / L.w, maxH / L.h);
     const w = Math.max(1, Math.round(L.w * k)), h = Math.max(1, Math.round(L.h * k));
@@ -278,10 +280,13 @@ async function logoLayer(L: PreparedLogo, x: number, y: number, maxW: number, ma
  * The shade is darker when the photo behind the text is busy, so the text always reads. The logo goes in a free corner
  * away from the text. Every text box is checked to sit inside the gold frame.
  */
+/** A regulator's QR code to print (Maharashtra: MahaRERA; UAE: DLD / Trakheesi): the code only, and a short label. */
+export interface QrMark { png: Buffer; label: string }
+
 export async function renderCreative(photo: Buffer, shape: Shape, f: CreativeFacts, logoIn?: PreparedLogo | Buffer | null,
   /** For drawn pictures: draws the picture at the exact size of the frame, instead of cropping a bigger one. */
-  redraw?: (w: number, h: number) => Promise<Buffer>): Promise<Buffer> {
-  return (await renderCreativeBest(photo, shape, f, logoIn, redraw)).bytes;
+  redraw?: (w: number, h: number) => Promise<Buffer>, qr?: QrMark | null): Promise<Buffer> {
+  return (await renderCreativeBest(photo, shape, f, logoIn, redraw, qr)).bytes;
 }
 
 /**
@@ -290,19 +295,19 @@ export async function renderCreative(photo: Buffer, shape: Shape, f: CreativeFac
  * also orders a project's creatives, so the ad gets the best one of each size.
  */
 export async function renderCreativeBest(photo: Buffer, shape: Shape, f: CreativeFacts, logoIn?: PreparedLogo | Buffer | null,
-  redraw?: (w: number, h: number) => Promise<Buffer>): Promise<{ bytes: Buffer; score: number; why: string }> {
+  redraw?: (w: number, h: number) => Promise<Buffer>, qr?: QrMark | null): Promise<{ bytes: Buffer; score: number; why: string }> {
   const L = !logoIn ? null : Buffer.isBuffer(logoIn) ? await prepareLogo(logoIn).catch(() => null) : logoIn;
   const { w, h } = SHAPES[shape];
   // A drawn picture is made for one layout only (drawing again costs time / AI credit).
-  if (redraw) return renderOne(photo, shape, f, L, redraw);
+  if (redraw) return renderOne(photo, shape, f, L, redraw, undefined, qr);
   const sides = w / h >= 0.95 ? (["left", "right"] as const) : (["top", "bottom"] as const);
-  const tries = (await Promise.all(sides.map((sd) => renderOne(photo, shape, f, L, undefined, sd).catch((e: Error) => e)))).filter((t): t is { bytes: Buffer; score: number; why: string } => !(t instanceof Error));
-  if (!tries.length) return renderOne(photo, shape, f, L); // throws the real reason
+  const tries = (await Promise.all(sides.map((sd) => renderOne(photo, shape, f, L, undefined, sd, qr).catch((e: Error) => e)))).filter((t): t is { bytes: Buffer; score: number; why: string } => !(t instanceof Error));
+  if (!tries.length) return renderOne(photo, shape, f, L, undefined, undefined, qr); // throws the real reason
   return tries.sort((a, b) => b.score - a.score)[0];
 }
 
 async function renderOne(photo: Buffer, shape: Shape, f: CreativeFacts, L: PreparedLogo | null,
-  redraw?: (w: number, h: number) => Promise<Buffer>, forceSide?: "left" | "right" | "top" | "bottom"): Promise<{ bytes: Buffer; score: number; why: string }> {
+  redraw?: (w: number, h: number) => Promise<Buffer>, forceSide?: "left" | "right" | "top" | "bottom", qr?: QrMark | null): Promise<{ bytes: Buffer; score: number; why: string }> {
   const { w, h } = SHAPES[shape];
   const ratio = w / h;
   const column = ratio >= 0.95; // 1.91:1 and 1:1
@@ -310,7 +315,7 @@ async function renderOne(photo: Buffer, shape: Shape, f: CreativeFacts, L: Prepa
   const pad = Math.round(Math.min(w, h) * 0.075); // text margin inside the frame
   const accent = isHex(f.accent) && lum(f.accent!) > 0.35 && lum(f.accent!) < 0.85 ? f.accent! : "#d9ad5b";
   const gold = accent, goldLight = "#f7e4a8", goldDeep = "#a8792e", goldDark = "#241a08";
-  const fineSize = Math.max(11, Math.round(Math.min(w, h) * 0.017));
+  const fineSize = Math.max(12, Math.round(Math.min(w, h) * 0.019));
   const src = redraw ? await redraw(w, h) : photo;
   // Project photos often carry their own fine print / watermark on the edges: trim 6% off each side first (not for
   // drawn pictures). Then a little more colour and contrast, so the background looks rich, not flat.
@@ -320,7 +325,7 @@ async function renderOne(photo: Buffer, shape: Shape, f: CreativeFacts, L: Prepa
     const tw = Math.round(meta.info.width * 0.06), th = Math.round(meta.info.height * 0.06);
     if (meta.info.width - 2 * tw > 300 && meta.info.height - 2 * th > 300) base = sharp(meta.data).extract({ left: tw, top: th, width: meta.info.width - 2 * tw, height: meta.info.height - 2 * th });
   }
-  const full = await base.resize(w, h, { fit: "cover", position: sharp.strategy.attention }).modulate({ saturation: 1.12 }).linear(1.06, -6).jpeg({ quality: 95 }).toBuffer();
+  const full = await base.resize(w, h, { fit: "cover", position: sharp.strategy.attention }).modulate({ saturation: 1.2, brightness: 1.02 }).linear(1.1, -10).sharpen({ sigma: 0.8 }).jpeg({ quality: 95 }).toBuffer();
 
   // Where the text goes: the calmer side.
   const colW = Math.round(w * (ratio > 1.5 ? 0.46 : 0.56));
@@ -359,7 +364,10 @@ async function renderOne(photo: Buffer, shape: Shape, f: CreativeFacts, L: Prepa
     ? `<linearGradient id="sh" x1="${z.side === "left" ? 0 : 1}" y1="0" x2="${z.side === "left" ? 1 : 0}" y2="0"><stop offset="0" stop-color="${navy}" stop-opacity="${strong.toFixed(2)}"/><stop offset="${(colW / w).toFixed(2)}" stop-color="${navy}" stop-opacity="${(strong * 0.75).toFixed(2)}"/><stop offset="${Math.min(1, (colW / w) * 1.45).toFixed(2)}" stop-color="${navy}" stop-opacity="0"/></linearGradient>`
     : `<linearGradient id="sh" x1="0" y1="${z.side === "top" ? 0 : 1}" x2="0" y2="${z.side === "top" ? 1 : 0}"><stop offset="0" stop-color="${navy}" stop-opacity="${strong.toFixed(2)}"/><stop offset="${(bandH / h).toFixed(2)}" stop-color="${navy}" stop-opacity="${(strong * 0.7).toFixed(2)}"/><stop offset="${Math.min(1, (bandH / h) * 1.35).toFixed(2)}" stop-color="${navy}" stop-opacity="0"/></linearGradient>`;
   const vig = `<radialGradient id="vg" cx="0.5" cy="0.5" r="0.75"><stop offset="0.6" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.38"/></radialGradient>`;
-  let svg = defs(gold, goldLight, goldDeep).replace("</defs>", `${shade}${vig}</defs>`) + `<rect width="${w}" height="${h}" fill="url(#vg)"/><rect width="${w}" height="${h}" fill="url(#sh)"/>`;
+  // The legal line (RERA number: mandatory in Maharashtra / UAE) must always read: a soft dark fade at the bottom.
+  const footH = Math.round(m + fineSize * 5);
+  const foot = `<linearGradient id="ft" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${navy}" stop-opacity="0"/><stop offset="0.55" stop-color="${navy}" stop-opacity="0.72"/><stop offset="1" stop-color="${navy}" stop-opacity="0.9"/></linearGradient>`;
+  let svg = defs(gold, goldLight, goldDeep).replace("</defs>", `${shade}${vig}${foot}</defs>`) + `<rect width="${w}" height="${h}" fill="url(#vg)"/><rect width="${w}" height="${h}" fill="url(#sh)"/>${f.fine ? `<rect y="${h - footH}" width="${w}" height="${footH}" fill="url(#ft)"/>` : ""}`;
   // Gold frame.
   svg += `<rect x="${m}" y="${m}" width="${w - 2 * m}" height="${h - 2 * m}" rx="${Math.round(m * 0.8)}" fill="none" stroke="${gold}" stroke-opacity="0.75" stroke-width="${Math.max(1.5, Math.min(w, h) * 0.0025).toFixed(1)}"/>`;
   svg += drawn.svg;
@@ -369,7 +377,7 @@ async function renderOne(photo: Buffer, shape: Shape, f: CreativeFacts, L: Prepa
     const anchor = column ? (z.side === "left" ? "start" : "end") : "middle";
     let fs = fineSize; const maxFw = column ? colW - pad : w - 2 * (m + pad);
     while (fs > 8 && (await textWidth(f.fine, SANS, fs)) > maxFw) fs--;
-    svg += `<text x="${fx.toFixed(1)}" y="${(h - m - fineSize * 0.6).toFixed(1)}" text-anchor="${anchor}" font-family="${SANS}" font-size="${fs}" fill="#ffffff" fill-opacity="0.8">${esc(f.fine)}</text>`;
+    svg += `<text x="${fx.toFixed(1)}" y="${(h - m - fineSize * 0.6).toFixed(1)}" text-anchor="${anchor}" font-family="${SANS}" font-size="${fs}" fill="#ffffff" fill-opacity="0.95">${esc(f.fine)}</text>`;
   }
 
   // Nothing outside the frame (last check: every text box inside the inner frame).
@@ -378,6 +386,22 @@ async function renderOne(photo: Buffer, shape: Shape, f: CreativeFacts, L: Prepa
   }
 
   const layers: { input: Buffer; left: number; top: number }[] = [{ input: Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">${svg}</svg>`), left: 0, top: 0 }];
+  // Regulator's QR code (mandatory in Maharashtra / UAE): on a white square (a QR needs it to scan) with a short label,
+  // in the corner away from the text, big enough to scan from a phone screen; drawn crisp (no smoothing).
+  let qrBox: { x: number; y: number; w: number; h: number } | null = null;
+  if (qr) {
+    const qs = Math.round(Math.min(w, h) * (column ? 0.19 : 0.17));
+    const qp = Math.round(qs * 0.07), lab = Math.max(11, Math.round(qs * 0.1));
+    const bw = qs + 2 * qp, bh = qs + 2 * qp + Math.round(lab * 1.3);
+    const insetQ = m + Math.round(pad * 0.5), insetQB = insetQ + (f.fine ? Math.round(fineSize * 1.8) : 0);
+    const qx = column ? (z.side === "left" ? w - insetQ - bw : insetQ) : w - insetQ - bw;
+    const qy = column ? h - insetQB - bh : z.side === "top" ? h - insetQB - bh : insetQ;
+    qrBox = { x: qx, y: qy, w: bw, h: bh };
+    const code = await sharp(qr.png).resize(qs, qs, { kernel: "nearest", fit: "contain", background: "#ffffff" }).png().toBuffer();
+    const card = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${bw}" height="${bh}"><rect width="${bw}" height="${bh}" rx="${Math.round(qp * 1.2)}" fill="#ffffff"/><text x="${bw / 2}" y="${bh - Math.round(lab * 0.45)}" text-anchor="middle" font-family="${SANS}" font-weight="bold" font-size="${lab}" fill="#111111">${esc(qr.label)}</text></svg>`);
+    layers.push({ input: await sharp(card).composite([{ input: code, left: qp, top: qp }]).png().toBuffer(), left: qx, top: qy });
+    for (const b of drawn.boxes) if (b.x < qx + bw && b.x + b.w > qx && b.y < qy + bh && b.y + b.h > qy) throw new Error(`creative text under the QR code (${shape})`);
+  }
   // Measured on the finished background (photo + shade), where the text and the logo really sit.
   const under = await sharp(full).composite([layers[0]]).jpeg({ quality: 90 }).toBuffer();
   let logoState: "plain" | "box" | "none" = "none";
@@ -391,16 +415,17 @@ async function renderOne(photo: Buffer, shape: Shape, f: CreativeFacts, L: Prepa
     const cands: { x: number; y: number; slot?: boolean; mh?: number }[] = [slot, ...(column
       ? [{ x: z.side === "left" ? w - inset - logoMaxW : inset, y: inset }, { x: z.side === "left" ? w - inset - logoMaxW : inset, y: h - insetB - logoMaxH }]
       : [{ x: w - inset - logoMaxW, y: z.side === "top" ? h - insetB - logoMaxH : inset }, { x: inset, y: z.side === "top" ? h - insetB - logoMaxH : inset }])];
-    const clear = (c: { x: number; y: number; mh?: number }) => c.y >= m && !drawn.boxes.some((b) => c.x < b.x + b.w && c.x + logoMaxW > b.x && c.y < b.y + b.h && c.y + (c.mh ?? logoMaxH) > b.y);
+    const offQr = (c: { x: number; y: number; mh?: number }) => !qrBox || !(c.x < qrBox.x + qrBox.w && c.x + logoMaxW > qrBox.x && c.y < qrBox.y + qrBox.h && c.y + (c.mh ?? logoMaxH) > qrBox.y);
+    const clear = (c: { x: number; y: number; mh?: number }) => c.y >= m && offQr(c) && !drawn.boxes.some((b) => c.x < b.x + b.w && c.x + logoMaxW > b.x && c.y < b.y + b.h && c.y + (c.mh ?? logoMaxH) > b.y);
     const scored = await Promise.all(cands.filter(clear).map(async (c) => ({ ...c, ...(await busy(under, c.x, c.y, logoMaxW, c.mh ?? logoMaxH)) })));
     // Most contrast wins (the spot above the text gets a small bonus: it is the designed place); a spot where the logo
     // reads plainly always beats one that would need the white box.
-    const score = (c: { lum: number; sd: number; slot?: boolean }) => { const ct = Math.abs(L.lum - c.lum) + (c.slot ? 0.08 : 0); return (L.transparent && Math.abs(L.lum - c.lum) >= LOGO_CONTRAST ? 10 : 0) + ct * 10 - c.sd * 0.005; };
+    const score = (c: { lum: number; sd: number; slot?: boolean }) => { const ct = Math.abs(L.lum - c.lum) + (c.slot ? 0.08 : 0); return (L.transparent && Math.abs(L.lum - c.lum) >= LOGO_CONTRAST && c.sd <= LOGO_BUSY ? 10 : 0) + ct * 10 - c.sd * 0.03; };
     scored.sort((a, b) => score(b) - score(a));
     const best = scored[0];
     if (best) {
-      const lay = await logoLayer(L, best.x, best.y, logoMaxW, best.mh ?? logoMaxH, best.lum);
-      logoState = L.transparent && Math.abs(L.lum - best.lum) >= LOGO_CONTRAST ? "plain" : "box";
+      const lay = await logoLayer(L, best.x, best.y, logoMaxW, best.mh ?? logoMaxH, best.lum, best.sd);
+      logoState = L.transparent && Math.abs(L.lum - best.lum) >= LOGO_CONTRAST && best.sd <= LOGO_BUSY ? "plain" : "box";
       if (best.slot) {
         // Above the text: centred in bands, on the text's left edge in columns; bottom edge just above the text.
         if (!column) lay.left = Math.round(w / 2 - lay.w / 2);
@@ -421,7 +446,8 @@ async function renderOne(photo: Buffer, shape: Shape, f: CreativeFacts, L: Prepa
   const fill = Math.min(1, u / u0);
   const score = 4 * fill + 2 * (1 - Math.min(1, calm / 70)) + (logoState === "plain" ? 1 : logoState === "box" ? -0.6 : 0) - (blowUp > 1.6 ? 1.2 : blowUp > 1.25 ? 0.5 : 0);
   const why = `text ${Math.round(fill * 100)}% · background calm ${Math.round((1 - Math.min(1, calm / 70)) * 100)}% · logo ${logoState} · photo ${blowUp > 1.25 ? `enlarged ×${blowUp.toFixed(1)}` : "sharp"}`;
-  return { bytes: await sharp(full).composite(layers).jpeg({ quality: 90 }).toBuffer(), score, why };
+  // HD: no colour subsampling (keeps text and gold edges crisp), high quality.
+  return { bytes: await sharp(full).composite(layers).jpeg({ quality: 93, chromaSubsampling: "4:4:4", mozjpeg: true }).toBuffer(), score, why };
 }
 
 /**

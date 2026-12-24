@@ -7,12 +7,13 @@ import { db, chatFiles, creativeJobs, type CreativeJob } from "@workspace/db";
 import { logger } from "../lib/logger.js";
 import { fetchPublicBytes, fetchPublicPage } from "../lib/safeFetch.js";
 import { findLandingMedia, imageSize, SHAPES, storeImage, storePng, type Shape } from "./landingMedia.js";
-import { creativeFacts, fitReadyCreative, renderCreativeBest, type CreativeFacts } from "./creatives.js";
+import { creativeFacts, fitReadyCreative, renderCreativeBest, type CreativeFacts, type QrMark } from "./creatives.js";
 import { prepareLogo } from "./logoPrep.js";
 import { representativePhotos } from "./stockPhotos.js";
 import { aiImage, aiImageAvailable, illustration, scenePrompts, type Aspect, type SceneFacts } from "./imageGen.js";
 import { findOfficialSite } from "./agents/researcher.js";
 import type { Brief } from "./types.js";
+import { complianceRegion, findCompliance, REGULATOR, userQr, type ComplianceRegion, type QrFound } from "./compliance.js";
 
 /**
  * Creative engine (owner, 23 Dec 2026): makes the ad pictures of a project by itself, in the background, while the chat
@@ -38,10 +39,23 @@ export interface CreativeRequest {
   readyCreativeUrls?: string[];
   typology?: string; startingPrice?: string; sublocation?: string; city?: string; amenities?: string[];
   reraNumber?: string; reraWebsite?: string; count?: number; cta?: string; disclaimer?: string;
+  /** The regulator's QR code (picture link), when the user gives it; else it is looked for on the project's pages. */
+  qrCodeUrl?: string;
+  /** Targeted places / market: tell UAE and Maharashtra projects (compliance). */
+  locations?: string[]; market?: string;
 }
 
 export type CreativeSource = "free photo (representative)" | "your ready creatives" | "your uploads" | "project website" | "developer's project page" | "brochure (PDF)" | "AI artistic impression" | "drawn artistic impression";
+export interface CreativeCompliance {
+  region: ComplianceRegion; reraNumber?: string; agentNumber?: string; reraWebsite?: string; qrFrom?: string; qrText?: string; qrUrl?: string;
+  /** What is mandatory and could not be found ("registration number", "QR code"). */
+  missing: string[];
+  /** The question for the chat when something is missing. */
+  ask: string;
+}
 export interface CreativeResult {
+  /** UAE / Maharashtra: registration number + QR code (mandatory on the creatives). */
+  compliance?: CreativeCompliance;
   source: CreativeSource; sourceUrls: string[];
   logo: string | null; accent: string | null; brandFrom: string | null;
   /** Base pictures used (real photos, or the made artistic impressions). */
@@ -71,6 +85,9 @@ const ENGINE_NAMES = /^(Landing page|Creative|AI ·|Drawn ·|Brochure ·|Project
 const words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !["the", "and", "by", "new", "phase", "tower", "towers"].includes(w));
 
 // ── Picture checks ──
+/** Uploads that are a regulator's QR code (never used as photos). */
+const QR_NAME = /\bqr\b|qr[\s_-]?code|rera|permit|trakheesi/i;
+
 interface Pic { url: string; bytes: Buffer; w: number; h: number; from: CreativeSource; hash: bigint; q?: number }
 
 /**
@@ -210,7 +227,7 @@ function factsKey(req: CreativeRequest): string {
   // Only what is printed on the creatives: a chat's job (which may know more sources) is then reused by the build.
   const norm = (x: unknown) => String(x ?? "").toLowerCase().replace(/\s+/g, " ").trim();
   // CREATIVE_DESIGN: a new design never reuses creatives drawn in the old one.
-  const k = [CREATIVE_DESIGN, req.project, req.builder, req.typology, req.startingPrice, req.sublocation, req.reraNumber, req.reraWebsite, req.count ?? 4, req.cta, req.disclaimer].map(norm).join("|");
+  const k = [CREATIVE_DESIGN, req.project, req.builder, req.typology, req.startingPrice, req.sublocation, req.reraNumber, req.reraWebsite, req.qrCodeUrl, req.count ?? 4, req.cta, req.disclaimer].map(norm).join("|");
   return createHash("sha256").update(k).digest("hex").slice(0, 40);
 }
 
@@ -230,7 +247,7 @@ export async function runCreativeJob(id: string): Promise<void> {
     note("Looking at your uploads for this project");
     const uploads = await db.select().from(chatFiles).where(and(eq(chatFiles.userId, userId), eq(chatFiles.project, project))).orderBy(desc(chatFiles.createdAt)).limit(80);
     const READY = /creative|banner|\bpost\b|\bads?\b|flyer|hoarding|poster|booking open|launch/i;
-    const own = uploads.filter((f) => f.mime.startsWith("image/") && f.publicUrl && !ENGINE_NAMES.test(f.name) && !/logo/i.test(f.name));
+    const own = uploads.filter((f) => f.mime.startsWith("image/") && f.publicUrl && !ENGINE_NAMES.test(f.name) && !/logo/i.test(f.name) && !QR_NAME.test(f.name));
     const readyUrls: string[] = [...new Set([...(req.readyCreativeUrls ?? []), ...own.filter((f) => READY.test(f.name)).map((f) => f.publicUrl!)])];
     const userImgs = [...(req.imageUrls ?? []), ...own.filter((f) => !readyUrls.includes(f.publicUrl!)).map((f) => f.publicUrl!)].filter((u) => !readyUrls.includes(u));
     if (await fetchPics(userImgs, "your uploads", pics, 12, readyUrls)) sourceUrls.push("your uploads");
@@ -315,16 +332,43 @@ export async function runCreativeJob(id: string): Promise<void> {
     const logoBytes = logoRaw ? await prepareLogo(logoRaw).catch(() => null) : null;
     const logoPng = logoBytes ? await storePng(userId, project, `Logo · ${req.project} (transparent)`, logoBytes.png).catch(() => null) : null;
 
+    // Compliance (UAE / Maharashtra): the regulator's number + QR code are mandatory on every creative. The user's QR
+    // (link or an upload named qr / rera / permit) first, else the one on the project's pages, once it reads as the
+    // regulator's code. What cannot be found is asked for: the build stops with the question (pipeline).
+    const region = complianceRegion({ city: req.city, sublocation: req.sublocation, locations: req.locations, landingPageUrl: req.landingPageUrl, reraNumber: req.reraNumber, market: req.market, project: req.project });
+    let compliance: CreativeCompliance | undefined; let qrMark: QrMark | null = null;
+    if (region) {
+      const reg = REGULATOR[region];
+      note(`${region === "uae" ? "UAE" : "Maharashtra"} project: looking for the ${reg.name} number and QR code (mandatory on the ads)`);
+      let qr: QrFound | null = null;
+      const qrUploads = [req.qrCodeUrl, ...uploads.filter((f) => f.mime.startsWith("image/") && f.publicUrl && QR_NAME.test(f.name)).map((f) => f.publicUrl!)].filter(Boolean) as string[];
+      for (const u of qrUploads) { const b = (await getBytes(u, 8_000_000).catch(() => null))?.bytes; if (b && (qr = await userQr(b, u).catch(() => null))) break; }
+      const found = await findCompliance([...pages, ...(official ? [official] : [])], region, async (u) => (await getBytes(u, 6_000_000).catch(() => null))?.bytes ?? null).catch(() => null);
+      if (!qr && found?.qr) qr = found.qr;
+      const reraNumber = req.reraNumber?.trim() || found?.reraNumber;
+      const reraWebsite = req.reraWebsite?.trim() || found?.reraWebsite || reg.website;
+      const missing = [!reraNumber ? `${reg.name} registration / permit number` : "", !qr ? `${reg.name} QR code` : ""].filter(Boolean);
+      let qrUrl: string | undefined;
+      if (qr) { qrUrl = await storePng(userId, project, `QR · ${req.project} (${reg.name})`, qr.bytes).catch(() => undefined); qrMark = { png: qr.bytes, label: region === "maharashtra" ? "MahaRERA" : "DLD Permit" }; }
+      const ask = missing.length
+        ? `${req.project} is ${region === "uae" ? "in the UAE" : "in Maharashtra"}: the ${missing.join(" and ")} must be on every ad, and the project's pages do not show ${missing.length > 1 ? "them" : "it"}. Send ${missing.length > 1 ? "them" : "it"} in the chat (upload the QR code picture), then build again.`
+        : "";
+      compliance = { region, reraNumber, reraWebsite, qrFrom: qr?.from, qrText: qr?.text, qrUrl, missing, ask, agentNumber: found?.agentNumber };
+      req.reraNumber = reraNumber; req.reraWebsite = reraWebsite;
+      note(missing.length ? `Mandatory and not found: ${missing.join(", ")}` : `${reg.name} number ${reraNumber} and QR code found (${qr?.from ?? "your upload"})`);
+    }
     const count = Math.max(1, Math.min(5, req.count ?? 4));
     const brief = { projectName: req.project, product: req.project, builderName: req.builder, typology: req.typology, startingPrice: req.startingPrice,
       sublocation: req.sublocation, reraNumber: req.reraNumber, reraWebsite: req.reraWebsite } as Brief;
-    const facts = creativeFacts(brief, { cta: req.cta, disclaimer: req.disclaimer, accent: accent ?? undefined });
+    const facts0 = creativeFacts(brief, { cta: req.cta, disclaimer: req.disclaimer, accent: accent ?? undefined, reraLabel: region ? REGULATOR[region].number : undefined });
+    // Maharashtra: the agent's (channel partner's) MahaRERA number too, when the page shows it.
+    const facts = facts0 && compliance?.agentNumber ? { ...facts0, fine: `${facts0.fine} · Agent MahaRERA No. ${compliance.agentNumber}` } : facts0;
     if (!facts) throw new Error("No project name");
     const creatives = { landscape: [], square: [], portrait: [], tall: [] } as Record<Shape, string[]>;
     // Each creative's quality score (creatives.ts renderCreativeBest): every size is ordered best first at the end.
     const scores = { landscape: [], square: [], portrait: [], tall: [] } as Record<Shape, number[]>;
     const draw = async (shape: Shape, label: string, bytes: Buffer, f: CreativeFacts, redraw?: (w: number, h: number) => Promise<Buffer>) => {
-      const r = await renderCreativeBest(bytes, shape, f, logoBytes, redraw);
+      const r = await renderCreativeBest(bytes, shape, f, logoBytes, redraw, qrMark);
       creatives[shape].push(await storeImage(userId, project, label, r.bytes)); scores[shape].push(r.score);
     };
     const shapes = Object.keys(SHAPES) as Shape[];
@@ -420,7 +464,8 @@ export async function runCreativeJob(id: string): Promise<void> {
       ...(!req.reraNumber ? ["No RERA number given: add it (with the RERA website) if the project is registered."] : []),
       ...POLICY_NOTES,
     ];
-    const result: CreativeResult = { source, sourceUrls, logo, accent, brandFrom, photos, made, creatives, facts, notes, log };
+    if (compliance) notes.unshift(compliance.missing.length ? `MANDATORY (${compliance.region === "uae" ? "UAE" : "Maharashtra"}): ${compliance.ask}` : `${REGULATOR[compliance.region].name}: number ${compliance.reraNumber} and the QR code are printed on every creative (QR from ${compliance.qrFrom}; it opens ${compliance.qrText?.slice(0, 80)}).${readyUrls.length ? " Your ready creatives are used as they are: check they show the QR code too." : ""}`);
+    const result: CreativeResult = { compliance, source, sourceUrls, logo, accent, brandFrom, photos, made, creatives, facts, notes, log };
     await db.update(creativeJobs).set({ status: "done", step: `Done: ${creatives.square.length} creatives in 4 sizes`, result: result as never, updatedAt: new Date() }).where(eq(creativeJobs.id, id));
   } catch (e) {
     logger.warn({ err: (e as Error).message, id }, "creative job failed");
@@ -484,6 +529,8 @@ export function requestFromBrief(brief: Brief, opts: { count?: number; cta?: str
     landingPageUrl: brief.landingPageUrl, officialWebsite: (brief as any).officialWebsite, logoUrl: brief.logoUrl,
     typology: brief.typology, startingPrice: brief.startingPrice, sublocation: brief.sublocation, amenities: (brief as any).amenities,
     reraNumber: brief.reraNumber, reraWebsite: brief.reraWebsite, count: opts.count, cta: opts.cta, disclaimer: opts.disclaimer,
+    qrCodeUrl: brief.qrCodeUrl, locations: brief.locations, market: brief.market,
+    city: (brief.locations ?? []).find((x) => !/^\d{6}$/.test(x.trim()) && !/radius|km/i.test(x))?.split(",")[0].trim(),
   };
 }
 
@@ -495,6 +542,8 @@ export function describeJob(j: CreativeJob) {
     source: r.source, made: r.made, logo: r.logo, brandColour: r.accent,
     creatives: r.creatives ? Object.fromEntries(Object.entries(r.creatives).map(([k, v]) => [`${k} ${SHAPES[k as Shape].label}`, v])) : undefined,
     printed: r.facts ? [r.facts.project, r.facts.builder && `by ${r.facts.builder}`, r.facts.config, r.facts.price, r.facts.place, r.facts.cta, r.facts.fine].filter(Boolean) : undefined,
+    // UAE / Maharashtra: what the regulator requires on the ads, and what is still missing (ask the user for it).
+    compliance: r.compliance ? { region: r.compliance.region, reraNumber: r.compliance.reraNumber, qrCode: r.compliance.qrUrl ?? null, qrOpens: r.compliance.qrText, missing: r.compliance.missing, askUser: r.compliance.ask || undefined } : undefined,
     notes: r.notes, log: r.log?.slice(-8),
   };
 }

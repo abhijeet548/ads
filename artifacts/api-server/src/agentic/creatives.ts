@@ -281,8 +281,29 @@ async function logoLayer(L: PreparedLogo, x: number, y: number, maxW: number, ma
 export async function renderCreative(photo: Buffer, shape: Shape, f: CreativeFacts, logoIn?: PreparedLogo | Buffer | null,
   /** For drawn pictures: draws the picture at the exact size of the frame, instead of cropping a bigger one. */
   redraw?: (w: number, h: number) => Promise<Buffer>): Promise<Buffer> {
-  const { w, h } = SHAPES[shape];
+  return (await renderCreativeBest(photo, shape, f, logoIn, redraw)).bytes;
+}
+
+/**
+ * Every creative is drawn in both layouts of its size (text left / right, or top / bottom) and the better one is kept:
+ * bigger text, a calmer background behind it, the logo plain on the picture, a sharp (not blown-up) photo. The score
+ * also orders a project's creatives, so the ad gets the best one of each size.
+ */
+export async function renderCreativeBest(photo: Buffer, shape: Shape, f: CreativeFacts, logoIn?: PreparedLogo | Buffer | null,
+  redraw?: (w: number, h: number) => Promise<Buffer>): Promise<{ bytes: Buffer; score: number; why: string }> {
   const L = !logoIn ? null : Buffer.isBuffer(logoIn) ? await prepareLogo(logoIn).catch(() => null) : logoIn;
+  const { w, h } = SHAPES[shape];
+  // A drawn picture is made for one layout only (drawing again costs time / AI credit).
+  if (redraw) return renderOne(photo, shape, f, L, redraw);
+  const sides = w / h >= 0.95 ? (["left", "right"] as const) : (["top", "bottom"] as const);
+  const tries = (await Promise.all(sides.map((sd) => renderOne(photo, shape, f, L, undefined, sd).catch((e: Error) => e)))).filter((t): t is { bytes: Buffer; score: number; why: string } => !(t instanceof Error));
+  if (!tries.length) return renderOne(photo, shape, f, L); // throws the real reason
+  return tries.sort((a, b) => b.score - a.score)[0];
+}
+
+async function renderOne(photo: Buffer, shape: Shape, f: CreativeFacts, L: PreparedLogo | null,
+  redraw?: (w: number, h: number) => Promise<Buffer>, forceSide?: "left" | "right" | "top" | "bottom"): Promise<{ bytes: Buffer; score: number; why: string }> {
+  const { w, h } = SHAPES[shape];
   const ratio = w / h;
   const column = ratio >= 0.95; // 1.91:1 and 1:1
   const m = Math.round(Math.min(w, h) * 0.055); // frame margin
@@ -309,7 +330,7 @@ export async function renderCreative(photo: Buffer, shape: Shape, f: CreativeFac
     : [{ side: "top" as const, ...(await busy(full, 0, 0, w, bandH)) }, { side: "bottom" as const, ...(await busy(full, 0, h - bandH, w, bandH)) }];
   // Left / top win ties (reads first; the sample's look).
   sides.sort((a, b) => a.sd - b.sd + (a.side === "left" || a.side === "top" ? -4 : 4));
-  const z = sides[0];
+  const z = (forceSide && sides.find((x) => x.side === forceSide)) || sides[0];
   // Shade strength by how busy the photo is there.
   const strong = Math.min(0.94, 0.72 + Math.max(0, z.sd - 25) / 140);
   const navy = "#08122a";
@@ -325,7 +346,7 @@ export async function renderCreative(photo: Buffer, shape: Shape, f: CreativeFac
   const slotH = Math.round(Math.min(w, h) * (column ? 0.1 : 0.085)), slotGap = Math.round(pad * 0.45);
   if (L) { area.y += slotH + slotGap; area.h -= slotH + slotGap; }
   const u0 = Math.round(Math.min(w, h) * (column ? (ratio > 1.5 ? 0.062 : 0.05) : ratio < 0.7 ? 0.092 : 0.072));
-  const { items } = await fitBlock(f, area.w, area.h, u0, gold);
+  const { items, u } = await fitBlock(f, area.w, area.h, u0, gold);
   const bh = blockH(items);
   const align: "start" | "middle" = column ? "start" : "middle";
   const bx = column ? area.x : w / 2;
@@ -357,6 +378,9 @@ export async function renderCreative(photo: Buffer, shape: Shape, f: CreativeFac
   }
 
   const layers: { input: Buffer; left: number; top: number }[] = [{ input: Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">${svg}</svg>`), left: 0, top: 0 }];
+  // Measured on the finished background (photo + shade), where the text and the logo really sit.
+  const under = await sharp(full).composite([layers[0]]).jpeg({ quality: 90 }).toBuffer();
+  let logoState: "plain" | "box" | "none" = "none";
   if (L) {
     // Logo: corner away from the text block; the candidate that does not touch any text box and stands out most.
     const inset = m + Math.round(pad * 0.5);
@@ -368,8 +392,6 @@ export async function renderCreative(photo: Buffer, shape: Shape, f: CreativeFac
       ? [{ x: z.side === "left" ? w - inset - logoMaxW : inset, y: inset }, { x: z.side === "left" ? w - inset - logoMaxW : inset, y: h - insetB - logoMaxH }]
       : [{ x: w - inset - logoMaxW, y: z.side === "top" ? h - insetB - logoMaxH : inset }, { x: inset, y: z.side === "top" ? h - insetB - logoMaxH : inset }])];
     const clear = (c: { x: number; y: number; mh?: number }) => c.y >= m && !drawn.boxes.some((b) => c.x < b.x + b.w && c.x + logoMaxW > b.x && c.y < b.y + b.h && c.y + (c.mh ?? logoMaxH) > b.y);
-    // Measured on the finished background (photo + shade), where the logo really sits.
-    const under = await sharp(full).composite([layers[0]]).jpeg({ quality: 90 }).toBuffer();
     const scored = await Promise.all(cands.filter(clear).map(async (c) => ({ ...c, ...(await busy(under, c.x, c.y, logoMaxW, c.mh ?? logoMaxH)) })));
     // Most contrast wins (the spot above the text gets a small bonus: it is the designed place); a spot where the logo
     // reads plainly always beats one that would need the white box.
@@ -378,6 +400,7 @@ export async function renderCreative(photo: Buffer, shape: Shape, f: CreativeFac
     const best = scored[0];
     if (best) {
       const lay = await logoLayer(L, best.x, best.y, logoMaxW, best.mh ?? logoMaxH, best.lum);
+      logoState = L.transparent && Math.abs(L.lum - best.lum) >= LOGO_CONTRAST ? "plain" : "box";
       if (best.slot) {
         // Above the text: centred in bands, on the text's left edge in columns; bottom edge just above the text.
         if (!column) lay.left = Math.round(w / 2 - lay.w / 2);
@@ -390,7 +413,15 @@ export async function renderCreative(photo: Buffer, shape: Shape, f: CreativeFac
       layers.push(lay);
     }
   }
-  return sharp(full).composite(layers).jpeg({ quality: 90 }).toBuffer();
+  // Score: text size reached (of the planned size), calm background behind the text, logo plain, photo not blown up.
+  const tb = drawn.boxes.reduce((a, b) => ({ x0: Math.min(a.x0, b.x), y0: Math.min(a.y0, b.y), x1: Math.max(a.x1, b.x + b.w), y1: Math.max(a.y1, b.y + b.h) }), { x0: w, y0: h, x1: 0, y1: 0 });
+  const calm = tb.x1 > tb.x0 ? (await busy(under, tb.x0, tb.y0, tb.x1 - tb.x0, tb.y1 - tb.y0)).sd : 40;
+  const srcMeta = await sharp(src).metadata();
+  const blowUp = Math.max(w / ((srcMeta.width ?? w) * 0.88), h / ((srcMeta.height ?? h) * 0.88));
+  const fill = Math.min(1, u / u0);
+  const score = 4 * fill + 2 * (1 - Math.min(1, calm / 70)) + (logoState === "plain" ? 1 : logoState === "box" ? -0.6 : 0) - (blowUp > 1.6 ? 1.2 : blowUp > 1.25 ? 0.5 : 0);
+  const why = `text ${Math.round(fill * 100)}% · background calm ${Math.round((1 - Math.min(1, calm / 70)) * 100)}% · logo ${logoState} · photo ${blowUp > 1.25 ? `enlarged ×${blowUp.toFixed(1)}` : "sharp"}`;
+  return { bytes: await sharp(full).composite(layers).jpeg({ quality: 90 }).toBuffer(), score, why };
 }
 
 /**

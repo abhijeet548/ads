@@ -7,7 +7,7 @@ import { db, chatFiles, creativeJobs, type CreativeJob } from "@workspace/db";
 import { logger } from "../lib/logger.js";
 import { fetchPublicBytes, fetchPublicPage } from "../lib/safeFetch.js";
 import { findLandingMedia, imageSize, SHAPES, storeImage, storePng, type Shape } from "./landingMedia.js";
-import { creativeFacts, fitReadyCreative, renderCreative, type CreativeFacts } from "./creatives.js";
+import { creativeFacts, fitReadyCreative, renderCreativeBest, type CreativeFacts } from "./creatives.js";
 import { prepareLogo } from "./logoPrep.js";
 import { representativePhotos } from "./stockPhotos.js";
 import { aiImage, aiImageAvailable, illustration, scenePrompts, type Aspect, type SceneFacts } from "./imageGen.js";
@@ -71,7 +71,38 @@ const ENGINE_NAMES = /^(Landing page|Creative|AI ·|Drawn ·|Brochure ·|Project
 const words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !["the", "and", "by", "new", "phase", "tower", "towers"].includes(w));
 
 // ── Picture checks ──
-interface Pic { url: string; bytes: Buffer; w: number; h: number; from: CreativeSource; hash: bigint }
+interface Pic { url: string; bytes: Buffer; w: number; h: number; from: CreativeSource; hash: bigint; q?: number }
+
+/**
+ * How good a photo is for an ad (0-1): sharp, well exposed, colourful, big enough. Pictures that are mostly white or
+ * grey (plans, brochure pages, blank walls) and dark or washed-out ones score low.
+ */
+const SHARP_FULL = 0.1;
+export async function photoQuality(bytes: Buffer, debug?: (x: unknown) => void): Promise<number> {
+  const { data, info } = await sharp(bytes).rotate().resize(320, 320, { fit: "inside" }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const n = info.width * info.height;
+  let sumL = 0, sumL2 = 0, col = 0, white = 0;
+  const lum = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const r = data[i * 3], g = data[i * 3 + 1], b = data[i * 3 + 2];
+    const l = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255; lum[i] = l; sumL += l; sumL2 += l * l;
+    col += (Math.max(r, g, b) - Math.min(r, g, b)) / 255;
+    if (l > 0.9 && Math.max(r, g, b) - Math.min(r, g, b) < 18) white++;
+  }
+  const mean = sumL / n, contrast = Math.sqrt(Math.max(0, sumL2 / n - mean * mean)), colour = col / n, whiteShare = white / n;
+  // Sharpness, on a big copy (a small one hides blur): the share of fine detail (strong neighbour differences).
+  const big = await sharp(bytes).rotate().resize(1100, 1100, { fit: "inside", withoutEnlargement: true }).greyscale().raw().toBuffer({ resolveWithObject: true });
+  const W = big.info.width, H = big.info.height, g = big.data;
+  let sharpPx = 0, cnt = 0;
+  for (let y = 1; y < H - 1; y += 2) for (let x = 1; x < W - 1; x += 2) { const i = y * W + x; cnt++; if (Math.abs(4 * g[i] - g[i - 1] - g[i + 1] - g[i - W] - g[i + W]) > 40) sharpPx++; }
+  const edge = cnt ? sharpPx / cnt : 0;
+  const s = imageSize(bytes);
+  const size = s ? Math.min(1, Math.min(s.w, s.h) / 1200) : 0.5;
+  const exposure = 1 - Math.min(1, Math.abs(mean - 0.45) / 0.4);
+  const q = 0.35 * Math.min(1, edge / SHARP_FULL) + 0.2 * exposure + 0.15 * Math.min(1, contrast / 0.22) + 0.1 * Math.min(1, colour / 0.25) + 0.2 * size - 0.5 * Math.max(0, whiteShare - 0.3);
+  debug?.({ edge: +edge.toFixed(3), exposure: +exposure.toFixed(2), contrast: +contrast.toFixed(2), colour: +colour.toFixed(2), whiteShare: +whiteShare.toFixed(2), size });
+  return Math.max(0, Math.min(1, q));
+}
 /** 64-bit difference hash: near-identical pictures (same photo in two sizes) are kept once. */
 async function dHash(bytes: Buffer): Promise<bigint> {
   const px = await sharp(bytes).rotate().greyscale().resize(9, 8, { fit: "fill" }).raw().toBuffer();
@@ -115,7 +146,7 @@ async function judge(url: string, bytes: Buffer, from: CreativeSource, pics: Pic
   if ((await textScore(bytes).catch(() => 0)) >= HAS_TEXT) { if (ready && from === "your uploads" && !ready.includes(url)) ready.push(url); return false; }
   const hash = await dHash(bytes).catch(() => null);
   if (hash == null || pics.some((p) => hamming(p.hash, hash) <= 6)) return false;
-  pics.push({ url, bytes, w: s.w, h: s.h, from, hash });
+  pics.push({ url, bytes, w: s.w, h: s.h, from, hash, q: await photoQuality(bytes).catch(() => 0.5) });
   return true;
 }
 
@@ -173,7 +204,7 @@ const POLICY_NOTES = [
 ];
 
 /** Bump when the look of the creatives changes (creatives.ts). */
-const CREATIVE_DESIGN = "premium-2026-12-24c";
+const CREATIVE_DESIGN = "premium-2026-12-24d";
 
 function factsKey(req: CreativeRequest): string {
   // Only what is printed on the creatives: a chat's job (which may know more sources) is then reused by the build.
@@ -290,12 +321,19 @@ export async function runCreativeJob(id: string): Promise<void> {
     const facts = creativeFacts(brief, { cta: req.cta, disclaimer: req.disclaimer, accent: accent ?? undefined });
     if (!facts) throw new Error("No project name");
     const creatives = { landscape: [], square: [], portrait: [], tall: [] } as Record<Shape, string[]>;
+    // Each creative's quality score (creatives.ts renderCreativeBest): every size is ordered best first at the end.
+    const scores = { landscape: [], square: [], portrait: [], tall: [] } as Record<Shape, number[]>;
+    const draw = async (shape: Shape, label: string, bytes: Buffer, f: CreativeFacts, redraw?: (w: number, h: number) => Promise<Buffer>) => {
+      const r = await renderCreativeBest(bytes, shape, f, logoBytes, redraw);
+      creatives[shape].push(await storeImage(userId, project, label, r.bytes)); scores[shape].push(r.score);
+    };
     const shapes = Object.keys(SHAPES) as Shape[];
     let source: CreativeSource = "drawn artistic impression"; let made = false; const photos: string[] = []; let realSlots = 0, repSlots = 0;
 
     // Order of preference among what was found: uploads, project pages, developer page, brochure; biggest first.
     const rank: CreativeSource[] = ["your uploads", "project website", "developer's project page", "brochure (PDF)"];
-    pics.sort((a, b) => rank.indexOf(a.from) - rank.indexOf(b.from) || b.w * b.h - a.w * a.h);
+    // Within a source, the best photos first (sharp, well lit, colourful; not plans / blank walls).
+    pics.sort((a, b) => rank.indexOf(a.from) - rank.indexOf(b.from) || (b.q ?? 0.5) - (a.q ?? 0.5) || b.w * b.h - a.w * a.h);
     const used: CreativeSource[] = [];
     let slot = 0;
     // 1. The user's finished creatives, as they are (fitted to each size, nothing cut, nothing written over).
@@ -305,7 +343,7 @@ export async function runCreativeJob(id: string): Promise<void> {
         const r = await getBytes(u, 15_000_000).catch(() => null);
         if (!r || r.truncated || !imageSize(r.bytes)) continue;
         photos.push(u); slot++;
-        for (const shape of shapes) creatives[shape].push(await storeImage(userId, project, `Creative ${slot} · ${facts.project} · yours (${SHAPES[shape].label})`, await fitReadyCreative(r.bytes, shape)));
+        for (const shape of shapes) { creatives[shape].push(await storeImage(userId, project, `Creative ${slot} · ${facts.project} · yours (${SHAPES[shape].label})`, await fitReadyCreative(r.bytes, shape))); scores[shape].push(100); }
       }
       if (slot) used.push("your ready creatives");
     }
@@ -314,7 +352,7 @@ export async function runCreativeJob(id: string): Promise<void> {
       note(`Making ${Math.min(count - slot, pics.length)} creatives in 4 sizes from ${pics.length} photo(s)`);
       for (const p of pics.slice(0, count - slot)) {
         photos.push(p.url); slot++;
-        for (const shape of shapes) creatives[shape].push(await storeImage(userId, project, `Creative ${slot} · ${facts.project} (${SHAPES[shape].label})`, await renderCreative(p.bytes, shape, facts, logoBytes)));
+        for (const shape of shapes) await draw(shape, `Creative ${slot} · ${facts.project} (${SHAPES[shape].label})`, p.bytes, facts);
       }
       used.push(...[...new Set(pics.slice(0, count).map((p) => p.from))]);
     }
@@ -334,7 +372,7 @@ export async function runCreativeJob(id: string): Promise<void> {
       const repFacts = { ...facts, fine: /artistic impression/i.test(facts.fine ?? "") ? facts.fine!.replace(/artistic impression/i, "Representative image") : ["Representative image", facts.fine].filter(Boolean).join(" · ") };
       for (const p of repPics) {
         photos.push(p.url); slot++; repSlots++;
-        for (const shape of shapes) creatives[shape].push(await storeImage(userId, project, `Creative ${slot} · ${facts.project} · representative (${SHAPES[shape].label})`, await renderCreative(p.bytes, shape, repFacts, logoBytes)));
+        for (const shape of shapes) await draw(shape, `Creative ${slot} · ${facts.project} · representative (${SHAPES[shape].label})`, p.bytes, repFacts);
       }
       if (repPics.length) { used.push("free photo (representative)"); sourceUrls.push(...repPics.map((p) => p.url)); note(`${repPics.length} free real photo(s) from the built-in library`); }
     }
@@ -360,12 +398,17 @@ export async function runCreativeJob(id: string): Promise<void> {
           const b = base[shape] ?? await illustration(scene, SHAPES[shape].w, SHAPES[shape].h, i);
           if (shape === "landscape") photos.push(await storeImage(userId, project, `${base[shape] ? "AI" : "Drawn"} · ${req.project} · artistic impression ${i + 1}`, b));
           const redraw = base[shape] ? undefined : (rw: number, rh: number) => illustration(scene, rw, rh, i);
-          creatives[shape].push(await storeImage(userId, project, `Creative ${slot} · ${facts.project} (${SHAPES[shape].label})`, await renderCreative(b, shape, facts, logoBytes, redraw)));
+          await draw(shape, `Creative ${slot} · ${facts.project} (${SHAPES[shape].label})`, b, facts, redraw);
         }
         if (ai && !base.landscape) log.push(`AI image ${i + 1} failed; a drawing was used instead`);
       }
     }
     source = used[0] ?? "drawn artistic impression";
+    // Best first in every size (the ad uses the first one of each size; the user's own ready creatives stay first).
+    for (const shape of shapes) {
+      const order = creatives[shape].map((u, i) => ({ u, s: scores[shape][i] ?? 0, i })).sort((a, b) => b.s - a.s || a.i - b.i);
+      creatives[shape] = order.map((o) => o.u);
+    }
 
     const notes = [
       `Pictures from: ${[...new Set([source, ...used])].join(" + ")}${sourceUrls.length ? ` (${sourceUrls.slice(0, 4).join(", ")})` : ""}. Branding: ${brandFrom ? `logo from ${brandFrom}` : "no logo found"}${accent ? `, colour ${accent}` : ""}.`,

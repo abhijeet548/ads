@@ -7,7 +7,17 @@ import type { Brief } from "../types.js";
  * Corrections we made to the doc are marked "CORRECTED" with the reason (also listed in docs/TRAINER_RULES.md).
  */
 
-export const NEGATIVES_INDIA: string[] = [
+/**
+ * Default negatives for Search (team list, 24 Dec 2026: "for now replace them with these"), India and Dubai alike.
+ * The older doc lists are kept below (NEGATIVES_INDIA_DOC / NEGATIVES_UAE_DOC) to switch back to.
+ */
+export const NEGATIVES_TEAM: string[] = [
+  "affordable", "career", "charges", "companies", "interior", "issues", "job", "latest", "layout", "legal", "limited", "list",
+  "logo", "ltd", "maintenance", "metro", "model", "pdf", "photos", "private", "pvt", "railway", "reddit", "rent", "rental",
+  "resale", "station", "video", "videos", "walkthrough",
+];
+
+export const NEGATIVES_INDIA_DOC: string[] = [
   "metro station", "pvt ltd", "private limited", "walkthrough video", "maintenance charges", "legal issues", "resale", "photos",
   "railway", "career", "job", "logo", "model", "rental", "list", "layout", "latest", "affordable", "pdf", "companies", "videos",
   "interior", "walkthrough", "reddit", "bin", "biryani", "bleaching", "blu", "blue", "boat", "bridge", "british", "brixham",
@@ -45,7 +55,7 @@ export const NEGATIVES_INDIA: string[] = [
   "work", "world", "yacht", "yanbu", "yasser", "years", "zafran", "zimmer", "zip", "zomato", "zoom"
 ];
 
-export const NEGATIVES_UAE: string[] = [
+export const NEGATIVES_UAE_DOC: string[] = [
   "monte carlo", "google map", "workshop", "malta", "violet", "ibiza", "brookfield", "casablanca", "claret", "brava", "akoya",
   "oxygen", "basswood", "trixis", "amargo", "janusia", "juniper", "mulberry", "prestige", "primrose", "sycamore", "construction",
   "lagoons", "mykonos", "santorini", "cavalli", "portofino", "trump", "utopia", "where", "aquilegia", "artesia", "camelia",
@@ -69,7 +79,7 @@ export const NEGATIVES_UAE: string[] = [
  * "how much is <project>", "<project> sales office", "<project> handover date", "dxb" = Dubai). Never added.
  */
 export const NEGATIVE_NEVER = new Set([
-  "ready", "move", "much", "number", "sales", "website", "handover", "delivery", "layout", "open", "when", "will",
+  "ready", "move", "much", "number", "sales", "website", "handover", "delivery", "open", "when", "will",
   "nearby", "nearest", "view", "views", "unit", "furnished", "check", "can", "registration", "rupees", "process",
   "current", "dxb", "area", "where", "possession", "price", "booking", "brochure", "floor", "site", "visit",
 ]);
@@ -200,8 +210,7 @@ export function locationPlan(brief: Partial<Brief>, extra: string[] = []): { inc
  * anything in its keywords, builder / project / sub-location / location names, plus NEGATIVE_NEVER.
  */
 export function defaultNegatives(brief: Partial<Brief>, positiveTexts: string[]): { add: string[]; skipped: string[] } {
-  const market = marketOf(brief);
-  const list = market === "uae" ? NEGATIVES_UAE : NEGATIVES_INDIA;
+  const list = NEGATIVES_TEAM;
   const own = [
     ...positiveTexts, brief.builderName, brief.businessName, brief.projectName, brief.product, brief.sublocation,
     ...(brief.locations ?? []),

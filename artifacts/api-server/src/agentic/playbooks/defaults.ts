@@ -144,7 +144,8 @@ const googleSearch: PlaybookDefinition = {
       displayPaths: ["site-visit", "enquire-now"],
       sitelinkAnchors: true,
       headlinePins: [1, 2, 3, 1, 2, 3], themeSplit: true, tightThemes: true, pinRadiusKm: 5, priceAndPromotion: true,
-      defaultNegatives: true,
+      // Team list 24 Dec 2026 (presets.ts NEGATIVES_TEAM) and nothing else.
+      defaultNegatives: true, onlyTeamNegatives: true,
       locationPresets: true,
       reraCallout: true,
       competitorCampaignName: "COMP_{builder}_{project}_search",

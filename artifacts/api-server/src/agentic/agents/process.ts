@@ -32,6 +32,8 @@ export interface ProcessConfig {
   headlinePins?: (1 | 2 | 3 | null)[];
   /** Add the team's default negative list for the market (India / UAE), minus words this campaign's own searches use. */
   defaultNegatives?: boolean;
+  /** Only the team's negative list (playbooks/presets.ts NEGATIVES_TEAM): the AI's own negatives are not added. */
+  onlyTeamNegatives?: boolean;
   /** Target the team location presets resolved in research (city sets, NRI list, Dubai include/exclude). */
   locationPresets?: boolean;
   /** Put the RERA number in a callout when the brief has one (descriptions no longer must carry it). */
@@ -364,10 +366,11 @@ export function applyProcess(config: ProcessConfig | undefined, brief: Brief, sp
     const aiNeg: string[] = Array.isArray(spec.negativeKeywords) ? spec.negativeKeywords : [];
     // A negative that is a word of our own keywords would block them: drop it (AI ones too).
     const blocks = (n: string) => n.toLowerCase().split(/\s+/).every((w) => new RegExp(`(^|[^a-z0-9])${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^a-z0-9]|$)`).test(posText));
-    const keptAi = aiNeg.filter((n) => !blocks(n));
+    const keptAi = config.onlyTeamNegatives ? [] : aiNeg.filter((n) => !blocks(n));
     const merged = [...new Map([...keptAi, ...add].map((n) => [n.toLowerCase().trim(), n.trim()])).values()].filter(Boolean);
     spec.negativeKeywords = merged;
-    notes.push(`Negatives: ${merged.length} (team default list + ${keptAi.length} from the AI). Not added because this campaign's own searches use them: ${[...skipped, ...aiNeg.filter(blocks)].slice(0, 20).join(", ")}${skipped.length > 20 ? " …" : ""}`);
+    const notAdded = [...skipped, ...(config.onlyTeamNegatives ? [] : aiNeg.filter(blocks))];
+    notes.push(`Negatives: ${merged.length} (${config.onlyTeamNegatives ? "team list only" : `team default list + ${keptAi.length} from the AI`})${notAdded.length ? `. Not added because this campaign's own searches use them: ${notAdded.slice(0, 20).join(", ")}${notAdded.length > 20 ? " …" : ""}` : ""}`);
   }
 
   if (config.reraCallout && brief.reraNumber && Array.isArray(spec.callouts)) {

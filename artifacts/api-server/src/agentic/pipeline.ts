@@ -17,6 +17,7 @@ import { BuildStepError, deriveValues, executeSteps } from "./agents/builder.js"
 import { proposalToSteps, runChangeAgent, type Proposal } from "./agents/change.js";
 import { diagnose } from "./agents/healer.js";
 import { findLandingMedia, fitImages, deriveImages, type Shape } from "./landingMedia.js";
+import { shareProjectCopy } from "./sameCopy.js";
 import { requestFromBrief, startCreativeJob, waitCreativeJob, type CreativeResult } from "./creativeEngine.js";
 import { diffSnapshots, takeSnapshot, type Snapshot } from "./sync.js";
 import { knowledgeFor } from "./knowledge/store.js";
@@ -276,13 +277,20 @@ export async function processJob(job: Job): Promise<void> {
     case "validate": {
       // Independent re-check with the *current* playbook + policy layer before touching the ad account.
       const research = run.research as Research | null;
-      const proc = applyProcess((def.defaults as { process?: ProcessConfig }).process, brief, run.spec, research);
+      const pcfg = (def.defaults as { process?: ProcessConfig }).process;
+      // One project, one ad copy (team rule): later campaigns take the first one's text before the checks.
+      // Only once per campaign: a later edit of this campaign's own text is kept.
+      const copyDone = Boolean((run.validation as { copyShared?: boolean } | null)?.copyShared);
+      const copyNote = pcfg?.sameCopyPerProject && run.kind === "create" && !copyDone && run.spec && typeof run.spec === "object"
+        ? await shareProjectCopy(run, run.spec as Record<string, any>).catch((e) => `Ad copy not matched to the project's other campaigns: ${(e as Error).message.slice(0, 120)}`) : null;
+      const proc = applyProcess(pcfg, brief, run.spec, research);
+      if (copyNote) proc.notes.unshift(copyNote);
       const comp = applyCompliance(run.platform, brief, proc.spec);
       comp.warnings.unshift(...proc.notes);
       const errors = [...validateSpec(comp.spec, def.validation, brief, research), ...comp.errors];
       const retries = Number((run.validation as { retries?: number } | null)?.retries ?? 0);
       const prevV = (run.validation ?? {}) as Record<string, unknown>;
-      const prevCarry: Record<string, unknown> = { account: prevV.account, reusedAssets: prevV.reusedAssets, landingMedia: prevV.landingMedia };
+      const prevCarry: Record<string, unknown> = { account: prevV.account, reusedAssets: prevV.reusedAssets, landingMedia: prevV.landingMedia, copyShared: copyDone || undefined };
       if (errors.length) {
         if (retries >= 2) throw new FatalRunError(`Spec still invalid after ${retries} recompositions: ${errors.slice(0, 5).join("; ")}`);
         await updateRun(run.id, { validation: { ...prevCarry, ok: false, retries: retries + 1, errors }, reviewNotes: `Fix these validation errors:\n- ${errors.join("\n- ")}` });
@@ -293,7 +301,7 @@ export async function processJob(job: Job): Promise<void> {
       await updateRun(run.id, {
         spec: comp.spec,
         validation: {
-          ...prevCarry, ok: true, retries, checkedAt: new Date().toISOString(), compliance: comp.derived,
+          ...prevCarry, ...(copyNote?.startsWith("Ad copy: same") ? { copyShared: true } : {}), ok: true, retries, checkedAt: new Date().toISOString(), compliance: comp.derived,
           warnings: [
             ...(research?.warnings ?? []), ...(strategy?.risks ?? []), ...comp.warnings,
             ...(prevCarry.landingMedia ? [String(prevCarry.landingMedia)] : []),

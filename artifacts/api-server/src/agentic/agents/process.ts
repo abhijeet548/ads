@@ -65,6 +65,12 @@ export interface ProcessConfig {
   targetCpa?: { amount: number; currency: string };
   /** Radius in km around each PIN code Google cannot target as a place (research.radiusPins). */
   pinRadiusKm?: number;
+  /** Project radius when the brief gives none (needs brief.sublocation). */
+  projectRadiusDefaultKm?: number;
+  /** Locations are only the project radius + the brief's PIN codes: cities / regions are left out (when the radius can be set). */
+  projectRadiusOnly?: boolean;
+  /** Several campaigns of one project (same kind, same account) share the first one's ad copy (pipeline: sameCopy.ts). */
+  sameCopyPerProject?: boolean;
   /** Price + promotion assets from the AI's priceItems / promotion, kept only when every amount is in the sources. */
   priceAndPromotion?: boolean;
   /** Name for competitor campaigns (brief.campaignFocus = competitor). */
@@ -262,10 +268,22 @@ export function applyProcess(config: ProcessConfig | undefined, brief: Brief, sp
     ].filter(Boolean).join(", ") || "nothing to add"}`);
   }
 
-  if (config.projectRadius && brief.projectRadiusKm && brief.sublocation) {
-    spec.radiusAddresses = [brief.sublocation];
-    spec.projectRadiusKm = brief.projectRadiusKm;
-    notes.push(`${brief.projectRadiusKm} km radius around the project (${brief.sublocation}) added to the locations`);
+  const radiusKm = brief.projectRadiusKm ?? config.projectRadiusDefaultKm;
+  if (config.projectRadius && radiusKm && brief.sublocation) {
+    // The project's own place: "Sector 65, Gurugram" (a bare area name gets the city for the map search).
+    const city = (brief.locations ?? []).find((x) => !/^\d{6}$/.test(x.trim()) && !/radius/i.test(x))?.trim();
+    const address = city && !brief.sublocation.toLowerCase().includes(city.split(",")[0].toLowerCase()) ? `${brief.sublocation}, ${city}` : brief.sublocation;
+    spec.radiusAddresses = [address];
+    spec.projectRadiusKm = radiusKm;
+    notes.push(`${radiusKm} km radius around the project (${address})${brief.projectRadiusKm ? "" : " (team default)"} added to the locations`);
+    if (config.projectRadiusOnly && Array.isArray(spec.locationIds) && spec.locationIds.length) {
+      const names = (research?.geoTargets ?? []).filter((g) => spec.locationIds.includes(g.criteria_id)).map((g) => g.name);
+      delete spec.locationIds;
+      notes.push(`Cities / regions left out (team rule: only the project radius and nearby PIN codes)${names.length ? `: ${names.join(", ")}` : ""}`);
+    }
+    if (config.projectRadiusOnly && !research?.radiusPins?.length) notes.push(`No nearby PIN codes in the brief: only the ${radiusKm} km project radius is targeted. Add the posh areas' PIN codes near the project to widen it`);
+  } else if (config.projectRadiusOnly) {
+    notes.push(`No project address (sublocation): the ${radiusKm ?? 10} km project radius could not be set, so the brief's places are used. Give the project's area (e.g. "Sector 65, Gurugram") for the team setup`);
   }
 
   if (config.firstHeadlineBrand && Array.isArray(spec.headlines)) {

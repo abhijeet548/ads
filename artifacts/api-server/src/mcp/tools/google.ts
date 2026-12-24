@@ -1788,8 +1788,10 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       biddingStrategy: z.enum(["MAXIMIZE_CLICKS", "MAXIMIZE_CONVERSIONS", "TARGET_CPA"]).default("MAXIMIZE_CLICKS").describe("Maximize Clicks needs no conversion tracking (default for new accounts). TARGET_CPA = Conversions with a target cost per conversion (targetCpaMicros)."),
       campaignLevelLocations: z.boolean().default(false).describe("true = locations and languages are set on the campaign (google_set_location_targeting), not on each ad group. Can only be chosen when the campaign is created."),
       presenceOnly: z.boolean().default(false).describe("true = show only to people in or regularly in the locations (Presence); false = Google's default (presence or interest)."),
+      leadFormGoal: z.boolean().default(false).describe("true = the campaign's conversion goal is only 'Submit lead forms (account default)'; the account's other goals (calls, messages, …) are switched off for this campaign."),
+      viewThrough: z.boolean().default(false).describe("true = 'Include view-through conversions' (view-through conversion optimization) is on."),
     },
-    async ({ customerId, campaignName, dailyBudgetMicros, targetCpaMicros, biddingStrategy, campaignLevelLocations, presenceOnly }) => {
+    async ({ customerId, campaignName, dailyBudgetMicros, targetCpaMicros, biddingStrategy, campaignLevelLocations, presenceOnly, leadFormGoal, viewThrough }) => {
       const account = await getGoogleAccount(auth.userId);
       if (!account) return noAccount();
       try {
@@ -1812,8 +1814,33 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
             ...(presenceOnly ? { geoTargetTypeSetting: { positiveGeoTargetType: "PRESENCE" } } : {}),
           } }]
         }, loginCustomerId) as any;
-        const campaignId = campaignData.results?.[0]?.resourceName?.split("/").pop();
-        return { content: [{ type: "text" as const, text: JSON.stringify({ campaign_id: campaignId, message: `Demand Gen campaign "${campaignName}" created. Status: PAUSED. Add creative assets to launch.` }) }] };
+        const campaignRN = campaignData.results?.[0]?.resourceName as string | undefined;
+        const campaignId = campaignRN?.split("/").pop();
+        // Team settings, each on its own: a refused one never blocks the campaign (reported back instead).
+        const settings: string[] = [];
+        if (campaignRN && viewThrough) {
+          try {
+            await callGoogleApi(account.accessToken, `customers/${cleanId}/campaigns:mutate`, "POST",
+              { operations: [{ update: { resourceName: campaignRN, viewThroughConversionOptimizationEnabled: true }, updateMask: "view_through_conversion_optimization_enabled" }] }, loginCustomerId);
+            settings.push("View-through conversion optimization: on");
+          } catch (err: any) { settings.push(`View-through conversion optimization: NOT set (${String(err?.message ?? err).slice(0, 160)}) - tick 'Include view-through conversions' in Google Ads`); }
+        }
+        if (campaignRN && leadFormGoal) {
+          try {
+            const q = `SELECT campaign_conversion_goal.resource_name, campaign_conversion_goal.category, campaign_conversion_goal.origin, campaign_conversion_goal.biddable FROM campaign_conversion_goal WHERE campaign.id = ${campaignId}`;
+            const rows = ((await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:searchStream`, "POST", { query: q }, loginCustomerId)) as any[])
+              .flatMap((b: any) => b.results ?? []).map((r: any) => r.campaignConversionGoal);
+            // "Submit lead forms (account default)": every origin of that goal (website + Google-hosted forms).
+            const isLead = (g: any) => g.category === "SUBMIT_LEAD_FORM";
+            if (!rows.some(isLead)) settings.push("Goal 'Submit lead forms': NOT set - this account has no lead-form conversion action yet; create one, then choose it under the campaign's Conversion goals");
+            else {
+              const operations = rows.filter((g: any) => Boolean(g.biddable) !== isLead(g)).map((g: any) => ({ update: { resourceName: g.resourceName, biddable: isLead(g) }, updateMask: "biddable" }));
+              if (operations.length) await callGoogleApi(account.accessToken, `customers/${cleanId}/campaignConversionGoals:mutate`, "POST", { operations }, loginCustomerId);
+              settings.push("Conversion goal: only 'Submit lead forms (account default)'");
+            }
+          } catch (err: any) { settings.push(`Goal 'Submit lead forms': NOT set (${String(err?.message ?? err).slice(0, 160)}) - set it in Google Ads`); }
+        }
+        return { content: [{ type: "text" as const, text: JSON.stringify({ campaign_id: campaignId, ...(settings.length ? { settings } : {}), message: `Demand Gen campaign "${campaignName}" created. Status: PAUSED. Add creative assets to launch.` }) }] };
       } catch (e: any) {
         return { content: [{ type: "text" as const, text: formatApiError("Google Ads", e) }], isError: true };
       }

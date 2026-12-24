@@ -56,6 +56,8 @@ export function deriveValues(brief: Brief, spec: unknown): Record<string, unknow
     metaBudgetMinor,
     metaAdSetBudgetMinor: Math.floor(metaBudgetMinor / Math.max(1, adSets)),
     businessName25: brief.businessName.slice(0, 25),
+    // The ad's "Business name" shown as the project (team rule for Demand Gen); cut at a word when longer than 25.
+    projectName25: fit25(brief.projectName ?? brief.product ?? brief.businessName),
     // Search business-name asset: the builder brand (trainer doc), else the business name.
     // Trademark-listed builders (presets.RESTRICTED_BUILDERS) may not be named in ads: use the project name.
     brandName25: (restrictedBuilder(brief) ? (brief.projectName || brief.product) : (brief.builderName || brief.businessName)).slice(0, 25),
@@ -196,4 +198,12 @@ export async function executeSteps(opts: {
     }
   }
   return entities;
+}
+
+/** A name in Google's 25-character business name: whole words when it is longer. */
+function fit25(name: string): string {
+  const t = name.trim().replace(/\s+/g, " ");
+  if (t.length <= 25) return t;
+  const cut = t.slice(0, 25); const sp = cut.lastIndexOf(" ");
+  return (sp >= 10 ? cut.slice(0, sp) : cut).trim();
 }

@@ -155,6 +155,8 @@ export const BriefSchema = z.object({
   }, z.enum(["IN", "AE"]).optional()),
   // "10 km radius of the project's location": a radius around brief.sublocation (Demand Gen / Search, on the campaign).
   projectRadiusKm: z.coerce.number().min(1).max(50).optional(),
+  // The project's exact spot for that radius: a Google Maps link or "lat, lng" (the engine also finds it on the landing page).
+  projectLocation: z.string().max(500).optional(),
   // Set by the engine once its creatives (photo + project name, configuration, price) are in the image lists.
   creativesMade: z.boolean().optional(),
   // Free-form notes the trainer/user wants honoured

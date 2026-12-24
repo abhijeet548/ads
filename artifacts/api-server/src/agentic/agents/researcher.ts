@@ -4,6 +4,7 @@ import { callTool } from "../toolBridge.js";
 import type { Brief, PlaybookDefinition } from "../types.js";
 import type { Strategy } from "./strategist.js";
 import { locationPlan, marketOf } from "../playbooks/presets.js";
+import { findProjectPoint } from "../projectPoint.js";
 
 /**
  * Researcher: no LLM. Pulls real data from the ad platforms so later agents can only
@@ -25,6 +26,8 @@ export interface Research {
   pageFacts?: { url: string; title: string; text: string }[];
   /** The builder's official site the engine found (verified by opening it). */
   officialWebsite?: string;
+  /** The project's exact spot for "X km around the project" (projectPoint.ts); missing = not found. */
+  projectPoint?: import("../projectPoint.js").ProjectPoint;
   /** Account conversion data (B1/B2/B5), filled by the pipeline after research. */
   tracking?: import("../accountChecks.js").TrackingHealth;
 }
@@ -139,6 +142,12 @@ export async function runResearch(userId: string, brief: Brief, strategy: Strate
   }
 
   await facts;
+  // "10 km around the project": its exact spot (map link, map on the site, the project on OpenStreetMap).
+  if ((def.defaults as { process?: { projectRadius?: boolean } }).process?.projectRadius && (brief.projectName || brief.sublocation)) {
+    const pt = await findProjectPoint(brief, [brief.landingPageUrl, out.officialWebsite].filter((u): u is string => !!u)).catch(() => null);
+    if (pt) { out.projectPoint = pt; await log(`Project location: ${pt.lat.toFixed(5)}, ${pt.lng.toFixed(5)} (from ${pt.source})`); }
+    else await log(`Project location not found on the map: the radius goes around the area's address`);
+  }
   return out;
 }
 

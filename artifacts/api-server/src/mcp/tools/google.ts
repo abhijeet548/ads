@@ -929,16 +929,17 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
 
   server.tool(
     "google_add_radius_targets",
-    "Target a radius around each PIN / postal code or address (Google finds the spot), e.g. 5 km around 122002 or 10 km around 'Sector 27A, Faridabad'. Use it for PIN codes, which Google Ads cannot target as places, and for 'X km around the project'.",
+    "Target a radius around each PIN / postal code, address (Google finds the spot) or exact point (latitude / longitude), e.g. 5 km around 122002 or 10 km around 'Sector 27A, Faridabad'. Use it for PIN codes, which Google Ads cannot target as places, and for 'X km around the project'.",
     {
       customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
       campaignId: z.string().describe("Campaign ID"),
       postalCodes: z.array(z.string().regex(/^[A-Za-z0-9 -]{3,10}$/)).max(100).default([]).describe("PIN / postal codes, e.g. ['122002', '122018']"),
       addresses: z.array(z.string().min(3).max(200)).max(10).default([]).describe("Addresses or areas to put a radius around, e.g. 'Sector 27A, Mewla Maharajpur, Faridabad' (the last part is the city)"),
+      points: z.array(z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180), label: z.string().max(200).optional() })).max(10).default([]).describe("Exact spots (latitude / longitude), e.g. the project's location from its map: the most exact centre for 'X km around the project'"),
       countryCode: z.string().length(2).default("IN"),
-      radiusKm: z.number().min(1).max(50).default(5).describe("Radius in km around each code / address"),
+      radiusKm: z.number().min(1).max(50).default(5).describe("Radius in km around each code / address / point"),
     },
-    async ({ customerId, campaignId, postalCodes, addresses, countryCode, radiusKm }) => {
+    async ({ customerId, campaignId, postalCodes, addresses, points, countryCode, radiusKm }) => {
       const account = await getGoogleAccount(auth.userId);
       if (!account) return noAccount();
       const cleanId = (customerId ?? account.googleCustomerId ?? "").replace(/-/g, "");
@@ -965,7 +966,17 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
           done.push(`${a} (${radiusKm} km)`);
         } catch (e: any) { failed.push(`${a}: ${String(e?.message ?? e).slice(0, 160)}`); }
       }
-      if (!postalCodes.length && !addresses.length) return { content: [{ type: "text" as const, text: "Give postalCodes or addresses." }], isError: true };
+      for (const pt of points) {
+        const name = pt.label ? `${pt.label} (${pt.lat.toFixed(5)}, ${pt.lng.toFixed(5)})` : `${pt.lat.toFixed(5)}, ${pt.lng.toFixed(5)}`;
+        try {
+          await callGoogleApi(account.accessToken, `customers/${cleanId}/campaignCriteria:mutate`, "POST", { operations: [{ create: {
+            campaign: `customers/${cleanId}/campaigns/${campaignId}`,
+            proximity: { geoPoint: { latitudeInMicroDegrees: Math.round(pt.lat * 1e6), longitudeInMicroDegrees: Math.round(pt.lng * 1e6) }, radius: radiusKm, radiusUnits: "KILOMETERS" },
+          } }] }, login);
+          done.push(`${name} (${radiusKm} km)`);
+        } catch (e: any) { failed.push(`${name}: ${String(e?.message ?? e).slice(0, 160)}`); }
+      }
+      if (!postalCodes.length && !addresses.length && !points.length) return { content: [{ type: "text" as const, text: "Give postalCodes or addresses." }], isError: true };
       return { content: [{ type: "text" as const, text: JSON.stringify({ campaignId, done, failed }, null, 2) }], ...(done.length ? {} : { isError: true }) };
     }
   );

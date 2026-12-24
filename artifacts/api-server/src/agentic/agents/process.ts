@@ -275,9 +275,17 @@ export function applyProcess(config: ProcessConfig | undefined, brief: Brief, sp
     // The project's own place: "Sector 65, Gurugram" (a bare area name gets the city for the map search).
     const city = (brief.locations ?? []).find((x) => !/^\d{6}$/.test(x.trim()) && !/radius/i.test(x))?.trim();
     const address = city && !brief.sublocation.toLowerCase().includes(city.split(",")[0].toLowerCase()) ? `${brief.sublocation}, ${city}` : brief.sublocation;
-    spec.radiusAddresses = [address];
+    const pt = research?.projectPoint;
     spec.projectRadiusKm = radiusKm;
-    notes.push(`${radiusKm} km radius around the project (${address})${brief.projectRadiusKm ? "" : " (team default)"} added to the locations`);
+    if (pt) {
+      // The project's exact spot (not the middle of its area).
+      spec.radiusPoints = [{ lat: pt.lat, lng: pt.lng, label: pt.label || address }];
+      delete spec.radiusAddresses;
+      notes.push(`${radiusKm} km radius around the project's exact location${brief.projectRadiusKm ? "" : " (team default)"}: ${pt.lat.toFixed(5)}, ${pt.lng.toFixed(5)} from ${pt.source}. Check it on the map: https://www.google.com/maps?q=${pt.lat.toFixed(6)},${pt.lng.toFixed(6)}`);
+    } else {
+      spec.radiusAddresses = [address];
+      notes.push(`${radiusKm} km radius around the project (${address})${brief.projectRadiusKm ? "" : " (team default)"} added to the locations. The exact spot was not found (no map on the landing page): Google places it at the area. Send the project's Google Maps link for the exact spot`);
+    }
     if (config.projectRadiusOnly && Array.isArray(spec.locationIds) && spec.locationIds.length) {
       const names = (research?.geoTargets ?? []).filter((g) => spec.locationIds.includes(g.criteria_id)).map((g) => g.name);
       delete spec.locationIds;

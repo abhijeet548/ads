@@ -373,7 +373,7 @@ const googleDisplay: PlaybookDefinition = {
 };
 
 const googleDemandGen: PlaybookDefinition = {
-  description: "Demand Gen (YouTube in-stream, Shorts, Discover, Gmail, Maps): campaign (target CPA, goal Submit lead forms, view-through on, campaign-level locations, Presence) → photos in 4 shapes → ad group (team channels) → audience → multi-asset image ad → sitelinks.",
+  description: "Demand Gen (YouTube in-feed, Discover, Gmail, Maps): campaign (target CPA, goal Submit lead forms, view-through on, campaign-level locations, Presence) → photos in 4 shapes → ad group (team channels) → audience → multi-asset image ad → sitelinks.",
   status: "stable",
   specKind: "google_demandgen",
   requiredBriefFields: ["adAccountId", "businessName", "product", "landingPageUrl", "dailyBudget", "locations", "logoUrl"],
@@ -521,8 +521,9 @@ const googleDemandGen: PlaybookDefinition = {
       // Team doc "all changes discovery" (24 Dec 2026): goal only "Submit lead forms (account default)", view-through on.
       leadFormGoal: true,
       viewThrough: true,
-      // "Let me choose": YouTube in-stream, Shorts, Discover, Gmail, Maps. Not in-feed or the Display Network (same doc).
-      channels: { youtubeInFeed: false, youtubeInStream: true, youtubeShorts: true, discover: true, gmail: true, maps: true, display: false },
+      // "Let me choose" (team screenshot 24 Dec 2026, 3:20 PM; replaces the morning doc): YouTube in-feed, Discover, Gmail, Maps.
+      // Not in-stream, Shorts or the Display Network.
+      channels: { youtubeInFeed: true, youtubeInStream: false, youtubeShorts: false, discover: true, gmail: true, maps: true, display: false },
     },
   },
   rules: [
@@ -530,10 +531,10 @@ const googleDemandGen: PlaybookDefinition = {
     "Demand Gen: visual, scroll-stopping copy. Up to 5 headlines of 40 characters with at least one of 30 or fewer; up to 5 descriptions of 90.",
     "DG1 Headline 1 is the developer + project name (\"Bhumika The Icon\"); the engine enforces it. Then typology / price, location, offer or USP, call to action. Descriptions: D1 developer + project + typology + price + location, then amenities, location advantages, offer; facts only from the brief and research.pageFacts.",
     "DG2 Bidding (engine): Conversions with target CPA ₹400 for INR accounts unless the brief gives targetCpa.",
-    "DG3 Locations (engine): set on the campaign, not the ad group, with Presence (people in or regularly in the places). Channels (engine): YouTube in-stream, Shorts, Discover, Gmail and Maps (no in-feed, no Display). Conversion goal (engine): only Submit lead forms (account default); view-through conversions on.",
+    "DG3 Locations (engine): set on the campaign, not the ad group, with Presence (people in or regularly in the places). Channels (engine): YouTube in-feed, Discover, Gmail and Maps (no in-stream, Shorts or Display). Conversion goal (engine): only Submit lead forms (account default); view-through conversions on.",
     "DG4 Audience by brief.audienceType (team doc \"Audience for demand\"; the engine builds it): brand (type 1, default) = the user's keywords first, then your audienceSearchTerms (15-30: project name forms, nearby competing projects of similar price and typology, \"<typology> in <area>\") + the project's URLs + in-market Residential Properties; brokers (type 2) = brokers' / property apps + in-market Apartments (For Sale) and Houses (For Sale), no keywords; nri (type 3) = NRI-intent audienceSearchTerms (\"<project> nri\", \"nri investment in <city>\", \"property in <city> for nri\"; only NRI terms are kept) + the project's URLs. Segment = \"people who searched for these terms\" + \"browse these websites\" + \"use these apps\", attached to the ad group under brief.audienceName.",
     "DG8 Creatives (engine): 4 creatives in every shape from the project's own photos, with the project name, developer, configuration, starting price, location and \"Book a Site Visit\", taken only from the brief (typology, startingPrice, sublocation). The reviewer checks the text is right.",
-    "DG9 Locations (engine): a 10 km radius around the project (brief.sublocation; brief.projectRadiusKm changes it) plus the nearby posh-area PIN codes from the brief as a 5 km radius each; no city. All on the campaign.",
+    "DG9 Locations (engine): a 10 km radius around the project's exact location (its map link / the map on its site; else brief.sublocation; brief.projectRadiusKm changes the size) plus the nearby posh-area PIN codes from the brief as a 5 km radius each; no city. All on the campaign.",
     "DG10 Business name on the ad = the project name (engine). Several Discovery campaigns of one project use the same ad copy: the engine copies the first one's headlines and descriptions.",
     "DG5 Sitelinks: 4-6 on the campaign (Price List, Floor Plans, Site Visit, Location, Payment Plan, Brochure …), each pointing to the landing page (#1, #2 … sections allowed).",
     "DG6 Photos (engine): every photo is cropped to Google's sizes 1200×628, 1200×1200, 960×1200 (4:5) and 1080×1920 (9:16) from the project's own photos; the reviewer checks no text on them and the RERA QR where needed.",
@@ -565,8 +566,8 @@ const googleDemandGen: PlaybookDefinition = {
     { ...googleRadiusPins, title: "Add radius around PIN codes" },
     {
       // Required here: with no city in the locations (team rule), a missing radius would leave the campaign with no place at all.
-      id: "project_radius", title: "Add radius around the project", tool: "google_add_radius_targets", when: "spec.radiusAddresses",
-      args: { customerId: G, campaignId: "{{entities.campaignId}}", addresses: "{{spec.radiusAddresses}}", countryCode: "IN", radiusKm: "{{spec.projectRadiusKm}}" },
+      id: "project_radius", title: "Add radius around the project", tool: "google_add_radius_targets", when: "spec.projectRadiusKm",
+      args: { customerId: G, campaignId: "{{entities.campaignId}}", points: "{{spec.radiusPoints}}", addresses: "{{spec.radiusAddresses}}", countryCode: "IN", radiusKm: "{{spec.projectRadiusKm}}" },
     },
     ...googleImageUploads,
     {

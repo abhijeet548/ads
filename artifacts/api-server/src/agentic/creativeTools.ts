@@ -21,6 +21,7 @@ export const CreativeMakeArgs = z.object({
   qrCodeUrl: z.string().url().optional().describe("Maharashtra / UAE: the MahaRERA or DLD permit QR code picture (an upload's link); found on the landing page when not given"),
   city: z.string().max(60).optional().describe("City of the project (Maharashtra / UAE projects get the regulator's number + QR code on every ad)"),
   count: z.number().int().min(1).max(5).default(4),
+  video: z.boolean().default(false).describe("Also make video ads (16:9, 1:1, 9:16, ~14 s) from the same photos, logo and facts: for a Demand Gen video campaign"),
   fresh: z.boolean().default(false).describe("Make them again even if the same creatives exist (e.g. after new photos were uploaded)"),
 });
 
@@ -34,6 +35,7 @@ function loosen(raw: unknown): unknown {
   }
   if (typeof o.count === "string") o.count = Number(o.count) || undefined;
   if (typeof o.fresh === "string") o.fresh = /^(true|yes|1)$/i.test(o.fresh);
+  if (typeof o.video === "string") o.video = /^(true|yes|1)$/i.test(o.video);
   for (const [k, v] of Object.entries(o)) if (v === "" || v === null) delete o[k];
   return o;
 }
@@ -47,12 +49,13 @@ export async function creativeMake(userId: string, raw: unknown) {
     cta: dg.creativeCta, disclaimer: dg.creativeDisclaimer,
     project: a.projectName, builder: a.builderName, landingPageUrl: a.landingPageUrl, officialWebsite: a.officialWebsite, projectUrls: a.projectUrls,
     pdfUrls: a.pdfUrls, imageUrls: a.imageUrls, readyCreativeUrls: a.readyCreativeUrls, logoUrl: a.logoUrl, typology: a.typology, startingPrice: a.startingPrice, sublocation: a.sublocation,
-    amenities: a.amenities, reraNumber: a.reraNumber, reraWebsite: a.reraWebsite, qrCodeUrl: a.qrCodeUrl, city: a.city, count: raw && typeof raw === "object" && (raw as any).count != null ? a.count : (dg.creatives ?? a.count),
+    amenities: a.amenities, reraNumber: a.reraNumber, reraWebsite: a.reraWebsite, qrCodeUrl: a.qrCodeUrl, city: a.city, video: a.video || undefined, count: raw && typeof raw === "object" && (raw as any).count != null ? a.count : (dg.creatives ?? a.count),
   }, { fresh: a.fresh });
   return {
     ...describeJob(job), reused,
     message: job.status === "done"
       ? "Already made for these details: show them to the user (creative_status gives the same)."
+      : a.video ? "Making the creatives and the video ads in the background (usually 4-8 minutes). Keep going with the brief; check with creative_status. Videos go to Google only through YouTube: when they are ready, share the video links and ask the user to upload them to their YouTube channel as Unlisted and send the YouTube links (youtubeVideoUrls in the brief)."
       : "Making the creatives in the background (usually 1-3 minutes). Keep going with the brief; check with creative_status before the summary. The campaign build uses them by itself.",
   };
 }

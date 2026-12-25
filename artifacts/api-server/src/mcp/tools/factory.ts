@@ -232,7 +232,7 @@ export function registerFactoryTools(server: McpServer, auth: AuthContext) {
 
   server.tool(
     "creative_make",
-    "Make the project's ad creatives in the background (4 creatives in 1200×628, 1200×1200, 960×1200, 1080×1920 with project name, developer, configuration, price, location, a call to action and a very small \"Artistic impression\" line). Pictures: the user's uploads, then the project's pages, the developer's page about the project, brochure PDFs; when nothing exists, artistic impressions from the details. Returns at once with a jobId; nothing is published or sent to an ad account. Call it as soon as the project name, developer and a website are known, then go on with the brief.",
+    "Make the project's ad creatives in the background (4 creatives in 1200×628, 1200×1200, 960×1200, 1080×1920 with project name, developer, configuration, price, location, a call to action and a very small \"Artistic impression\" line). Pictures: the user's uploads, then the project's pages, the developer's page about the project, brochure PDFs; when nothing exists, artistic impressions from the details. Returns at once with a jobId; nothing is published or sent to an ad account. With video: true it also makes video ads (16:9, 1:1, 9:16, ~14 s) from the same photos and facts for a Demand Gen video campaign (they go to Google through YouTube links). Call it as soon as the project name, developer and a website are known, then go on with the brief.",
     CreativeMakeArgs.shape,
     async (args) => { try { return text(await creativeMake(auth.userId, args)); } catch (e) { return { content: [{ type: "text" as const, text: (e as Error).message }], isError: true }; } },
   );

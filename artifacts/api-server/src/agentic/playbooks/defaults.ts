@@ -533,6 +533,7 @@ const googleDemandGen: PlaybookDefinition = {
     "Demand Gen: visual, scroll-stopping copy. Up to 5 headlines of 40 characters with at least one of 30 or fewer; up to 5 descriptions of 90.",
     "DG1 Headline 1 is the developer + project name (\"Bhumika The Icon\"); the engine enforces it. Then typology / price, location, offer or USP, call to action. Descriptions: D1 developer + project + typology + price + location, then amenities, location advantages, offer; facts only from the brief and research.pageFacts.",
     "DG2 Bidding (engine): Conversions with target CPA ₹400 for INR accounts unless the brief gives targetCpa.",
+    "DG23 Video ads (brief.adFormat \"video\"): the same campaign, ad group, audience (types 1-3) and text; the ad is a video ad instead of the image ad. The engine makes the videos (16:9, 1:1, 9:16, about 14 s) from the project's photos, logo and facts (and the QR / RERA line where mandatory); Google takes them only from YouTube, so the build stops and asks for their YouTube links (Unlisted) before anything is created.",
     "DG3 Locations (engine): set on the campaign, not the ad group, with Presence (people in or regularly in the places). Channels (engine): YouTube in-feed, Discover, Gmail and Maps (no in-stream, Shorts or Display). Conversion goal (engine): only Submit lead forms (account default); view-through conversions on.",
     "DG4 Audience by brief.audienceType (team doc \"Audience for demand\"; the engine builds it): brand (type 1, default) = the user's keywords first, then your audienceSearchTerms (15-30: project name forms, nearby competing projects of similar price and typology, \"<typology> in <area>\") + the project's URLs + in-market Residential Properties; brokers (type 2) = brokers' / property apps + in-market Apartments (For Sale) and Houses (For Sale), no keywords; nri (type 3) = NRI-intent audienceSearchTerms (\"<project> nri\", \"nri investment in <city>\", \"property in <city> for nri\"; only NRI terms are kept) + the project's URLs. Segment = \"people who searched for these terms\" + \"browse these websites\" + \"use these apps\", attached to the ad group under brief.audienceName.",
     "DG8 Creatives (engine): premium design (gold serif name, city, pin + location, configuration, price box, button, gold frame), measured so no text is ever cut; the ad gets 4 images only, one per size (1.91:1, 1:1, 4:5, 9:16), from the project's own photos, with the project name, developer, configuration, starting price, location and \"Book a Site Visit\", taken only from the brief (typology, startingPrice, sublocation). The reviewer checks the text is right.",
@@ -599,13 +600,23 @@ const googleDemandGen: PlaybookDefinition = {
       save: { key: "audience", from: "audience_resource_name" },
     },
     {
-      id: "image_ad", title: "Create Demand Gen image ad", tool: "google_create_demandgen_image_ad",
+      id: "image_ad", title: "Create Demand Gen image ad", tool: "google_create_demandgen_image_ad", when: "!brief.youtubeVideoUrls",
       args: {
         customerId: G, adGroupId: "{{entities.adGroupId}}", adName: "{{spec.adName}}", finalUrl: "{{brief.landingPageUrl}}",
         businessName: "{{derived.projectName25}}", headlines: "{{spec.headlines}}", descriptions: "{{spec.descriptions}}",
         marketingImageAssets: "{{entities.landscapeAssets}}", squareMarketingImageAssets: "{{entities.squareAssets}}",
         portraitMarketingImageAssets: "{{entities.portraitAssets}}", tallPortraitMarketingImageAssets: "{{entities.tallAssets}}",
         logoImageAssets: ["{{entities.logoAsset}}"], callToActionText: "{{spec.callToActionText}}",
+      },
+      save: { key: "adResource", from: "ad_resource_name" },
+    },
+    {
+      // Video version of the same campaign (brief.adFormat "video"): the engine's videos, uploaded to YouTube by the user.
+      id: "video_ad", title: "Create Demand Gen video ad", tool: "google_create_demandgen_video_ad", when: "brief.youtubeVideoUrls",
+      args: {
+        customerId: G, adGroupId: "{{entities.adGroupId}}", adName: "{{spec.adName}}", finalUrl: "{{brief.landingPageUrl}}",
+        businessName: "{{derived.projectName25}}", youtubeVideos: "{{brief.youtubeVideoUrls}}", headlines: "{{spec.headlines}}",
+        longHeadlines: "{{spec.descriptions}}", descriptions: "{{spec.descriptions}}", logoImageAssets: ["{{entities.logoAsset}}"],
       },
       save: { key: "adResource", from: "ad_resource_name" },
     },

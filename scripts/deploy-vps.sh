@@ -8,6 +8,8 @@ cd "$(dirname "$0")/.."
 [ -f .env ] || { echo ".env missing: copy .env.example and fill it in first" >&2; exit 1; }
 [ "${SKIP_PULL:-0}" = 1 ] || git pull --ff-only origin main
 
+# The creative engine's video ads need ffmpeg (system package).
+command -v ffmpeg >/dev/null 2>&1 || { DEBIAN_FRONTEND=noninteractive apt-get install -y -q ffmpeg >/dev/null || echo "ffmpeg could not be installed: video ads will be skipped" >&2; }
 pnpm install --frozen-lockfile
 pnpm typecheck
 # db:push must never take a decision on its own (it asks about renames/drops). Without a terminal it would stop

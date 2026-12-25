@@ -180,15 +180,22 @@ export async function processJob(job: Job): Promise<void> {
         const want = Number(dg.creatives ?? 0);
         // UAE / Maharashtra: the regulator's number and QR are mandatory on the creatives (compliance.ts).
         if (def.specKind === "google_demandgen" && want > 0 && !nb.creativesMade && (nb.projectName || nb.product)) {
-          const req = requestFromBrief(nb, { count: want, cta: dg.creativeCta, disclaimer: dg.creativeDisclaimer });
+          // Video version (brief.adFormat "video"): the engine makes the video ads too, from the same photos and facts.
+          const video = nb.adFormat === "video";
+          const req = requestFromBrief(nb, { count: want, cta: dg.creativeCta, disclaimer: dg.creativeDisclaimer, video });
           let started = await startCreativeJob(run.userId, req).catch((e) => { void log("info", `Creative engine did not start: ${(e as Error).message}`); return null; });
           // A job made before this project was known as UAE / Maharashtra (e.g. in the chat, without the city) has no
           // regulator's QR / number: make it again with the compliance check.
           if (started?.reused && started.job.status === "done" && complianceRegion({ ...req, city: req.city }) && !(started.job.result as CreativeResult | null)?.compliance)
             started = await startCreativeJob(run.userId, req, { fresh: true }).catch(() => started);
-          const job = started ? (started.job.status === "running" ? await waitCreativeJob(started.job.id, 6 * 60_000) : started.job) : null;
+          const job = started ? (started.job.status === "running" ? await waitCreativeJob(started.job.id, (video ? 14 : 6) * 60_000) : started.job) : null;
           const r = job?.status === "done" ? (job.result as CreativeResult) : null;
-          if (r?.creatives.square.length) {
+          if (video && r) {
+            // The ad is a video ad: no image uploads (they would sit unused in the account); the logo is still needed.
+            nb = { ...nb, creativesMade: true, logoUrl: nb.logoUrl ?? r.logo ?? undefined, imageUrls: undefined, squareImageUrls: undefined, portraitImageUrls: undefined, tallImageUrls: undefined, creativeJobId: job!.id } as Brief;
+            done.push(`${r.videos?.length ?? 0} video ad(s) made (${(r.videos ?? []).map((v) => `${v.label}: ${v.url}`).join(", ") || "none"}); no images uploaded (video ad)`);
+            await log("info", `Creative notes: ${r.notes.join(" ")}`);
+          } else if (r?.creatives.square.length) {
             // Team (24 Dec 2026): at most 4 images in the ad = 1 per size (1.91:1, 4:5, 9:16, 1:1); playbook imagesPerShape.
             const per = Math.max(1, Math.min(5, Number(dg.imagesPerShape ?? 5)));
             // Made artistic impressions go in only as creatives (with the label), never as plain "photos".
@@ -298,12 +305,29 @@ export async function processJob(job: Job): Promise<void> {
       // UAE / Maharashtra (team rule): the regulator's number and QR code are mandatory on the creatives. When the
       // creative engine could not find them, stop here with the question (the chat asks the user), before anything is built.
       const cjId = (brief as any).creativeJobId as string | undefined;
+      if (def.specKind === "google_demandgen" && brief.adFormat === "video" && !cjId && !brief.youtubeVideoUrls?.length) {
+        const msg = "Video ad: the engine could not make the videos for this project (no creatives job). Give YouTube links of the project's videos (youtubeVideoUrls), or build the image version.";
+        await updateRun(run.id, { status: "needs_input", error: msg });
+        await log("info", msg);
+        return;
+      }
       if (def.specKind === "google_demandgen" && cjId) {
         const cj = await getCreativeJob(run.userId, { jobId: cjId }).catch(() => null);
         const comp = (cj?.result as CreativeResult | null)?.compliance;
         if (comp?.missing.length) {
           await updateRun(run.id, { status: "needs_input", error: comp.ask });
           await log("info", comp.ask);
+          return;
+        }
+        // Video ad: Google shows video ads only from YouTube. Until the links of the engine's videos are given, stop
+        // here (nothing is created) with the videos to upload.
+        if (brief.adFormat === "video" && !brief.youtubeVideoUrls?.length) {
+          const vids = (cj?.result as CreativeResult | null)?.videos ?? [];
+          const msg = vids.length
+            ? `The video ads are ready: ${vids.map((v) => `${v.label} ${v.url}`).join(" · ")}. Google shows video ads only from YouTube: upload them to the advertiser's YouTube channel as Unlisted, then give the YouTube links (youtubeVideoUrls) and build again.`
+            : `The video ads could not be made (${((cj?.result as CreativeResult | null)?.notes ?? []).find((n) => /^Videos? not made|could not be made/i.test(n)) ?? cj?.error ?? "no result"}). Give YouTube links of the project's videos (youtubeVideoUrls), or build the image version.`;
+          await updateRun(run.id, { status: "needs_input", error: msg });
+          await log("info", msg);
           return;
         }
       }

@@ -56,7 +56,9 @@ const crop = (bytes: Buffer, shape: Shape) =>
 export async function storeImage(userId: string, project: string | null, name: string, buf: Buffer): Promise<string> { return store(userId, project, name, buf); }
 /** Same, as a PNG (logos keep their transparency). */
 export async function storePng(userId: string, project: string | null, name: string, buf: Buffer): Promise<string> { return store(userId, project, name, buf, "png"); }
-async function store(userId: string, project: string | null, name: string, buf: Buffer, ext: "jpg" | "png" = "jpg"): Promise<string> {
+/** Same, an MP4 video (the creative engine's video ads). */
+export async function storeVideo(userId: string, project: string | null, name: string, buf: Buffer): Promise<string> { return store(userId, project, name, buf, "mp4"); }
+async function store(userId: string, project: string | null, name: string, buf: Buffer, ext: "jpg" | "png" | "mp4" = "jpg"): Promise<string> {
   // Reuse only this project's own copy: two projects' sites often share the same photo files (gal-4.jpg), and a copy
   // tagged for another project is refused by the project check at build time.
   const [hit] = await db.select().from(chatFiles).where(and(eq(chatFiles.userId, userId), eq(chatFiles.name, name), eq(chatFiles.size, buf.length),
@@ -66,7 +68,7 @@ async function store(userId: string, project: string | null, name: string, buf: 
   await fs.mkdir(PUBLIC_UPLOADS, { recursive: true });
   await fs.writeFile(path.join(PUBLIC_UPLOADS, storedName), buf);
   const publicUrl = `${(process.env.PUBLIC_URL ?? "").replace(/\/$/, "")}/uploads/${storedName}`;
-  await db.insert(chatFiles).values({ id: randomUUID(), userId, name, mime: ext === "png" ? "image/png" : "image/jpeg", size: buf.length, storedName, publicUrl, project, sessionId: null });
+  await db.insert(chatFiles).values({ id: randomUUID(), userId, name, mime: ext === "png" ? "image/png" : ext === "mp4" ? "video/mp4" : "image/jpeg", size: buf.length, storedName, publicUrl, project, sessionId: null });
   return publicUrl;
 }
 

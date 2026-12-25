@@ -463,3 +463,7 @@ export async function fitReadyCreative(bytes: Buffer, shape: Shape): Promise<Buf
   const front = await sharp(bytes).rotate().resize(w, h, { fit: "inside" }).png().toBuffer();
   return sharp(back).composite([{ input: front, gravity: "centre" }]).jpeg({ quality: 92 }).toBuffer();
 }
+
+// Shared with the video maker (videoEngine.ts): same fonts, measuring, text block, logo and look.
+export { SERIF, SANS, fitLines, drawBlock, defs, busy, logoLayer, blockH, lineH, lum, isHex, LOGO_CONTRAST, LOGO_BUSY };
+export type { Item as CreativeItem };

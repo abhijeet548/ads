@@ -101,7 +101,9 @@ export async function executeSteps(opts: {
   for (const step of opts.steps) {
     const scope = (): Scope => ({ ...opts.baseScope, entities });
 
-    if (step.when && !isTruthy(getPath(scope(), step.when))) {
+    // "!path": the step runs only when the path is empty (e.g. the image ad when no YouTube video is given).
+    const negate = step.when?.startsWith("!");
+    if (step.when && isTruthy(getPath(scope(), negate ? step.when.slice(1) : step.when)) === negate) {
       await opts.log(step.id, `Skipped "${step.title}" (condition ${step.when} not met)`);
       continue;
     }

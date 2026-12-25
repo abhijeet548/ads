@@ -95,6 +95,10 @@ export const BriefSchema = z.object({
   appId: z.string().optional(),
   appStore: z.enum(["GOOGLE_APP_STORE", "APPLE_APP_STORE"]).optional(),
   youtubeVideoUrl: z.string().url().optional(),
+  // Demand Gen: "video" = the same campaign with a video ad instead of the image ad (owner, 25 Dec 2026). The engine
+  // makes the videos; Google takes video ads only from YouTube, so the build asks for the YouTube links of them.
+  adFormat: z.enum(["image", "video"]).optional(),
+  youtubeVideoUrls: z.array(z.string().url()).max(5).optional(),
   // Creative assets by shape (Demand Gen / Display / PMax need them separated)
   squareImageUrls: z.array(z.string().url()).optional(),
   /** Demand Gen portrait 4:5 (960×1200) and vertical 9:16 (1080×1920) photos; the engine makes them from the project's photos when empty. */

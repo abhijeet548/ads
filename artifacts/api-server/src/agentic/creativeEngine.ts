@@ -6,7 +6,8 @@ import { and, desc, eq, gt, lt } from "drizzle-orm";
 import { db, chatFiles, creativeJobs, type CreativeJob } from "@workspace/db";
 import { logger } from "../lib/logger.js";
 import { fetchPublicBytes, fetchPublicPage } from "../lib/safeFetch.js";
-import { findLandingMedia, imageSize, SHAPES, storeImage, storePng, type Shape } from "./landingMedia.js";
+import { findLandingMedia, imageSize, SHAPES, storeImage, storePng, storeVideo, type Shape } from "./landingMedia.js";
+import { renderVideo, videoAvailable, VIDEO_SHAPES, type VideoShape } from "./videoEngine.js";
 import { creativeFacts, fitReadyCreative, renderCreativeBest, type CreativeFacts, type QrMark } from "./creatives.js";
 import { prepareLogo } from "./logoPrep.js";
 import { representativePhotos } from "./stockPhotos.js";
@@ -43,7 +44,10 @@ export interface CreativeRequest {
   qrCodeUrl?: string;
   /** Targeted places / market: tell UAE and Maharashtra projects (compliance). */
   locations?: string[]; market?: string;
+  /** Also make video ads (16:9, 1:1, 9:16) from the same photos and facts (Demand Gen video ads; videoEngine.ts). */
+  video?: boolean;
 }
+export interface CreativeVideo { shape: VideoShape; label: string; url: string; seconds: number }
 
 export type CreativeSource = "free photo (representative)" | "your ready creatives" | "your uploads" | "project website" | "developer's project page" | "brochure (PDF)" | "AI artistic impression" | "drawn artistic impression";
 export interface CreativeCompliance {
@@ -63,6 +67,8 @@ export interface CreativeResult {
   /** True when the pictures are artistic impressions made by the engine (no real photo was found). */
   made: boolean;
   creatives: Record<Shape, string[]>;
+  /** Video ads (when asked for): one per size. */
+  videos?: CreativeVideo[];
   facts: CreativeFacts | null;
   notes: string[];
   log: string[];
@@ -222,12 +228,14 @@ const POLICY_NOTES = [
 
 /** Bump when the look of the creatives changes (creatives.ts). */
 const CREATIVE_DESIGN = "premium-2026-12-24d";
+/** Bump when the look of the videos changes (videoEngine.ts). */
+const VIDEO_DESIGN = "video-2026-12-25a";
 
 function factsKey(req: CreativeRequest): string {
   // Only what is printed on the creatives: a chat's job (which may know more sources) is then reused by the build.
   const norm = (x: unknown) => String(x ?? "").toLowerCase().replace(/\s+/g, " ").trim();
   // CREATIVE_DESIGN: a new design never reuses creatives drawn in the old one.
-  const k = [CREATIVE_DESIGN, req.project, req.builder, req.typology, req.startingPrice, req.sublocation, req.reraNumber, req.reraWebsite, req.qrCodeUrl, req.count ?? 4, req.cta, req.disclaimer].map(norm).join("|");
+  const k = [CREATIVE_DESIGN, req.project, req.builder, req.typology, req.startingPrice, req.sublocation, req.reraNumber, req.reraWebsite, req.qrCodeUrl, req.count ?? 4, req.cta, req.disclaimer, req.video ? VIDEO_DESIGN : ""].map(norm).join("|");
   return createHash("sha256").update(k).digest("hex").slice(0, 40);
 }
 
@@ -380,6 +388,8 @@ export async function runCreativeJob(id: string): Promise<void> {
     pics.sort((a, b) => rank.indexOf(a.from) - rank.indexOf(b.from) || (b.q ?? 0.5) - (a.q ?? 0.5) || b.w * b.h - a.w * a.h);
     const used: CreativeSource[] = [];
     let slot = 0;
+    // The pictures behind the text (never the user's finished creatives, which carry their own text): for the videos.
+    const videoPhotos: Buffer[] = [];
     // 1. The user's finished creatives, as they are (fitted to each size, nothing cut, nothing written over).
     if (readyUrls.length) {
       note(`Fitting your ${readyUrls.length} ready creative(s) to the 4 sizes`);
@@ -395,7 +405,7 @@ export async function runCreativeJob(id: string): Promise<void> {
     if (slot < count && pics.length) {
       note(`Making ${Math.min(count - slot, pics.length)} creatives in 4 sizes from ${pics.length} photo(s)`);
       for (const p of pics.slice(0, count - slot)) {
-        photos.push(p.url); slot++;
+        photos.push(p.url); slot++; videoPhotos.push(p.bytes);
         for (const shape of shapes) await draw(shape, `Creative ${slot} · ${facts.project} (${SHAPES[shape].label})`, p.bytes, facts);
       }
       used.push(...[...new Set(pics.slice(0, count).map((p) => p.from))]);
@@ -415,7 +425,7 @@ export async function runCreativeJob(id: string): Promise<void> {
       }
       const repFacts = { ...facts, fine: /artistic impression/i.test(facts.fine ?? "") ? facts.fine!.replace(/artistic impression/i, "Representative image") : ["Representative image", facts.fine].filter(Boolean).join(" · ") };
       for (const p of repPics) {
-        photos.push(p.url); slot++; repSlots++;
+        photos.push(p.url); slot++; repSlots++; videoPhotos.push(p.bytes);
         for (const shape of shapes) await draw(shape, `Creative ${slot} · ${facts.project} · representative (${SHAPES[shape].label})`, p.bytes, repFacts);
       }
       if (repPics.length) { used.push("free photo (representative)"); sourceUrls.push(...repPics.map((p) => p.url)); note(`${repPics.length} free real photo(s) from the built-in library`); }
@@ -440,6 +450,7 @@ export async function runCreativeJob(id: string): Promise<void> {
         slot++;
         for (const shape of shapes) {
           const b = base[shape] ?? await illustration(scene, SHAPES[shape].w, SHAPES[shape].h, i);
+          if (shape === "landscape") videoPhotos.push(b);
           if (shape === "landscape") photos.push(await storeImage(userId, project, `${base[shape] ? "AI" : "Drawn"} · ${req.project} · artistic impression ${i + 1}`, b));
           const redraw = base[shape] ? undefined : (rw: number, rh: number) => illustration(scene, rw, rh, i);
           await draw(shape, `Creative ${slot} · ${facts.project} (${SHAPES[shape].label})`, b, facts, redraw);
@@ -454,7 +465,26 @@ export async function runCreativeJob(id: string): Promise<void> {
       creatives[shape] = order.map((o) => o.u);
     }
 
+    // Video ads (Demand Gen video): the same photos, facts, logo and QR code as the images, one video per size.
+    let videos: CreativeVideo[] | undefined; const videoNotes: string[] = [];
+    if (req.video) {
+      videos = [];
+      if (!(await videoAvailable())) videoNotes.push("Videos not made: the video tool (ffmpeg) is not installed on the server.");
+      else if (!videoPhotos.length) videoNotes.push("Videos not made: no photo of the project to make them from (only your finished creatives, which carry their own text). Upload renders or the brochure.");
+      else {
+        const vf = repSlots && !realSlots ? { ...facts, fine: facts.fine?.replace(/artistic impression/i, "Representative image") } : facts;
+        for (const vs of Object.keys(VIDEO_SHAPES) as VideoShape[]) {
+          note(`Making the ${VIDEO_SHAPES[vs].label} video`);
+          try {
+            const v = await renderVideo(videoPhotos.slice(0, 4), vs, vf, logoBytes, qrMark);
+            videos.push({ shape: vs, label: VIDEO_SHAPES[vs].label, url: await storeVideo(userId, project, `Video · ${facts.project} (${VIDEO_SHAPES[vs].label})`, v.bytes), seconds: v.seconds });
+          } catch (e) { videoNotes.push(`The ${VIDEO_SHAPES[vs].label} video could not be made: ${(e as Error).message.slice(0, 200)}`); }
+        }
+        if (videos.length) videoNotes.push(`${videos.length} video ad(s) of ${videos[0].seconds} s (${videos.map((v) => v.label).join(", ")}) from the same photos, with the logo, project name, configuration, location, price, call to action${qrMark ? ", the QR code" : ""} and the legal line. Silent (no music or voice). Google shows video ads only from YouTube: upload them to the advertiser's YouTube channel as Unlisted and give the links.`);
+      }
+    }
     const notes = [
+      ...videoNotes,
       `Pictures from: ${[...new Set([source, ...used])].join(" + ")}${sourceUrls.length ? ` (${sourceUrls.slice(0, 4).join(", ")})` : ""}. Branding: ${brandFrom ? `logo from ${brandFrom}` : "no logo found"}${accent ? `, colour ${accent}` : ""}.`,
       ...(made && !realSlots && !repSlots ? [`No photo of this project was found on your uploads, the project's pages, the developer's website or a brochure, so these are artistic impressions made from the brief${source === "AI artistic impression" ? " with an AI image model (they may carry an invisible AI watermark; keep it)" : " (drawn; add a Gemini key in Campaigns → Settings → AI keys for photo-like renders)"}. Upload real renders or the brochure when you get them and make the creatives again.`] : []),
       ...(made && (realSlots || repSlots) ? [`Only ${realSlots + repSlots} real picture(s) found; the other creative(s) are artistic impressions made from the brief. Upload more renders or the brochure to replace them.`] : []),
@@ -465,8 +495,8 @@ export async function runCreativeJob(id: string): Promise<void> {
       ...POLICY_NOTES,
     ];
     if (compliance) notes.unshift(compliance.missing.length ? `MANDATORY (${compliance.region === "uae" ? "UAE" : "Maharashtra"}): ${compliance.ask}` : `${REGULATOR[compliance.region].name}: number ${compliance.reraNumber} and the QR code are printed on every creative (QR from ${compliance.qrFrom}; it opens ${compliance.qrText?.slice(0, 80)}).${readyUrls.length ? " Your ready creatives are used as they are: check they show the QR code too." : ""}`);
-    const result: CreativeResult = { compliance, source, sourceUrls, logo, accent, brandFrom, photos, made, creatives, facts, notes, log };
-    await db.update(creativeJobs).set({ status: "done", step: `Done: ${creatives.square.length} creatives in 4 sizes`, result: result as never, updatedAt: new Date() }).where(eq(creativeJobs.id, id));
+    const result: CreativeResult = { compliance, source, sourceUrls, logo, accent, brandFrom, photos, made, creatives, videos, facts, notes, log };
+    await db.update(creativeJobs).set({ status: "done", step: `Done: ${creatives.square.length} creatives in 4 sizes${videos ? `, ${videos.length} video(s)` : ""}`, result: result as never, updatedAt: new Date() }).where(eq(creativeJobs.id, id));
   } catch (e) {
     logger.warn({ err: (e as Error).message, id }, "creative job failed");
     await db.update(creativeJobs).set({ status: "failed", error: (e as Error).message.slice(0, 500), result: { log } as never, updatedAt: new Date() }).where(eq(creativeJobs.id, id));
@@ -523,13 +553,13 @@ export async function waitCreativeJob(id: string, ms: number): Promise<CreativeJ
 }
 
 /** What a campaign brief says about the creatives (same facts as the chat sends, so the chat's job is reused). */
-export function requestFromBrief(brief: Brief, opts: { count?: number; cta?: string; disclaimer?: string } = {}): CreativeRequest {
+export function requestFromBrief(brief: Brief, opts: { count?: number; cta?: string; disclaimer?: string; video?: boolean } = {}): CreativeRequest {
   return {
     project: (brief.projectName || brief.product || "").trim(), builder: brief.builderName ?? brief.businessName,
     landingPageUrl: brief.landingPageUrl, officialWebsite: (brief as any).officialWebsite, logoUrl: brief.logoUrl,
     typology: brief.typology, startingPrice: brief.startingPrice, sublocation: brief.sublocation, amenities: (brief as any).amenities,
     reraNumber: brief.reraNumber, reraWebsite: brief.reraWebsite, count: opts.count, cta: opts.cta, disclaimer: opts.disclaimer,
-    qrCodeUrl: brief.qrCodeUrl, locations: brief.locations, market: brief.market,
+    qrCodeUrl: brief.qrCodeUrl, locations: brief.locations, market: brief.market, video: opts.video || undefined,
     city: (brief.locations ?? []).find((x) => !/^\d{6}$/.test(x.trim()) && !/radius|km/i.test(x))?.split(",")[0].trim(),
   };
 }
@@ -540,6 +570,7 @@ export function describeJob(j: CreativeJob) {
   return {
     jobId: j.id, project: j.project, status: j.status, step: j.step, error: j.error ?? undefined,
     source: r.source, made: r.made, logo: r.logo, brandColour: r.accent,
+    videos: r.videos?.map((v) => ({ size: v.label, seconds: v.seconds, url: v.url })),
     creatives: r.creatives ? Object.fromEntries(Object.entries(r.creatives).map(([k, v]) => [`${k} ${SHAPES[k as Shape].label}`, v])) : undefined,
     printed: r.facts ? [r.facts.project, r.facts.builder && `by ${r.facts.builder}`, r.facts.config, r.facts.price, r.facts.place, r.facts.cta, r.facts.fine].filter(Boolean) : undefined,
     // UAE / Maharashtra: what the regulator requires on the ads, and what is still missing (ask the user for it).

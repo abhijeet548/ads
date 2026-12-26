@@ -29,6 +29,17 @@ export function demandGenCta(text?: string): string | undefined {
   return undefined;
 }
 
+// CallToActionType values a call-to-action asset accepts (video ads).
+const VIDEO_CTA_TYPES = new Set(["APPLY_NOW", "BOOK_NOW", "BUY_NOW", "CONTACT_US", "DONATE_NOW", "DOWNLOAD", "GET_QUOTE", "LEARN_MORE", "ORDER_NOW", "PLAY_NOW", "SEE_MORE", "SHOP_NOW", "SIGN_UP", "START_NOW", "SUBSCRIBE", "VISIT_SITE", "WATCH_NOW"]);
+export function videoCtaType(text?: string): string | undefined {
+  const raw = (text ?? "").trim();
+  if (!raw) return undefined;
+  const direct = raw.toUpperCase().replace(/[\s-]+/g, "_");
+  if (VIDEO_CTA_TYPES.has(direct)) return direct;
+  const t = demandGenCta(raw)?.toUpperCase().replace(/\s+/g, "_");
+  return t && VIDEO_CTA_TYPES.has(t) ? t : undefined;
+}
+
 export const GOOGLE_ADS_API_VERSION = process.env.GOOGLE_ADS_API_VERSION ?? "v26";
 
 async function getGoogleAccount(userId: string) {
@@ -2054,8 +2065,9 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       longHeadlines: z.array(z.string().max(90)).min(1).max(5),
       descriptions: z.array(z.string().max(90)).min(1).max(5),
       logoImageAssets: z.array(z.string()).min(1).max(1).describe("Square logo asset resource name"),
+      callToActionText: z.string().max(10).optional().describe("Button text, e.g. Contact us, Book now, Learn more, Get quote (Google's own list); left out = automatic"),
     },
-    async ({ customerId, adGroupId, adName, finalUrl, businessName, youtubeVideos, headlines, longHeadlines, descriptions, logoImageAssets }) => {
+    async ({ customerId, adGroupId, adName, finalUrl, businessName, youtubeVideos, headlines, longHeadlines, descriptions, logoImageAssets, callToActionText }) => {
       const account = await getGoogleAccount(auth.userId);
       if (!account) return noAccount();
       const ids = youtubeVideos.map(youtubeVideoId);
@@ -2081,11 +2093,27 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
             logoImages: logoImageAssets.map((a) => ({ asset: a })),
           },
         };
-        const res = await callGoogleApi(account.accessToken, `customers/${cleanId}/adGroupAds:mutate`, "POST", {
-          operations: [{ create: { adGroup: `customers/${cleanId}/adGroups/${adGroupId}`, status: "ENABLED", ad } }],
-        }, loginCustomerId) as any;
+        // Video ads take the button as a call-to-action asset (Google's own list, e.g. CONTACT_US).
+        const ctaType = videoCtaType(callToActionText);
+        let ctaUsed: string | null = null;
+        if (ctaType) {
+          const made = await callGoogleApi(account.accessToken, `customers/${cleanId}/assets:mutate`, "POST", {
+            operations: [{ create: { name: `${adName} CTA ${ctaType} ${Date.now()}`, callToActionAsset: { callToAction: ctaType } } }],
+          }, loginCustomerId).catch(() => null) as any;
+          const a = made?.results?.[0]?.resourceName as string | undefined;
+          if (a) { ad.demandGenVideoResponsiveAd.callToActions = [{ asset: a }]; ctaUsed = ctaType; }
+        }
+        const send = (body: any) => callGoogleApi(account.accessToken, `customers/${cleanId}/adGroupAds:mutate`, "POST", {
+          operations: [{ create: { adGroup: `customers/${cleanId}/adGroups/${adGroupId}`, status: "ENABLED", ad: body } }],
+        }, loginCustomerId) as Promise<any>;
+        // If Google refuses the button, the ad is made with the automatic one.
+        const res = await send(ad).catch((e: any) => {
+          if (!ctaUsed || !/CALL_TO_ACTION/i.test(String(e?.message ?? e))) throw e;
+          delete ad.demandGenVideoResponsiveAd.callToActions; ctaUsed = null;
+          return send(ad);
+        });
         const rn = res.results?.[0]?.resourceName as string | undefined;
-        return { content: [{ type: "text" as const, text: JSON.stringify({ ad_resource_name: rn, ad_id: rn?.split("~").pop(), videos: ids }) }] };
+        return { content: [{ type: "text" as const, text: JSON.stringify({ ad_resource_name: rn, ad_id: rn?.split("~").pop(), videos: ids, call_to_action: ctaUsed ?? "automatic" }) }] };
       } catch (e: any) {
         return { content: [{ type: "text" as const, text: formatApiError("Google Ads", e) }], isError: true };
       }

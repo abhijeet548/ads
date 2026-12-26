@@ -517,6 +517,8 @@ const googleDemandGen: PlaybookDefinition = {
       imagesPerShape: 1,
       // Printed on every creative: the button text and the very small line (RERA number / website added when given).
       creativeCta: "Book a Site Visit",
+      // Team (26 Dec 2026): the ad's call-to-action button is "Contact us" (image and video ads).
+      adCta: "Contact us",
       creativeDisclaimer: "Artistic impression",
       campaignLevelLocations: true,
       presenceOnly: true,
@@ -534,6 +536,7 @@ const googleDemandGen: PlaybookDefinition = {
     "DG1 Headline 1 is the developer + project name (\"Bhumika The Icon\"); the engine enforces it. Then typology / price, location, offer or USP, call to action. Descriptions: D1 developer + project + typology + price + location, then amenities, location advantages, offer; facts only from the brief and research.pageFacts.",
     "DG2 Bidding (engine): Conversions with target CPA ₹400 for INR accounts unless the brief gives targetCpa.",
     "DG23 Video ads (brief.adFormat \"video\"): the same campaign, ad group, audience (types 1-3) and text; the ad is a video ad instead of the image ad. The engine makes the videos (16:9, 1:1, 9:16, about 14 s) from the project's photos, logo and facts (and the QR / RERA line where mandatory); Google takes them only from YouTube, so the build stops and asks for their YouTube links (Unlisted) before anything is created.",
+    "DG24 Call-to-action button on the ad (engine): \"Contact us\" on image and video ads (playbook defaults.demandGen.adCta).",
     "DG3 Locations (engine): set on the campaign, not the ad group, with Presence (people in or regularly in the places). Channels (engine): YouTube in-feed, Discover, Gmail and Maps (no in-stream, Shorts or Display). Conversion goal (engine): only Submit lead forms (account default); view-through conversions on.",
     "DG4 Audience by brief.audienceType (team doc \"Audience for demand\"; the engine builds it): brand (type 1, default) = the user's keywords first, then your audienceSearchTerms (15-30: project name forms, nearby competing projects of similar price and typology, \"<typology> in <area>\") + the project's URLs + in-market Residential Properties; brokers (type 2) = brokers' / property apps + in-market Apartments (For Sale) and Houses (For Sale), no keywords; nri (type 3) = NRI-intent audienceSearchTerms (\"<project> nri\", \"nri investment in <city>\", \"property in <city> for nri\"; only NRI terms are kept) + the project's URLs. Segment = \"people who searched for these terms\" + \"browse these websites\" + \"use these apps\", attached to the ad group under brief.audienceName.",
     "DG8 Creatives (engine): premium design (gold serif name, city, pin + location, configuration, price box, button, gold frame), measured so no text is ever cut; the ad gets 4 images only, one per size (1.91:1, 1:1, 4:5, 9:16), from the project's own photos, with the project name, developer, configuration, starting price, location and \"Book a Site Visit\", taken only from the brief (typology, startingPrice, sublocation). The reviewer checks the text is right.",
@@ -606,7 +609,7 @@ const googleDemandGen: PlaybookDefinition = {
         businessName: "{{derived.projectName25}}", headlines: "{{spec.headlines}}", descriptions: "{{spec.descriptions}}",
         marketingImageAssets: "{{entities.landscapeAssets}}", squareMarketingImageAssets: "{{entities.squareAssets}}",
         portraitMarketingImageAssets: "{{entities.portraitAssets}}", tallPortraitMarketingImageAssets: "{{entities.tallAssets}}",
-        logoImageAssets: ["{{entities.logoAsset}}"], callToActionText: "{{spec.callToActionText}}",
+        logoImageAssets: ["{{entities.logoAsset}}"], callToActionText: "{{defaults.demandGen.adCta}}",
       },
       save: { key: "adResource", from: "ad_resource_name" },
     },
@@ -617,6 +620,7 @@ const googleDemandGen: PlaybookDefinition = {
         customerId: G, adGroupId: "{{entities.adGroupId}}", adName: "{{spec.adName}}", finalUrl: "{{brief.landingPageUrl}}",
         businessName: "{{derived.projectName25}}", youtubeVideos: "{{brief.youtubeVideoUrls}}", headlines: "{{spec.headlines}}",
         longHeadlines: "{{spec.descriptions}}", descriptions: "{{spec.descriptions}}", logoImageAssets: ["{{entities.logoAsset}}"],
+        callToActionText: "{{defaults.demandGen.adCta}}",
       },
       save: { key: "adResource", from: "ad_resource_name" },
     },
@@ -633,7 +637,8 @@ const googleVideo: PlaybookDefinition = {
   status: "stable",
   specKind: "google_video",
   requiredBriefFields: ["adAccountId", "businessName", "product", "landingPageUrl", "dailyBudget", "locations", "youtubeVideoUrl", "logoUrl"],
-  defaults: {},
+  // Team (26 Dec 2026): the ad's call-to-action button is "Contact us".
+  defaults: { video: { adCta: "Contact us" } },
   rules: [
     ...GOOGLE_RULES,
     "Video (Demand Gen): up to 5 headlines (≤40), up to 5 long headlines (≤90) and up to 5 descriptions (≤90). The video must be public or unlisted on YouTube; a square logo is required.",
@@ -671,7 +676,7 @@ const googleVideo: PlaybookDefinition = {
         customerId: G, adGroupId: "{{entities.adGroupId}}", adName: "{{spec.adName}}", finalUrl: "{{brief.landingPageUrl}}",
         businessName: "{{derived.businessName25}}", youtubeVideos: ["{{brief.youtubeVideoUrl}}"],
         headlines: "{{spec.headlines}}", longHeadlines: "{{spec.longHeadlines}}", descriptions: "{{spec.descriptions}}",
-        logoImageAssets: ["{{entities.logoAsset}}"],
+        logoImageAssets: ["{{entities.logoAsset}}"], callToActionText: "{{defaults.video.adCta}}",
       },
       save: { key: "adResource", from: "ad_resource_name" },
     },

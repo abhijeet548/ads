@@ -6,6 +6,7 @@ import { platformEnabled } from "../lib/platformKeys.js";
 import { emailPerson } from "./emailAlerts.js";
 import { panelUrl } from "../lib/mailer.js";
 import { callTool } from "./toolBridge.js";
+import { appealOutcomes, ensureAppealTables, refreshSuspendedFacts } from "./appeals.js";
 
 /**
  * Ad account status (suspended / cancelled / closed), for every account the workspace's Google login can reach.
@@ -47,6 +48,7 @@ export async function ensureAccountStatusTable() {
     ALTER TABLE ad_account_status_log ADD COLUMN IF NOT EXISTS manager_id VARCHAR(40);
     ALTER TABLE ad_account_status_log ADD COLUMN IF NOT EXISTS manager_name VARCHAR(300);
   `);
+  await ensureAppealTables();
 }
 
 export function startAccountHealth() {
@@ -143,10 +145,14 @@ export async function checkWorkspace(workspaceId: string, manual = false): Promi
     const back = changed.filter((i) => seen.get(i)!.status === "ENABLED" && before.get(i) === "SUSPENDED");
     if (fresh.length) await alertAccounts(workspaceId, fresh, seen, "suspended");
     if (back.length) await alertAccounts(workspaceId, back, seen, "active");
+    // Appeals: a sent appeal of an account active again is won (Account status → Appeals).
+    await appealOutcomes(workspaceId, changed.filter((i) => seen.get(i)!.status === "ENABLED" && before.get(i) === "SUSPENDED")).catch((e) => logger.warn({ err: (e as Error).message }, "appeal outcomes failed"));
     const { rows: hl } = await pool.query<{ last: Date | null }>(`SELECT MAX(health_at) AS last FROM ad_account_status WHERE workspace_id = $1`, [workspaceId]);
     if (manual || !hl[0]?.last || Date.now() - new Date(hl[0].last).getTime() > HEALTH_EVERY_MS - 5 * 60_000)
       await checkHealth(workspaceId, ids.filter((i) => seen.get(i)!.status === "ENABLED"), seen).catch((e) => logger.warn({ err: (e as Error).message }, "account health check failed"));
-    logger.info({ ws: workspaceId, checked: ids.length, newlySuspended: fresh.length, logged: log.length }, "Account status checked");
+    // Priority list of the Appeals tab: spend (90 days) + websites of a few suspended accounts per check.
+    const facts = await refreshSuspendedFacts(workspaceId).catch((e) => { logger.warn({ err: (e as Error).message }, "appeal facts failed"); return 0; });
+    logger.info({ ws: workspaceId, checked: ids.length, newlySuspended: fresh.length, logged: log.length, appealFacts: facts }, "Account status checked");
     return { checked: ids.length };
   } finally { running.delete(workspaceId); }
 }

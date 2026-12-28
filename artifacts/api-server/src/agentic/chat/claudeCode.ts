@@ -335,3 +335,25 @@ export async function runBrainWork(cc: CcIdentity, onProgress: (step: string) =>
   logger.info({ actor: cc.actorId, submitted, accepted }, "factory brain work done");
   return { submitted, accepted, text };
 }
+
+/**
+ * One question to Claude Code, no tools and no connector (text in, text out), for panel features that need the AI on
+ * facts the server already collected (e.g. the appeal helper). Runs as the person, else the workspace owner.
+ * Returns null when Claude Code is not available for them (the caller then uses the saved AI keys).
+ */
+export async function claudeOnce(people: { actorId: string; email: string }[], system: string, prompt: string, timeoutMs = 8 * 60_000): Promise<string | null> {
+  for (const p of people) {
+    const id = await ccIdentity(p).catch(() => null);
+    if (!id) continue;
+    let result: any = null;
+    try {
+      await run(["-p", "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--disallowedTools", "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Read,Glob,Grep,Task", "--append-system-prompt", system],
+        prompt, (e) => { if (e.type === "result") result = e; }, await childEnv(id, ""), timeoutMs, await personDir(p.actorId));
+    } catch (e) {
+      logger.warn({ err: (e as Error).message.slice(0, 300) }, "claudeOnce failed");
+      continue;
+    }
+    if (result && !result.is_error && result.result) return String(result.result);
+  }
+  return null;
+}

@@ -9,6 +9,7 @@ import { processJob } from "../agentic/pipeline.js";
 import { ccIdentity, runBrainWork } from "../agentic/chat/claudeCode.js";
 import { autoBrainRuns, autoBrainStatus } from "../agentic/autoBrain.js";
 import { accountLogFor, accountStatusFor, checkWorkspace } from "../agentic/accountHealth.js";
+import { appealDetail, appealsFor, markAppeal, startAppeal } from "../agentic/appeals.js";
 import { accountSeries, periodSummary, watchItems, watchedAccounts, WATCH_LIMIT } from "../agentic/perfWatch.js";
 import { callTool } from "../agentic/toolBridge.js";
 import { listWorkspaceAccounts } from "../agentic/chat/scope.js";
@@ -542,6 +543,31 @@ router.get("/account-status", async (req, res) => {
 router.get("/account-status/log", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
   res.json(await accountLogFor(user.id, user.actorId, String(req.query.from ?? ""), String(req.query.to ?? "")));
+});
+// Appeal helper: priority list + counts, prepare (study + report + draft), detail, mark sent / rejected / note.
+router.get("/account-status/appeals", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  res.json(await appealsFor(user.id, user.actorId, String(req.query.from ?? ""), String(req.query.to ?? "")));
+});
+router.post("/account-status/appeals", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const [me] = await db.select({ email: users.email }).from(users).where(eq(users.id, user.actorId)).limit(1);
+  const r = await startAppeal(user.id, { actorId: user.actorId, email: me?.email ?? "" }, String(req.body?.accountId ?? ""), String(req.body?.reasonText ?? ""));
+  if (r.error) { res.status(400).json({ error: r.error }); return; }
+  res.json(r);
+});
+router.get("/account-status/appeals/:id", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const d = await appealDetail(user.id, user.actorId, Number(req.params.id));
+  if (!d) { res.status(404).json({ error: "Appeal not found" }); return; }
+  res.json(d);
+});
+router.post("/account-status/appeals/:id/mark", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const [me] = await db.select({ email: users.email }).from(users).where(eq(users.id, user.actorId)).limit(1);
+  const r = await markAppeal(user.id, { actorId: user.actorId, email: me?.email ?? "" }, Number(req.params.id), String(req.body?.status ?? ""), req.body?.note);
+  if (r.error) { res.status(400).json({ error: r.error }); return; }
+  res.json({ ok: true, ...(await appealDetail(user.id, user.actorId, Number(req.params.id))) });
 });
 router.post("/account-status/check", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;

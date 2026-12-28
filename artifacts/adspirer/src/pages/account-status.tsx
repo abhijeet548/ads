@@ -4,6 +4,7 @@ import { ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { AccountAppeals } from "@/components/account-appeals";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 
@@ -184,6 +185,7 @@ export default function AccountStatusPage() {
             <TabsList className="h-auto flex-wrap justify-start">
               <TabsTrigger value="log">Change log</TabsTrigger>
               <TabsTrigger value="all">All accounts</TabsTrigger>
+              <TabsTrigger value="appeals">Appeals</TabsTrigger>
               <TabsTrigger value="use">In use &amp; health</TabsTrigger>
             </TabsList>
             <TabsContent value="log" className="pt-3"><ChangeLog mcc={sel} /></TabsContent>
@@ -210,6 +212,7 @@ export default function AccountStatusPage() {
               )}
               <AllAccounts rows={all.filter((a) => inMcc(sel, a))} mccLabel={sel === "all" ? "all-mccs" : (mccs.find((m) => m.id === sel)?.name ?? sel)} />
             </TabsContent>
+            <TabsContent value="appeals" className="pt-3"><AccountAppeals mcc={sel} /></TabsContent>
             <TabsContent value="use" className="space-y-6 pt-3">
           <section className="space-y-2">
             <h2 className="text-base font-semibold">Accounts with campaigns in the panel</h2>

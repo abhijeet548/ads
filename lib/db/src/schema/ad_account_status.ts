@@ -1,4 +1,4 @@
-import { pgTable, varchar, timestamp, primaryKey, boolean, serial, index, jsonb, text } from "drizzle-orm/pg-core";
+import { pgTable, varchar, timestamp, primaryKey, boolean, serial, index, jsonb, text, doublePrecision } from "drizzle-orm/pg-core";
 
 /** Ad account status per workspace (active / suspended / cancelled / closed / no longer seen in its MCC), refreshed every hour (agentic/accountHealth.ts). */
 export const adAccountStatus = pgTable("ad_account_status", {
@@ -18,7 +18,39 @@ export const adAccountStatus = pgTable("ad_account_status", {
   /** Tracking + disapproved ads of active accounts with campaigns in the panel (accountHealth.ts). */
   health: jsonb("health"),
   healthAt: timestamp("health_at"),
+  /** Appeals priority list (agentic/appeals.ts): spend in the last 90 days (account currency) + the ads' websites. */
+  spend90: doublePrecision("spend90"),
+  currency: varchar("currency", { length: 8 }),
+  domains: jsonb("domains"),
+  factsAt: timestamp("facts_at"),
+  /** Why Google would not let us read it (e.g. "can't be accessed … deactivated"). */
+  factsError: text("facts_error"),
 }, (t) => [primaryKey({ columns: [t.workspaceId, t.platform, t.accountId] })]);
+
+/** Appeal helper (agentic/appeals.ts): one row per prepared appeal; outcome set by the hourly status check. */
+export const accountAppeals = pgTable("account_appeals", {
+  id: serial("id").primaryKey(),
+  workspaceId: varchar("workspace_id", { length: 36 }).notNull(),
+  platform: varchar("platform", { length: 30 }).notNull().default("google_ads"),
+  accountId: varchar("account_id", { length: 40 }).notNull(),
+  name: varchar("name", { length: 300 }),
+  managerId: varchar("manager_id", { length: 40 }),
+  reasonText: text("reason_text").notNull(),
+  reasonType: varchar("reason_type", { length: 30 }).notNull(),
+  status: varchar("status", { length: 20 }).notNull().default("preparing"),
+  evidence: jsonb("evidence"),
+  report: jsonb("report"),
+  draft: text("draft"),
+  error: text("error"),
+  notes: text("notes"),
+  createdBy: varchar("created_by", { length: 255 }),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  preparedAt: timestamp("prepared_at"),
+  sentBy: varchar("sent_by", { length: 255 }),
+  sentAt: timestamp("sent_at"),
+  outcomeAt: timestamp("outcome_at"),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (t) => [index("account_appeals_ws_idx").on(t.workspaceId, t.accountId, t.id.desc())]);
 
 /** Every status change seen between two checks (suspended, active again, closed, NEW in an MCC, REMOVED = no longer seen in its MCC). */
 export const adAccountStatusLog = pgTable("ad_account_status_log", {

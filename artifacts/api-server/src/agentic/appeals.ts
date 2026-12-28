@@ -155,6 +155,7 @@ async function collectEvidence(workspaceId: string, accountId: string, managerId
   ]);
   const c = cust[0]?.customer;
   if (c) add({ kind: "account", source: `Account ${accountId}`, text: `Name "${c.descriptiveName ?? ""}", currency ${c.currencyCode ?? "?"}, time zone ${c.timeZone ?? "?"}, status ${c.status}` });
+  else add({ kind: "account", source: `Account ${accountId}`, text: `Google does not let the panel read this account: ${problems.find((p) => p.startsWith("account"))?.replace(/^account: /, "") ?? "no answer"}. Status in the MCC list: suspended.` });
 
   // Ads: policy problems first (each its own proof), then a sample of ad texts (max 12) so the AI sees the claims.
   const urls = new Set<string>();

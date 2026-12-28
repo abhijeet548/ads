@@ -69,7 +69,7 @@ const NAV_GROUPS: NavGroup[] = [
       { name: "Ads Assistant", href: "/chat", info: "Talk to the AI: make, change or optimise campaigns, ask about results. Attach photos, videos, PDFs or Excel." },
       { name: "Campaigns", href: "/factory", info: "Everything the AI built or manages: what needs you, what is being built, what is live" },
       { name: "Performance", href: "/dashboard", info: "Spend, clicks and leads across your ad accounts" },
-      { name: "Account status", href: "/account-status", info: "Which Google Ads accounts are suspended, cancelled or closed, and when that changed" },
+      { name: "Account status", href: "/account-status", info: "Active, suspended, cancelled Google Ads accounts per MCC, and a dated + timed log of every change (today, last 7 days, any dates)" },
       { name: "Library", href: "/library", info: "Photos, videos and files for ads, by project. Attach new ones right in the chat." },
     ],
   },

@@ -8,7 +8,7 @@ import { actorOf } from "../lib/team.js";
 import { processJob } from "../agentic/pipeline.js";
 import { ccIdentity, runBrainWork } from "../agentic/chat/claudeCode.js";
 import { autoBrainRuns, autoBrainStatus } from "../agentic/autoBrain.js";
-import { accountStatusFor, checkWorkspace } from "../agentic/accountHealth.js";
+import { accountLogFor, accountStatusFor, checkWorkspace } from "../agentic/accountHealth.js";
 import { accountSeries, periodSummary, watchItems, watchedAccounts, WATCH_LIMIT } from "../agentic/perfWatch.js";
 import { callTool } from "../agentic/toolBridge.js";
 import { listWorkspaceAccounts } from "../agentic/chat/scope.js";
@@ -538,6 +538,10 @@ router.post("/brain/work", async (req, res) => {
 router.get("/account-status", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
   res.json(await accountStatusFor(user.id, user.actorId));
+});
+router.get("/account-status/log", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  res.json(await accountLogFor(user.id, user.actorId, String(req.query.from ?? ""), String(req.query.to ?? "")));
 });
 router.post("/account-status/check", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;

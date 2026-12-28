@@ -10,13 +10,15 @@ import { callTool } from "./toolBridge.js";
 /**
  * Ad account status (suspended / cancelled / closed), for every account the workspace's Google login can reach.
  * One customer_client query per manager account gives the status of all its client accounts (fast: no per-account calls).
- * Checked every 6 hours and on "Check now". "In use" = the account has campaigns in the panel: those come first,
+ * Status checked every hour (so the log says when, to the hour) and on "Check now"; account health every 6 hours. "In use" = the account has campaigns in the panel: those come first,
  * show in the bell and send one email when they become suspended. Members see only accounts they may use.
  */
-const EVERY_MS = 6 * 3600_000;
+const EVERY_MS = 3600_000;          // status (one cheap call per manager account)
+const HEALTH_EVERY_MS = 6 * 3600_000; // tracking / policy health (a few calls per in-use account)
 const API = "https://googleads.googleapis.com/v26";
 export const STATUS_WORDS: Record<string, string> = {
   SUSPENDED: "Suspended by Google", CANCELED: "Cancelled (closed)", CLOSED: "Closed", ENABLED: "Active",
+  NEW: "New in the MCC", REMOVED: "Removed from the MCC",
 };
 let started = false;
 const running = new Set<string>();
@@ -41,6 +43,9 @@ export async function ensureAccountStatusTable() {
     CREATE INDEX IF NOT EXISTS ad_account_status_log_ws_idx ON ad_account_status_log (workspace_id, seen_at DESC);
     ALTER TABLE ad_account_status ADD COLUMN IF NOT EXISTS health JSONB;
     ALTER TABLE ad_account_status ADD COLUMN IF NOT EXISTS health_at TIMESTAMP;
+    ALTER TABLE ad_account_status ADD COLUMN IF NOT EXISTS manager_name VARCHAR(300);
+    ALTER TABLE ad_account_status_log ADD COLUMN IF NOT EXISTS manager_id VARCHAR(40);
+    ALTER TABLE ad_account_status_log ADD COLUMN IF NOT EXISTS manager_name VARCHAR(300);
   `);
 }
 
@@ -48,7 +53,7 @@ export function startAccountHealth() {
   if (started) return;
   started = true;
   void ensureAccountStatusTable().then(() => checkAllWorkspaces()).catch((e) => logger.error({ err: e }, "account status start"));
-  setInterval(() => void checkAllWorkspaces(), 30 * 60_000).unref();   // each workspace is re-checked when 6 h old
+  setInterval(() => void checkAllWorkspaces(), 10 * 60_000).unref();   // each workspace is re-checked when 1 h old
 }
 
 async function checkAllWorkspaces() {
@@ -79,7 +84,9 @@ export async function checkWorkspace(workspaceId: string, manual = false): Promi
     const tok = await getFreshGoogleAccessToken(rows[0]);
     if (!tok) return { checked: 0, error: "The Google login needs a reconnect (Ad accounts page)." };
     const H = (login: string) => ({ Authorization: `Bearer ${tok}`, "developer-token": process.env.GOOGLE_ADS_DEVELOPER_TOKEN ?? "", "Content-Type": "application/json", "login-customer-id": login });
-    const top: { id: string; isManager?: boolean }[] = (rows[0].metadata?.customerAccounts ?? []).map((a: any) => ({ id: String(a.id).replace(/-/g, ""), isManager: !!a.isManager }));
+    const top: { id: string; isManager?: boolean; name?: string }[] = (rows[0].metadata?.customerAccounts ?? []).map((a: any) => ({ id: String(a.id).replace(/-/g, ""), isManager: !!a.isManager, name: a.name ?? undefined }));
+    const mgrName = new Map(top.map((t) => [t.id, t.name ?? null]));
+    const readOk = new Set<string>(); // managers Google answered this time (only their missing accounts count as removed)
     const seen = new Map<string, { name: string | null; status: string; manager: string }>();
     for (const t of top) {
       const query = t.isManager
@@ -87,6 +94,7 @@ export async function checkWorkspace(workspaceId: string, manual = false): Promi
         : "SELECT customer.id, customer.descriptive_name, customer.status FROM customer";
       const r = await fetch(`${API}/customers/${t.id}/googleAds:search`, { method: "POST", headers: H(t.id), body: JSON.stringify({ query }) }).then((x) => x.json()).catch(() => null) as any;
       if (!r || r.error) { logger.warn({ id: t.id, err: JSON.stringify(r?.error ?? "no answer").slice(0, 200) }, "account status: manager not readable"); continue; }
+      readOk.add(t.id);
       for (const x of r.results ?? []) {
         const c = x.customerClient ?? x.customer;
         if (!c || c.manager) continue;   // manager accounts run no campaigns
@@ -96,7 +104,7 @@ export async function checkWorkspace(workspaceId: string, manual = false): Promi
       }
     }
     if (!seen.size) return { checked: 0, error: "Google gave no account list (check the Google login on the Ad accounts page)." };
-    const { rows: prev } = await pool.query<{ account_id: string; status: string; checked_at: Date }>(`SELECT account_id, status, checked_at FROM ad_account_status WHERE workspace_id = $1 AND platform = 'google_ads'`, [workspaceId]);
+    const { rows: prev } = await pool.query<{ account_id: string; status: string; checked_at: Date; name: string | null; manager_id: string | null }>(`SELECT account_id, status, checked_at, name, manager_id FROM ad_account_status WHERE workspace_id = $1 AND platform = 'google_ads'`, [workspaceId]);
     const before = new Map(prev.map((p) => [p.account_id, p.status]));
     const lastCheck = new Map(prev.map((p) => [p.account_id, p.checked_at]));
     const ids = [...seen.keys()];
@@ -105,23 +113,40 @@ export async function checkWorkspace(workspaceId: string, manual = false): Promi
        SELECT $1, 'google_ads', a.id, a.name, a.status, a.manager, NOW(), NOW()
        FROM UNNEST($2::text[], $3::text[], $4::text[], $5::text[]) AS a(id, name, status, manager)
        ON CONFLICT (workspace_id, platform, account_id) DO UPDATE SET name = EXCLUDED.name, manager_id = EXCLUDED.manager_id, checked_at = NOW(),
+         manager_name = NULL,
          changed_at = CASE WHEN ad_account_status.status <> EXCLUDED.status THEN NOW() ELSE ad_account_status.changed_at END,
          since_first_check = CASE WHEN ad_account_status.status <> EXCLUDED.status THEN FALSE ELSE ad_account_status.since_first_check END,
          status = EXCLUDED.status`,
       [workspaceId, ids, ids.map((i) => seen.get(i)!.name), ids.map((i) => seen.get(i)!.status), ids.map((i) => seen.get(i)!.manager)]);
-    // History: every status change seen between two checks (the first check only records what is there).
-    const changed = ids.filter((i) => before.has(i) && before.get(i) !== seen.get(i)!.status);
-    if (changed.length) await pool.query(
-      `INSERT INTO ad_account_status_log (workspace_id, platform, account_id, name, from_status, to_status, prev_check_at)
-       SELECT $1, 'google_ads', a.id, a.name, a.f, a.t, a.p FROM UNNEST($2::text[], $3::text[], $4::text[], $5::text[], $6::timestamp[]) AS a(id, name, f, t, p)`,
-      [workspaceId, changed, changed.map((i) => seen.get(i)!.name), changed.map((i) => before.get(i)!), changed.map((i) => seen.get(i)!.status), changed.map((i) => lastCheck.get(i) ?? null)]);
+    await pool.query(`UPDATE ad_account_status s SET manager_name = m.n FROM UNNEST($2::text[], $3::text[]) AS m(id, n) WHERE s.workspace_id = $1 AND s.manager_id = m.id`,
+      [workspaceId, [...mgrName.keys()], [...mgrName.values()].map((n) => n ?? "")]);
+    // History: every status change seen between two checks (the first check only records what is there),
+    // accounts new in an MCC, and accounts gone from an MCC that answered (unlinked / moved out).
+    const prevCheck = prev.reduce<Date | null>((m, r) => (!m || r.checked_at > m ? r.checked_at : m), null);
+    const log: { id: string; name: string | null; f: string; t: string; p: Date | null; mgr: string | null }[] = [];
+    for (const i of ids) {
+      const now = seen.get(i)!;
+      if (before.has(i) && before.get(i) !== now.status) log.push({ id: i, name: now.name, f: before.get(i)!, t: now.status, p: lastCheck.get(i) ?? null, mgr: now.manager });
+      else if (!before.has(i) && prev.length) log.push({ id: i, name: now.name, f: "NEW", t: now.status, p: prevCheck, mgr: now.manager });
+    }
+    const gone = prev.filter((r) => !seen.has(r.account_id) && r.status !== "REMOVED" && r.manager_id && readOk.has(r.manager_id));
+    for (const r of gone) log.push({ id: r.account_id, name: r.name, f: r.status, t: "REMOVED", p: r.checked_at, mgr: r.manager_id });
+    if (gone.length) await pool.query(`UPDATE ad_account_status SET status = 'REMOVED', changed_at = NOW(), since_first_check = FALSE, checked_at = NOW() WHERE workspace_id = $1 AND platform = 'google_ads' AND account_id = ANY($2::text[])`,
+      [workspaceId, gone.map((r) => r.account_id)]);
+    const changed = log.filter((l) => l.f !== "NEW" && l.t !== "REMOVED").map((l) => l.id);
+    if (log.length) await pool.query(
+      `INSERT INTO ad_account_status_log (workspace_id, platform, account_id, name, from_status, to_status, prev_check_at, manager_id, manager_name)
+       SELECT $1, 'google_ads', a.id, a.name, a.f, a.t, a.p, a.m, NULLIF(a.mn, '') FROM UNNEST($2::text[], $3::text[], $4::text[], $5::text[], $6::timestamp[], $7::text[], $8::text[]) AS a(id, name, f, t, p, m, mn)`,
+      [workspaceId, log.map((l) => l.id), log.map((l) => l.name), log.map((l) => l.f), log.map((l) => l.t), log.map((l) => l.p), log.map((l) => l.mgr), log.map((l) => (l.mgr && mgrName.get(l.mgr)) || "")]);
     // Newly suspended / active again, for accounts that have campaigns in the panel: one email to the owner and members who may use them.
     const fresh = changed.filter((i) => seen.get(i)!.status === "SUSPENDED");
     const back = changed.filter((i) => seen.get(i)!.status === "ENABLED" && before.get(i) === "SUSPENDED");
     if (fresh.length) await alertAccounts(workspaceId, fresh, seen, "suspended");
     if (back.length) await alertAccounts(workspaceId, back, seen, "active");
-    await checkHealth(workspaceId, ids.filter((i) => seen.get(i)!.status === "ENABLED"), seen).catch((e) => logger.warn({ err: (e as Error).message }, "account health check failed"));
-    logger.info({ ws: workspaceId, checked: ids.length, newlySuspended: fresh.length }, "Account status checked");
+    const { rows: hl } = await pool.query<{ last: Date | null }>(`SELECT MAX(health_at) AS last FROM ad_account_status WHERE workspace_id = $1`, [workspaceId]);
+    if (manual || !hl[0]?.last || Date.now() - new Date(hl[0].last).getTime() > HEALTH_EVERY_MS - 5 * 60_000)
+      await checkHealth(workspaceId, ids.filter((i) => seen.get(i)!.status === "ENABLED"), seen).catch((e) => logger.warn({ err: (e as Error).message }, "account health check failed"));
+    logger.info({ ws: workspaceId, checked: ids.length, newlySuspended: fresh.length, logged: log.length }, "Account status checked");
     return { checked: ids.length };
   } finally { running.delete(workspaceId); }
 }
@@ -192,21 +217,23 @@ async function alertAccounts(workspaceId: string, ids: string[], seen: Map<strin
 }
 
 export type AccountStatusRow = { platform: string; accountId: string; name: string | null; status: string; statusWords: string; changedAt: string; inUse: boolean;
-  sinceFirstCheck: boolean };
+  sinceFirstCheck: boolean; managerId?: string | null; managerName?: string | null; checkedAt?: string };
 
 /** What a person sees: problem accounts they may use, in-use ones first. */
 export async function accountStatusFor(workspaceId: string, actorId: string) {
   const access = await accessOf(actorId);
   const [{ rows }, used] = await Promise.all([
-    pool.query<{ platform: string; account_id: string; name: string | null; status: string; changed_at: Date; checked_at: Date; since_first_check: boolean }>(
-      `SELECT platform, account_id, name, status, changed_at, checked_at, since_first_check FROM ad_account_status WHERE workspace_id = $1`, [workspaceId]),
+    pool.query<{ platform: string; account_id: string; name: string | null; status: string; changed_at: Date; checked_at: Date; since_first_check: boolean; manager_id: string | null; manager_name: string | null }>(
+      `SELECT platform, account_id, name, status, changed_at, checked_at, since_first_check, manager_id, manager_name FROM ad_account_status WHERE workspace_id = $1`, [workspaceId]),
     inUseIds(workspaceId),
   ]);
-  const allowed = rows.filter((r) => access.full || (platformAllowed(access, r.platform) && accountAllowed(access, r.platform, r.account_id)));
+  const visible = rows.filter((r) => access.full || (platformAllowed(access, r.platform) && accountAllowed(access, r.platform, r.account_id)));
+  // Accounts gone from their MCC stay only in the full list and the log.
+  const allowed = visible.filter((r) => r.status !== "REMOVED");
   const toRow = (r: (typeof rows)[number]): AccountStatusRow => ({
     platform: r.platform, accountId: r.account_id, name: r.name, status: r.status, statusWords: STATUS_WORDS[r.status] ?? r.status,
     changedAt: r.changed_at.toISOString(), inUse: used.has(r.account_id),
-    sinceFirstCheck: r.since_first_check,
+    sinceFirstCheck: r.since_first_check, managerId: r.manager_id, managerName: r.manager_name, checkedAt: r.checked_at.toISOString(),
   });
   const ok = (platform: string, id: string) => access.full || (platformAllowed(access, platform) && accountAllowed(access, platform, id));
   const { rows: log } = await pool.query<{ platform: string; account_id: string; name: string | null; from_status: string; to_status: string; seen_at: Date; prev_check_at: Date | null }>(
@@ -233,6 +260,41 @@ export async function accountStatusFor(workspaceId: string, actorId: string) {
     otherProblems: problems.filter((r) => !r.inUse),
     history,
     health,
+    /** Every account (active too), for the "All accounts" list. */
+    accounts: visible.map(toRow).sort((a, b) => b.changedAt.localeCompare(a.changedAt)),
   };
+}
+
+/** Change log for a period (date + time seen, MCC), with counts per kind. Each person sees the accounts they may use. */
+export const LOG_KINDS = ["suspended", "reactivated", "cancelled", "new", "removed", "other"] as const;
+export function logKind(from: string, to: string): (typeof LOG_KINDS)[number] {
+  if (from === "NEW") return "new";
+  if (to === "REMOVED") return "removed";
+  if (to === "SUSPENDED") return "suspended";
+  if (to === "ENABLED" && from === "SUSPENDED") return "reactivated";
+  if (to === "CANCELED" || to === "CLOSED") return "cancelled";
+  return "other";
+}
+export async function accountLogFor(workspaceId: string, actorId: string, fromIso?: string, toIso?: string) {
+  const access = await accessOf(actorId);
+  const from = fromIso && !isNaN(Date.parse(fromIso)) ? new Date(fromIso) : new Date(Date.now() - 7 * 86400_000);
+  const to = toIso && !isNaN(Date.parse(toIso)) ? new Date(toIso) : new Date();
+  const [{ rows }, used, { rows: first }] = await Promise.all([
+    pool.query<{ platform: string; account_id: string; name: string | null; from_status: string; to_status: string; seen_at: Date; prev_check_at: Date | null; manager_id: string | null; manager_name: string | null }>(
+      `SELECT l.platform, l.account_id, COALESCE(l.name, s.name) AS name, l.from_status, l.to_status, l.seen_at, l.prev_check_at, COALESCE(l.manager_id, s.manager_id) AS manager_id,
+         COALESCE(l.manager_name, s.manager_name) AS manager_name
+       FROM ad_account_status_log l LEFT JOIN ad_account_status s ON s.workspace_id = l.workspace_id AND s.platform = l.platform AND s.account_id = l.account_id
+       WHERE l.workspace_id = $1 AND l.seen_at >= $2 AND l.seen_at < $3 ORDER BY l.seen_at DESC LIMIT 5000`, [workspaceId, from, to]),
+    inUseIds(workspaceId),
+    pool.query<{ first: Date | null }>(`SELECT MIN(seen_at) AS first FROM ad_account_status_log WHERE workspace_id = $1`, [workspaceId]),
+  ]);
+  const ok = (platform: string, id: string) => access.full || (platformAllowed(access, platform) && accountAllowed(access, platform, id));
+  const items = rows.filter((l) => ok(l.platform, l.account_id)).map((l) => ({
+    platform: l.platform, accountId: l.account_id, name: l.name, managerId: l.manager_id, managerName: l.manager_name,
+    from: STATUS_WORDS[l.from_status] ?? l.from_status, to: STATUS_WORDS[l.to_status] ?? l.to_status, fromStatus: l.from_status, toStatus: l.to_status,
+    kind: logKind(l.from_status, l.to_status), seenAt: l.seen_at.toISOString(), prevCheckAt: l.prev_check_at?.toISOString() ?? null, inUse: used.has(l.account_id),
+  }));
+  const counts = Object.fromEntries(LOG_KINDS.map((k) => [k, items.filter((i) => i.kind === k).length]));
+  return { from: from.toISOString(), to: to.toISOString(), items, counts, logStartsAt: first[0]?.first?.toISOString() ?? null };
 }
 

@@ -6,6 +6,7 @@ import "./lib/loadEnv.js";
 import { loadCredentials } from "./lib/loadCredentials.js";
 import { runMigrations } from "./lib/migrations.js";
 import { seedDefaultPlaybooks } from "./agentic/playbooks/store.js";
+import { syncTeamSettings } from "./agentic/settings.js";
 import { seedKnowledge } from "./agentic/knowledge/store.js";
 import { startWorkers, stopWorkers } from "./agentic/worker.js";
 import { logger } from "./lib/logger.js";
@@ -14,6 +15,8 @@ async function main() {
   await loadCredentials();
   await runMigrations();
   await seedDefaultPlaybooks();
+  // The team's settings (Campaigns → Settings → Team settings) on top of the new default versions.
+  await syncTeamSettings({ rematerialize: true }).catch((err) => logger.warn({ err }, "Team settings not applied"));
   await seedKnowledge();
   startWorkers();
   const stop = () => { stopWorkers(); setTimeout(() => process.exit(0), 3000); };

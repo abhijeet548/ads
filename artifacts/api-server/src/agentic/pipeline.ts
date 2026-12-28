@@ -6,6 +6,7 @@ import { and, eq, ne } from "drizzle-orm";
 import { randomUUID } from "crypto";
 import { enqueue, type Job } from "./queue.js";
 import { getPlaybookById } from "./playbooks/store.js";
+import { syncTeamSettings } from "./settings.js";
 import { BriefSchema, fillBriefAliases, type Brief, type Entities, type PlaybookDefinition, type Stage } from "./types.js";
 import { runStrategist, type Strategy } from "./agents/strategist.js";
 import { addPageFacts, runResearch, type Research } from "./agents/researcher.js";
@@ -89,6 +90,8 @@ export async function processJob(job: Job): Promise<void> {
   if (job.stage === "optimize" && !(run.status === "live" || (["awaiting_brain", "running"].includes(run.status) && run.stage === "optimize"))) return;
   if (job.stage === "sync" && !(run.status === "live" || (run.status === "awaiting_review" && !CHANGE_KINDS.has(run.kind)))) return;
 
+  // The team's shared lists (negatives, places, builders) as saved in Team settings, also in a separate worker process.
+  await syncTeamSettings().catch(() => {});
   const playbook = await getPlaybookById(run.playbookId);
   if (!playbook) throw new FatalRunError(`Playbook ${run.playbookId} missing`);
   const def = playbook.definition as PlaybookDefinition;

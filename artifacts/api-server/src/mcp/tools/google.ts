@@ -13,7 +13,7 @@ import { accountCurrency } from "../currency.js";
 
 /** Google Ads API version. v20 was sunset June 2026; keep this current (see docs/AGENTIC_ENGINE.md). */
 /** Demand Gen button texts Google accepts; anything else is mapped to the nearest one, or left out (automatic). */
-const DG_CTAS = ["Learn more", "Book now", "Contact us", "Get quote", "Apply now", "Sign up", "Download", "Shop now", "Subscribe", "See more", "Visit site", "Get offer", "Call now", "Order now", "Start now", "Watch more"];
+export const DG_CTAS = ["Learn more", "Book now", "Contact us", "Get quote", "Apply now", "Sign up", "Download", "Shop now", "Subscribe", "See more", "Visit site", "Get offer", "Call now", "Order now", "Start now", "Watch more"];
 export function demandGenCta(text?: string): string | undefined {
   const t = (text ?? "").trim().toLowerCase();
   if (!t) return undefined;

@@ -19,6 +19,9 @@ import { db, pool, agentBatches, agentRuns, agentRunEvents, agentApprovals, agen
 import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { requireSession, getSessionUser } from "../middlewares/sessionAuth.js";
 import { isAdminUser } from "../middlewares/adminOnly.js";
+import { compare } from "bcryptjs";
+import { users } from "@workspace/db";
+import { readSettings, resetSettings, saveSettings } from "../agentic/settings.js";
 import { encryptToken } from "../lib/tokenCrypto.js";
 import { BriefSchema, type Brief, type PlaybookDefinition, type Stage } from "../agentic/types.js";
 import { enqueue, enqueueMany, cancelRunJobs, queueStats } from "../agentic/queue.js";
@@ -87,8 +90,8 @@ router.get("/playbooks/:key", async (req, res) => {
 });
 
 router.put("/playbooks/:key", async (req, res) => {
-  const user = await userOr401(req, res); if (!user) return;
-  if (user.role === "member") { res.status(403).json({ error: "Only the owner or a reviewer can change trainer playbooks." }); return; }
+  // Like Team settings: only the admin, with the password typed again.
+  const user = await adminWithPassword(req, res); if (!user) return;
   const definition = req.body?.definition as PlaybookDefinition;
   const errors = checkPlaybookDefinition(definition);
   if (errors.length) { res.status(400).json({ error: "Invalid playbook", details: errors }); return; }
@@ -102,10 +105,44 @@ router.put("/playbooks/:key", async (req, res) => {
 
 /** Reset to system default by deactivating the user's own versions. */
 router.delete("/playbooks/:key", async (req, res) => {
-  const user = await userOr401(req, res); if (!user) return;
+  const user = await adminWithPassword(req, res); if (!user) return;
   await db.update(agentPlaybooks).set({ isActive: false })
     .where(and(eq(agentPlaybooks.key, req.params.key), eq(agentPlaybooks.ownerUserId, user.id)));
   res.json({ ok: true });
+});
+
+// ─────────────── Team settings (plain-words editor over playbooks + team lists) ───────────────
+
+/** Saving / resetting team settings: only the owner or an admin, with their own password typed again. */
+async function adminWithPassword(req: Request, res: Response) {
+  const user = await userOr401(req, res); if (!user) return null;
+  if (user.role !== "owner" && !(await isAdminUser(user.actorId))) { res.status(403).json({ error: "Only the admin can change team settings." }); return null; }
+  const password = typeof req.body?.password === "string" ? req.body.password : "";
+  if (!password) { res.status(400).json({ error: "Type your admin password to confirm." }); return null; }
+  const [me] = await db.select({ passwordHash: users.passwordHash, email: users.email }).from(users).where(eq(users.id, user.actorId)).limit(1);
+  if (!me?.passwordHash) { res.status(400).json({ error: "Your login has no password (Google sign-in). Set a password on your profile first." }); return null; }
+  if (!(await compare(password, me.passwordHash))) { res.status(403).json({ error: "Wrong password. Nothing was changed." }); return null; }
+  return { ...user, email: me.email };
+}
+
+router.get("/team-settings", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const canEdit = user.role === "owner" || (await isAdminUser(user.actorId));
+  res.json({ ...(await readSettings(user.id)), canEdit });
+});
+
+router.put("/team-settings", async (req, res) => {
+  const user = await adminWithPassword(req, res); if (!user) return;
+  const r = await saveSettings(user.id, user.email, (req.body?.values ?? {}) as Record<string, unknown>);
+  if (!r.saved && r.errors.length) { res.status(400).json({ error: r.errors.join(" · ") }); return; }
+  res.json({ ...r, ...(await readSettings(user.id)) });
+});
+
+router.post("/team-settings/reset", async (req, res) => {
+  const user = await adminWithPassword(req, res); if (!user) return;
+  const ids = Array.isArray(req.body?.ids) ? (req.body.ids as unknown[]).map(String) : undefined;
+  const r = await resetSettings(user.id, user.email, ids);
+  res.json({ ...r, ...(await readSettings(user.id)) });
 });
 
 // ─────────────── Batches (bulk creation) ───────────────

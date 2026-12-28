@@ -4,6 +4,7 @@ import { logger } from "./lib/logger.js";
 import { runMigrations } from "./lib/migrations.js";
 import { seedAdminUsers, seedDemoData } from "./lib/seed.js";
 import { seedDefaultPlaybooks } from "./agentic/playbooks/store.js";
+import { syncTeamSettings } from "./agentic/settings.js";
 import { seedKnowledge } from "./agentic/knowledge/store.js";
 import { startWorkers } from "./agentic/worker.js";
 
@@ -20,6 +21,8 @@ async function main() {
   await seedAdminUsers();
   await seedDemoData();
   await seedDefaultPlaybooks();
+  // The team's settings (Campaigns → Settings → Team settings) on top of the new default versions.
+  await syncTeamSettings({ rematerialize: true }).catch((err) => logger.warn({ err }, "Team settings not applied"));
   await seedKnowledge();
   const { default: app } = await import("./app.js");
   // Only nginx (same server) talks to the app; never expose it on the public interface.

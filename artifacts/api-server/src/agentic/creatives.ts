@@ -126,17 +126,17 @@ async function buildBlock(f: CreativeFacts, maxW: number, u: number, gold: strin
   const name = await fitLines(f.project.toUpperCase(), SERIF, Math.round(u * 1.7), Math.round(u * 0.9), maxW, f.project.length > 22 ? 3 : 2, { bold: true });
   items.push({ kind: "text", ...name, family: SERIF, bold: true, fill: "url(#gold)", gapBefore: 0 });
   if (f.city) {
-    const c = await fitLines(f.city.toUpperCase(), SANS, Math.round(u * 0.42), Math.round(u * 0.3), maxW, 1, { spacing: 0.32 });
+    const c = await fitLines(f.city.toUpperCase(), SANS, Math.round(u * 0.5), Math.round(u * 0.36), maxW, 1, { spacing: 0.32 });
     items.push({ kind: "text", ...c, family: SANS, spacing: 0.32, fill: "#ffffff", gapBefore: u * 0.35 });
   }
   if (f.builder) {
-    const b = await fitLines(`by ${f.builder}`, SERIF, Math.round(u * 0.42), Math.round(u * 0.3), maxW, 1, { italic: true });
+    const b = await fitLines(`by ${f.builder}`, SERIF, Math.round(u * 0.5), Math.round(u * 0.36), maxW, 1, { italic: true });
     items.push({ kind: "text", ...b, family: SERIF, italic: true, fill: gold, gapBefore: u * 0.22 });
   }
   items.push({ kind: "rule", width: Math.min(maxW, u * 6), gapBefore: u * 0.45 });
   if (f.place) {
     const pinW = u * 0.62;
-    const p = await fitLines(f.place, SERIF, Math.round(u * 0.5), Math.round(u * 0.34), maxW - pinW, 2);
+    const p = await fitLines(f.place, SERIF, Math.round(u * 0.58), Math.round(u * 0.4), maxW - pinW, 2);
     items.push({ kind: "text", ...p, family: SERIF, fill: "#ffffff", gapBefore: u * 0.45, pin: true });
     items.push({ kind: "rule", width: Math.min(maxW, u * 6), gapBefore: u * 0.45 });
   }
@@ -148,7 +148,7 @@ async function buildBlock(f: CreativeFacts, maxW: number, u: number, gold: strin
   const label = f.priceValue ? "STARTING PRICE" : "PRICE";
   const value = f.priceValue ?? "On Request";
   const padX = u * 0.55;
-  let vs = Math.round(u * 0.95), ls = Math.round(u * 0.3);
+  let vs = Math.round(u * 1.0), ls = Math.round(u * 0.36);
   for (;;) {
     const vw = await textWidth(value, SERIF, vs, { bold: true }), lw = await textWidth(label, SANS, ls, { spacing: 0.3 });
     const bw = Math.max(vw, lw) + padX * 2;
@@ -156,7 +156,7 @@ async function buildBlock(f: CreativeFacts, maxW: number, u: number, gold: strin
     vs = Math.floor(vs * 0.92); ls = Math.max(Math.round(u * 0.22), Math.floor(ls * 0.95));
   }
   // Call to action.
-  let cs = Math.round(u * 0.4);
+  let cs = Math.round(u * 0.48);
   let cw = await textWidth(f.cta, SANS, cs, { bold: true }) + cs * 2;
   while (cw > maxW && cs > 8) { cs = Math.floor(cs * 0.92); cw = await textWidth(f.cta, SANS, cs, { bold: true }) + cs * 2; }
   items.push({ kind: "cta", text: f.cta, size: cs, w: cw, h: cs * 2.1, gapBefore: u * 0.5 });
@@ -204,9 +204,10 @@ async function drawBlock(items: Item[], x: number, y: number, align: "start" | "
         if (it.pin && l === it.lines[0]) out.push(PIN(lx, cy + it.size * 0.1, it.size * 0.95, gold));
         const base = cy + it.size * 0.92;
         const attrs = `font-family="${it.family}"${it.bold ? ' font-weight="700"' : ""}${it.italic ? ' font-style="italic"' : ""}${it.spacing ? ` letter-spacing="${(it.spacing * it.size).toFixed(1)}"` : ""} font-size="${it.size}"`;
-        // A soft shadow keeps white / gold readable on any photo.
-        out.push(`<text x="${(lx + pinW + 1.5).toFixed(1)}" y="${(base + 2).toFixed(1)}" ${attrs} fill="#000" fill-opacity="0.45">${esc(l)}</text>`);
-        out.push(`<text x="${(lx + pinW).toFixed(1)}" y="${base.toFixed(1)}" ${attrs} fill="${it.fill}">${esc(l)}</text>`);
+        // A soft shadow and a thin dark edge keep white / gold readable on any photo (even a bright one).
+        const sh = Math.max(1.5, it.size * 0.045);
+        out.push(`<text x="${(lx + pinW + sh).toFixed(1)}" y="${(base + sh * 1.2).toFixed(1)}" ${attrs} fill="#000" fill-opacity="0.6">${esc(l)}</text>`);
+        out.push(`<text x="${(lx + pinW).toFixed(1)}" y="${base.toFixed(1)}" ${attrs} fill="${it.fill}" stroke="#050b1c" stroke-opacity="0.55" stroke-width="${Math.max(0.8, it.size * 0.03).toFixed(1)}" paint-order="stroke" stroke-linejoin="round">${esc(l)}</text>`);
         boxes.push({ x: lx, y: cy, w: tw + pinW, h: lineH(it.size) });
         cy += lineH(it.size);
       }
@@ -215,9 +216,9 @@ async function drawBlock(items: Item[], x: number, y: number, align: "start" | "
       cy += 2;
     } else if (it.kind === "price") {
       const bx = left(it.w);
-      out.push(`<rect x="${bx.toFixed(1)}" y="${cy.toFixed(1)}" width="${it.w.toFixed(1)}" height="${it.h.toFixed(1)}" rx="${(it.h * 0.16).toFixed(1)}" fill="#0b1220" fill-opacity="0.72" stroke="${gold}" stroke-width="2"/>`);
+      out.push(`<rect x="${bx.toFixed(1)}" y="${cy.toFixed(1)}" width="${it.w.toFixed(1)}" height="${it.h.toFixed(1)}" rx="${(it.h * 0.16).toFixed(1)}" fill="#0b1220" fill-opacity="0.85" stroke="${gold}" stroke-width="2"/>`);
       const mid = bx + it.w / 2;
-      out.push(`<text x="${mid.toFixed(1)}" y="${(cy + it.labelSize * 1.55).toFixed(1)}" text-anchor="middle" font-family="${SANS}" letter-spacing="${(it.labelSize * 0.3).toFixed(1)}" font-size="${it.labelSize}" fill="#ffffff">${esc(it.label)}</text>`);
+      out.push(`<text x="${mid.toFixed(1)}" y="${(cy + it.labelSize * 1.55).toFixed(1)}" text-anchor="middle" font-family="${SANS}" letter-spacing="${(it.labelSize * 0.3).toFixed(1)}" font-size="${it.labelSize}" font-weight="700" fill="#ffffff">${esc(it.label)}</text>`);
       out.push(`<text x="${mid.toFixed(1)}" y="${(cy + it.labelSize * 1.5 + it.valueSize * 1.12).toFixed(1)}" text-anchor="middle" font-family="${SERIF}" font-weight="700" font-size="${it.valueSize}" fill="url(#gold)">${esc(it.value)}</text>`);
       boxes.push({ x: bx, y: cy, w: it.w, h: it.h });
       cy += it.h;
@@ -337,7 +338,7 @@ async function renderOne(photo: Buffer, shape: Shape, f: CreativeFacts, L: Prepa
   sides.sort((a, b) => a.sd - b.sd + (a.side === "left" || a.side === "top" ? -4 : 4));
   const z = (forceSide && sides.find((x) => x.side === forceSide)) || sides[0];
   // Shade strength by how busy the photo is there.
-  const strong = Math.min(0.94, 0.72 + Math.max(0, z.sd - 25) / 140);
+  const strong = Math.min(0.95, 0.82 + Math.max(0, z.sd - 25) / 160);
   const navy = "#08122a";
 
   // Text area.
@@ -350,7 +351,7 @@ async function renderOne(photo: Buffer, shape: Shape, f: CreativeFacts, L: Prepa
   // reads plainly without any box. The text area gives up that much height.
   const slotH = Math.round(Math.min(w, h) * (column ? 0.1 : 0.085)), slotGap = Math.round(pad * 0.45);
   if (L) { area.y += slotH + slotGap; area.h -= slotH + slotGap; }
-  const u0 = Math.round(Math.min(w, h) * (column ? (ratio > 1.5 ? 0.062 : 0.05) : ratio < 0.7 ? 0.092 : 0.072));
+  const u0 = Math.round(Math.min(w, h) * (column ? (ratio > 1.5 ? 0.078 : 0.06) : ratio < 0.7 ? 0.098 : 0.08));
   const { items, u } = await fitBlock(f, area.w, area.h, u0, gold);
   const bh = blockH(items);
   const align: "start" | "middle" = column ? "start" : "middle";
@@ -361,8 +362,8 @@ async function renderOne(photo: Buffer, shape: Shape, f: CreativeFacts, L: Prepa
 
   // Shade.
   const shade = column
-    ? `<linearGradient id="sh" x1="${z.side === "left" ? 0 : 1}" y1="0" x2="${z.side === "left" ? 1 : 0}" y2="0"><stop offset="0" stop-color="${navy}" stop-opacity="${strong.toFixed(2)}"/><stop offset="${(colW / w).toFixed(2)}" stop-color="${navy}" stop-opacity="${(strong * 0.75).toFixed(2)}"/><stop offset="${Math.min(1, (colW / w) * 1.45).toFixed(2)}" stop-color="${navy}" stop-opacity="0"/></linearGradient>`
-    : `<linearGradient id="sh" x1="0" y1="${z.side === "top" ? 0 : 1}" x2="0" y2="${z.side === "top" ? 1 : 0}"><stop offset="0" stop-color="${navy}" stop-opacity="${strong.toFixed(2)}"/><stop offset="${(bandH / h).toFixed(2)}" stop-color="${navy}" stop-opacity="${(strong * 0.7).toFixed(2)}"/><stop offset="${Math.min(1, (bandH / h) * 1.35).toFixed(2)}" stop-color="${navy}" stop-opacity="0"/></linearGradient>`;
+    ? `<linearGradient id="sh" x1="${z.side === "left" ? 0 : 1}" y1="0" x2="${z.side === "left" ? 1 : 0}" y2="0"><stop offset="0" stop-color="${navy}" stop-opacity="${strong.toFixed(2)}"/><stop offset="${(colW / w).toFixed(2)}" stop-color="${navy}" stop-opacity="${(strong * 0.88).toFixed(2)}"/><stop offset="${Math.min(1, (colW / w) * 1.45).toFixed(2)}" stop-color="${navy}" stop-opacity="0"/></linearGradient>`
+    : `<linearGradient id="sh" x1="0" y1="${z.side === "top" ? 0 : 1}" x2="0" y2="${z.side === "top" ? 1 : 0}"><stop offset="0" stop-color="${navy}" stop-opacity="${strong.toFixed(2)}"/><stop offset="${(bandH / h).toFixed(2)}" stop-color="${navy}" stop-opacity="${(strong * 0.85).toFixed(2)}"/><stop offset="${Math.min(1, (bandH / h) * 1.35).toFixed(2)}" stop-color="${navy}" stop-opacity="0"/></linearGradient>`;
   const vig = `<radialGradient id="vg" cx="0.5" cy="0.5" r="0.75"><stop offset="0.6" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.38"/></radialGradient>`;
   // The legal line (RERA number: mandatory in Maharashtra / UAE) must always read: a soft dark fade at the bottom.
   const footH = Math.round(m + fineSize * 5);

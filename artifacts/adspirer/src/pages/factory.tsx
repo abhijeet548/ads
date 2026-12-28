@@ -19,6 +19,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Link, useSearch } from "wouter";
 import { Bot, CheckCircle2, XCircle, RotateCcw, Upload, KeyRound, BookOpen, Rocket, ListChecks, Factory, MessageSquare, FileText, Library, Megaphone, Download, Settings2, Sparkles, Loader2 } from "lucide-react";
 import { useSuspendedAccounts } from "@/components/factory-plain";
+import { TeamSettings } from "@/components/team-settings";
 import { BuildProgress, CHANGE, PLATFORM_NAME, CampaignRow, PlainProposal, PlainSpec, PlainTimeline, StatusPill, SummaryCards, accountLabel, campaignTitle, groupOf, plainStatus, typeName, useAccountMap, useCampaignFilters, type Group, type PlainAccount, type PlainRun } from "@/components/factory-plain";
 
 // ───────────── API ─────────────
@@ -303,8 +304,9 @@ function MyCampaigns({ initial, runs, accounts, playbooks, onOpen }: {
 
 function FactorySettings({ onOpen, aiCost }: { onOpen: (id: string) => void; aiCost: number }) {
   return (
-    <Tabs defaultValue="import">
+    <Tabs defaultValue="team">
       <TabsList className="h-auto max-w-full flex-wrap justify-start gap-y-1">
+        <TabsTrigger value="team"><Settings2 className="mr-1 h-4 w-4" />Team settings</TabsTrigger>
         <TabsTrigger value="import">Bring in campaigns</TabsTrigger>
         <TabsTrigger value="activity"><Bot className="mr-1 h-4 w-4" />All activity</TabsTrigger>
         <TabsTrigger value="knowledge"><Library className="mr-1 h-4 w-4" />Knowledge</TabsTrigger>
@@ -312,6 +314,7 @@ function FactorySettings({ onOpen, aiCost }: { onOpen: (id: string) => void; aiC
         <TabsTrigger value="keys"><KeyRound className="mr-1 h-4 w-4" />AI keys</TabsTrigger>
       </TabsList>
       <p className="mt-2 text-xs text-muted-foreground">For admins and trainers.{aiCost > 0 && <> AI usage so far: ${aiCost.toFixed(2)} (billed by the AI provider in US dollars; ad spend is always in your account currency).</>}</p>
+      <TabsContent value="team"><TeamSettings /></TabsContent>
       <TabsContent value="import"><ImportCampaigns /></TabsContent>
       <TabsContent value="activity"><RunsTable selectable onOpen={onOpen} /></TabsContent>
       <TabsContent value="knowledge"><Knowledge /></TabsContent>
@@ -917,16 +920,23 @@ function Playbooks() {
   }
 
   const save = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       const def = JSON.parse(json);
       def.rules = rules.split("\n").map((r: string) => r.trim()).filter(Boolean);
-      return api(`/playbooks/${key}`, { method: "PUT", body: JSON.stringify({ definition: def }) });
+      const password = await askText({ title: "Admin password", description: "Saving a playbook needs the admin password.", secret: true, confirmLabel: "Save" });
+      if (!password) throw new Error("Cancelled");
+      return api(`/playbooks/${key}`, { method: "PUT", body: JSON.stringify({ definition: def, password }) });
     },
     onSuccess: () => { toast({ title: "Playbook saved as a new version", description: "Applies to runs started from now on." }); qc.invalidateQueries({ queryKey: ["playbooks"] }); qc.invalidateQueries({ queryKey: ["playbook", key] }); },
-    onError: (e: Error) => toast({ title: "Not saved", description: e.message, variant: "destructive" }),
+    onError: (e: Error) => { if (e.message !== "Cancelled") toast({ title: "Not saved", description: e.message, variant: "destructive" }); },
   });
   const reset = useMutation({
-    mutationFn: () => api(`/playbooks/${key}`, { method: "DELETE" }),
+    mutationFn: async () => {
+      const password = await askText({ title: "Admin password", description: "Resetting a playbook needs the admin password.", secret: true, confirmLabel: "Reset" });
+      if (!password) throw new Error("Cancelled");
+      return api(`/playbooks/${key}`, { method: "DELETE", body: JSON.stringify({ password }) });
+    },
+    onError: (e: Error) => { if (e.message !== "Cancelled") toast({ title: "Not reset", description: e.message, variant: "destructive" }); },
     onSuccess: () => { toast({ title: "Reset to system default" }); setLoadedFor(null); qc.invalidateQueries({ queryKey: ["playbooks"] }); qc.invalidateQueries({ queryKey: ["playbook", key] }); },
   });
 
@@ -948,7 +958,7 @@ function Playbooks() {
           <>
             <CardHeader>
               <CardTitle className="text-base">{detail?.playbook?.name}</CardTitle>
-              <CardDescription>Saving creates a new version. Runs already started keep the version they started with.</CardDescription>
+              <CardDescription>For experts. Saving creates a new version; runs already started keep the version they started with. For everyday changes use <b>Team settings</b>: saving or resetting there makes this type's version again from the best one plus the team settings (edits made here are replaced).</CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
               <div>

@@ -351,10 +351,12 @@ const googleDemandGen: PlaybookDefinition = {
         // Team doc "audience final 24 dec": keywords only as the user gives them, URLs found by the engine, no interests / in-market.
         brand: { label: "Type 1: your keywords + project URLs", onlyUserKeywords: true, urls: true },
         brokers: {
-          label: "Type 2: broker apps only (India or Dubai list by the landing page) + in-market homes for sale (residential)",
+          label: "Type 2: broker apps only (India or Dubai list by the landing page) + in-market homes for sale (residential) or Commercial Properties (For Sale) (commercial)",
           // Team doc 24 Dec: residential projects get exactly these four; others only the apps.
           inMarket: ["New Houses (For Sale)", "New Apartments (For Sale)", "Houses (For Sale)", "Apartments (For Sale)"],
           inMarketResidentialOnly: true,
+          // Team doc 28 Dec: commercial projects (shops, offices, SCO …) get only this one.
+          inMarketCommercial: ["Commercial Properties (For Sale)"],
           // "Type 2 India" / "Type 2 Dubai" (brief.audienceRegion) wins; else the landing page's location; else the ad places.
           regionFromLanding: true,
           apps: {

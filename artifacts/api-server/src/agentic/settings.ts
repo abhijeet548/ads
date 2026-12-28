@@ -86,6 +86,7 @@ export const SETTINGS: SettingDef[] = ([
   { id: "aud.brokers.in", group: G.aud, kind: "list", maxItems: 100, targets: AUD_TARGETS("brokers.apps.IN"), label: "Type 2: broker / property apps (India)", help: "Android app IDs, e.g. com.timesgroup.magicbricks." },
   { id: "aud.brokers.ae", group: G.aud, kind: "list", maxItems: 100, targets: AUD_TARGETS("brokers.apps.AE"), label: "Type 2: broker / property apps (Dubai)" },
   { id: "aud.brokers.inMarket", group: G.aud, kind: "list", maxItems: 5, targets: AUD_TARGETS("brokers.inMarket"), label: "Type 2: in-market segments (residential)", help: "Google's segment names, e.g. Apartments (For Sale)." },
+  { id: "aud.brokers.inMarketCommercial", group: G.aud, kind: "list", maxItems: 5, targets: AUD_TARGETS("brokers.inMarketCommercial"), label: "Type 2: in-market segments (commercial projects)", help: "Used instead of the residential ones when the project is shops / offices / SCO. Google's segment names, e.g. Commercial Properties (For Sale)." },
   { id: "aud.nri.terms", group: G.aud, kind: "list", maxItems: 50, targets: AUD_TARGETS("nri.termTemplates"), label: "Type 3: NRI search terms", help: "{project}, {builder}, {city} and {typology} are filled in." },
 
   // YouTube

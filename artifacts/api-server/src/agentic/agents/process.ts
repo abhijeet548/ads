@@ -111,8 +111,10 @@ export interface AudienceTypeConfig {
   inMarket?: string[];
   /** Keywords only as the user gave them (brief.audienceKeywords, else their ad-group / extra keywords): no AI, no templates. */
   onlyUserKeywords?: boolean;
-  /** In-market segments only for residential projects (homes / villas); other projects get none. */
+  /** In-market segments only for residential projects (homes / villas); other projects get none (except commercial, below). */
   inMarketResidentialOnly?: boolean;
+  /** In-market segments for commercial projects (shops, offices, SCO …), instead of the residential ones (team doc 28 Dec). */
+  inMarketCommercial?: string[];
   /** Pick the apps list by the landing page's location (Dubai / UAE page → AE, Indian page → IN) when the user did not say. */
   regionFromLanding?: boolean;
 }
@@ -259,10 +261,16 @@ export function applyProcess(config: ProcessConfig | undefined, brief: Brief, sp
     const country = brief.audienceRegion ?? fromPage ?? adCountry(brief);
     if (type.apps) notes.push(`Broker apps: the ${country === "AE" ? "Dubai" : "India"} list (${brief.audienceRegion ? "as you said" : fromPage ? "the landing page is for " + (country === "AE" ? "Dubai" : "India") : "from the ad locations; the landing page did not say"})`);
     const apps = type.apps ? (type.apps[country] ?? type.apps.default ?? []) : [];
-    // In-market only for homes when the playbook says so (team doc: residential → the 4 "for sale" segments).
-    const kind = /shop|retail|office|commercial|food|restaurant|showroom|mall|sco\b|plaza|plot|land\b/i.test(`${brief.typology ?? ""} ${brief.product ?? ""}`) ? "other" : "residential";
-    const inMarket = type.inMarketResidentialOnly && kind !== "residential" ? [] : type.inMarket ?? [];
-    if (type.inMarketResidentialOnly && kind !== "residential" && type.inMarket?.length) notes.push(`No in-market segments: the project is not residential (team rule: in-market only for residential); only the broker apps are used`);
+    // In-market by the kind of project (team docs): residential → the 4 "for sale" home segments; commercial → only
+    // "Commercial Properties (For Sale)"; plots / land → none yet (Google's API has no "Residential Plots" segment).
+    const what = `${brief.typology ?? ""} ${brief.product ?? ""} ${brief.propertyType ?? ""}`;
+    const isPlot = /\bplots?\b|\bland\b/i.test(what);
+    const isCommercial = /shop|retail|office|commercial|food ?court|restaurant|showroom|mall|\bsco\b|plaza|high street/i.test(what);
+    const kind = isPlot ? "plots" : isCommercial ? "commercial" : "residential";
+    const inMarket = !type.inMarketResidentialOnly || kind === "residential" ? type.inMarket ?? []
+      : kind === "commercial" ? type.inMarketCommercial ?? [] : [];
+    if (type.inMarketResidentialOnly && kind === "commercial" && inMarket.length) notes.push(`In-market: ${inMarket.join(", ")} (commercial project, team rule)`);
+    if (type.inMarketResidentialOnly && kind === "plots" && type.inMarket?.length) notes.push(`No in-market segment: plots / land project (Google's API has no plots segment; only the broker apps are used)`);
     if (type.onlyUserKeywords && !terms.length && (type.brandKeywords || type.onlyUserKeywords)) notes.push(`No audience keywords given: this type uses only your keywords. Add them (audienceKeywords) for the search part of the audience`);
     spec.audienceSearchTerms = terms; spec.audienceUrls = urls;
     spec.audienceApps = apps; spec.audienceInMarket = inMarket;

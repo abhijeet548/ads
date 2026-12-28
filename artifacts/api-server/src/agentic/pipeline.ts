@@ -179,9 +179,11 @@ export async function processJob(job: Job): Promise<void> {
         const dg = (def.defaults as { demandGen?: { creatives?: number; creativeCta?: string; creativeDisclaimer?: string; imagesPerShape?: number } }).demandGen ?? {};
         const want = Number(dg.creatives ?? 0);
         // UAE / Maharashtra: the regulator's number and QR are mandatory on the creatives (compliance.ts).
-        if (def.specKind === "google_demandgen" && want > 0 && !nb.creativesMade && (nb.projectName || nb.product)) {
+        // Video ad with its YouTube links (and a logo) already given: nothing to make.
+        const linksGiven = adFormatOf(nb, def) === "video" && !!(nb.youtubeVideoUrls?.length || nb.youtubeVideoUrl) && !!nb.logoUrl;
+        if (def.specKind === "google_demandgen" && want > 0 && !nb.creativesMade && !linksGiven && (nb.projectName || nb.product)) {
           // Video version (brief.adFormat "video"): the engine makes the video ads too, from the same photos and facts.
-          const video = nb.adFormat === "video";
+          const video = adFormatOf(nb, def) === "video";
           const req = requestFromBrief(nb, { count: want, cta: dg.creativeCta, disclaimer: dg.creativeDisclaimer, video });
           let started = await startCreativeJob(run.userId, req).catch((e) => { void log("info", `Creative engine did not start: ${(e as Error).message}`); return null; });
           // A job made before this project was known as UAE / Maharashtra (e.g. in the chat, without the city) has no
@@ -305,7 +307,13 @@ export async function processJob(job: Job): Promise<void> {
       // UAE / Maharashtra (team rule): the regulator's number and QR code are mandatory on the creatives. When the
       // creative engine could not find them, stop here with the question (the chat asks the user), before anything is built.
       const cjId = (brief as any).creativeJobId as string | undefined;
-      if (def.specKind === "google_demandgen" && brief.adFormat === "video" && !cjId && !brief.youtubeVideoUrls?.length) {
+      // A single YouTube link (brief.youtubeVideoUrl) counts as the video ad's link too.
+      if (def.specKind === "google_demandgen" && brief.youtubeVideoUrl && !brief.youtubeVideoUrls?.length) {
+        (brief as Brief).youtubeVideoUrls = [brief.youtubeVideoUrl];
+        const fresh = await loadRun(run.id);
+        await updateRun(run.id, { brief: { ...(fresh.brief as object), youtubeVideoUrls: [brief.youtubeVideoUrl] } as never });
+      }
+      if (def.specKind === "google_demandgen" && adFormatOf(brief, def) === "video" && !cjId && !brief.youtubeVideoUrls?.length) {
         const msg = "Video ad: the engine could not make the videos for this project (no creatives job). Give YouTube links of the project's videos (youtubeVideoUrls), or build the image version.";
         await updateRun(run.id, { status: "needs_input", error: msg });
         await log("info", msg);
@@ -321,7 +329,7 @@ export async function processJob(job: Job): Promise<void> {
         }
         // Video ad: Google shows video ads only from YouTube. Until the links of the engine's videos are given, stop
         // here (nothing is created) with the videos to upload.
-        if (brief.adFormat === "video" && !brief.youtubeVideoUrls?.length) {
+        if (adFormatOf(brief, def) === "video" && !brief.youtubeVideoUrls?.length) {
           const vids = (cj?.result as CreativeResult | null)?.videos ?? [];
           const msg = vids.length
             ? `The video ads are ready: ${vids.map((v) => `${v.label} ${v.url}`).join(" · ")}. Google shows video ads only from YouTube: upload them to the advertiser's YouTube channel as Unlisted, then give the YouTube links (youtubeVideoUrls) and build again.`
@@ -598,4 +606,9 @@ export async function processJob(job: Job): Promise<void> {
     default:
       throw new FatalRunError(`Unknown stage ${job.stage}`);
   }
+}
+
+/** The ad's format: the brief's choice, else the playbook's (the YouTube playbook is always "video"). */
+function adFormatOf(b: Pick<Brief, "adFormat">, def: PlaybookDefinition): "image" | "video" {
+  return b.adFormat ?? ((def.defaults as { demandGen?: { adFormat?: "image" | "video" } }).demandGen?.adFormat) ?? "image";
 }

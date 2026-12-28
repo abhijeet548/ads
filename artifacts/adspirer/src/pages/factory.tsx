@@ -844,6 +844,19 @@ function RunSheet({ runId, onClose, onOpen, runs, accounts, playbooks }: {
               </CardContent>
             </Card>
 
+            {typeof (run.createdEntities as any)?.videoViewsPlan === "string" && (
+              <Card>
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-base">YouTube Video views campaign: make it in Google Ads</CardTitle>
+                  <CardDescription>Google lets no software create this campaign type. Follow these steps in Google Ads; the custom segment is already in the account.</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-2">
+                  <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-md bg-muted p-3 text-xs">{(run.createdEntities as any).videoViewsPlan}</pre>
+                  <Button size="sm" variant="outline" onClick={() => { void navigator.clipboard?.writeText((run.createdEntities as any).videoViewsPlan); }}>Copy the steps</Button>
+                </CardContent>
+              </Card>
+            )}
+
             <Card>
               <CardHeader className="pb-3"><CardTitle className="text-base">What happened so far</CardTitle></CardHeader>
               <CardContent>{data.events.length ? <PlainTimeline events={data.events} /> : <p className="text-sm text-muted-foreground">Nothing yet.</p>}</CardContent>

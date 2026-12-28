@@ -632,53 +632,80 @@ const googleDemandGen: PlaybookDefinition = {
   goLiveSteps: googleEnable,
 };
 
+// Team doc "Creating Youtube Campaign" (26 Dec 2026): a YouTube Video views campaign (goal Video views, Target CPV,
+// in-stream + in-feed + Shorts, video partners off, related videos, ad group named as the campaign, audience + custom
+// segment, keywords, topics, placements, CPV bid). Google lets no software create Video campaigns (API and Ads
+// scripts: "Video campaigns cannot be created"), so the panel builds the closest one it can, a Demand Gen video
+// campaign shown only on YouTube (PAUSED), and writes the step-by-step sheet for the Video views campaign itself.
+const dgDefaults = googleDemandGen.defaults as Record<string, any>;
 const googleVideo: PlaybookDefinition = {
-  description: "YouTube video via Demand Gen (Google merged Video Action into Demand Gen): campaign → logo upload → ad group with locations → Demand Gen video ad.",
+  description: "YouTube campaign (team doc): Demand Gen video campaign on YouTube only (in-stream, in-feed, Shorts) → logo → ad group named as the campaign → audience (custom segment) → video ad (\"Contact us\") → the setup sheet for the Video views (Target CPV) campaign, which only Google Ads itself can create.",
   status: "stable",
-  specKind: "google_video",
-  requiredBriefFields: ["adAccountId", "businessName", "product", "landingPageUrl", "dailyBudget", "locations", "youtubeVideoUrl", "logoUrl"],
-  // Team (26 Dec 2026): the ad's call-to-action button is "Contact us".
-  defaults: { video: { adCta: "Contact us" } },
-  rules: [
-    ...GOOGLE_RULES,
-    "Video (Demand Gen): up to 5 headlines (≤40), up to 5 long headlines (≤90) and up to 5 descriptions (≤90). The video must be public or unlisted on YouTube; a square logo is required.",
-    "Default bidding Maximize Clicks; Target CPA / Maximize Conversions only with conversion tracking (brief.conversionTracking).",
-  ],
-  research: { googleGeo: true },
-  validation: {
-    textLimits: [{ path: "headlines[]", max: 40 }, { path: "longHeadlines[]", max: 90 }, { path: "descriptions[]", max: 90 }],
-    counts: [{ path: "headlines", min: 1 }, { path: "longHeadlines", min: 1 }, { path: "descriptions", min: 1 }],
-    bannedPhrases: ["click here", "guaranteed results"],
-    urlPaths: [],
+  specKind: "google_demandgen",
+  requiredBriefFields: ["adAccountId", "businessName", "product", "landingPageUrl", "dailyBudget", "locations"],
+  defaults: {
+    // Same team process as Demand Gen (names, audience types 1-3, project radius, PIN radius), but: views, not leads.
+    process: { ...dgDefaults.process, targetCpa: undefined, biddingStrategy: "MAXIMIZE_CLICKS" },
+    demandGen: {
+      ...dgDefaults.demandGen,
+      // The ad is always a video ad: the engine makes the videos when no YouTube link is given.
+      adFormat: "video",
+      // Clicks bidding: no lead-form goal or view-through setting.
+      leadFormGoal: false,
+      viewThrough: false,
+      // Doc step 3: skippable in-stream, in-feed and Shorts; step 5: no Display / video partners.
+      channels: { youtubeInFeed: true, youtubeInStream: true, youtubeShorts: true, discover: false, gmail: false, maps: false, display: false },
+    },
+    // The Video views campaign of the doc (Google Ads screens only): what the sheet tells the team to choose.
+    videoViews: {
+      goal: "YouTube reach, views, and engagements → Video views → campaign type Video (buy: Auction)",
+      adFormats: ["Skippable in-stream ads", "In-feed ads", "Shorts ads"],
+      languages: "All languages",
+      bidStrategy: "Target CPV",
+      targetCpv: 2,
+      networks: "YouTube only: Google TV off, Video partners on the Google Display Network off",
+      keepSame: "Devices: all eligible; Frequency capping: none; Ad schedule: all day; Third-party measurement: none",
+      topics: ["Real Estate", "Real Estate Listings", "Residential Sales", "Property Development", "Home Financing"],
+      audienceGroups: [
+        "Real estate buyers: in-market Residential Properties (For Sale)",
+        "Luxury buyers: premium-property interests",
+        "Property investors: property investment interests",
+        "Custom segment: people searching the project and property terms (made by the panel, below)",
+        "Remarketing: previous website visitors (if the account has the list)",
+        "YouTube audience: previous video viewers and channel engagers (if the channel is linked)",
+      ],
+    },
   },
+  rules: [
+    ...googleDemandGen.rules.filter((r) => !/^DG2 |^DG3 |^DG8 |^DG6 /.test(r)),
+    "YT1 YouTube campaign (team doc 26 Dec 2026): Google does not let the API or scripts create Video (Video views, Target CPV) campaigns. The panel builds a Demand Gen video campaign shown only on YouTube (skippable in-stream, in-feed, Shorts; no Discover, Gmail, Maps, Display), PAUSED, with Maximize clicks, and writes the step-by-step sheet for the Video views campaign (goal, formats, locations, budget, Target CPV, networks, related videos, ad group name = campaign name, audience, keywords, topics, placements, CPV bid) for the team to create in Google Ads.",
+    "YT2 Ad group name = campaign name (engine). The ad is a video ad from the YouTube links (brief.youtubeVideoUrls); without them the engine makes the videos and the build asks for their YouTube links. Locations on the campaign with Presence (engine).",
+    "YT3 Keywords, placements and the custom segment come from audienceSearchTerms (the project's names, nearby competing projects, typology + area) and audienceUrls (the project's own pages and portal pages); only real URLs from research.",
+  ],
+  research: googleDemandGen.research,
+  validation: { ...googleDemandGen.validation, counts: googleDemandGen.validation.counts.filter((c) => c.path !== "sitelinks") },
   buildSteps: [
+    ...googleDemandGen.buildSteps.filter((st) => ["campaign", "locations", "radius_pins", "project_radius"].includes(st.id)),
+    ...googleImageUploads.filter((st) => st.id === "upload_logo"),
+    ...googleDemandGen.buildSteps.filter((st) => st.id === "ad_group").map((st) => ({
+      ...st, title: "Create ad group (YouTube only), named as the campaign", args: { ...st.args, adGroupName: "{{spec.campaignName}}" },
+    })),
+    ...googleDemandGen.buildSteps.filter((st) => ["audience", "video_ad", "sitelinks"].includes(st.id)),
     {
-      id: "campaign", title: "Create Demand Gen campaign", tool: "google_create_demandgen_campaign",
+      id: "video_views_plan", title: "Write the Video views campaign sheet (for Google Ads)", tool: "google_video_views_plan", optional: true,
       args: {
-        customerId: G, campaignName: "{{spec.campaignName}}", dailyBudgetMicros: "{{derived.dailyBudgetMicros}}",
-        biddingStrategy: "{{spec.biddingStrategy}}", targetCpaMicros: "{{spec.targetCpaMicros}}",
+        customerId: G, campaignName: "{{spec.campaignName}}", dailyBudget: "{{brief.dailyBudget}}", currency: "{{brief.currency}}",
+        locations: "{{brief.locations}}", locationIds: "{{spec.locationIds}}", projectRadiusKm: "{{spec.projectRadiusKm}}", radiusPins: "{{spec.radiusPins}}",
+        finalUrl: "{{brief.landingPageUrl}}", youtubeVideos: "{{brief.youtubeVideoUrls}}",
+        relatedVideoSearches: ["{{brief.projectName}} {{brief.builderName}}", "{{brief.projectName}} {{brief.sublocation}}", "{{brief.sublocation}} property"],
+        audienceName: "{{spec.audienceName}}", keywords: "{{spec.audienceSearchTerms}}", placements: "{{spec.audienceUrls}}",
+        keywordFallback: ["{{brief.projectName}}", "{{brief.builderName}} {{brief.projectName}}", "{{brief.projectName}} {{brief.sublocation}}", "{{brief.typology}} in {{brief.sublocation}}"],
+        topics: "{{defaults.videoViews.topics}}", audienceGroups: "{{defaults.videoViews.audienceGroups}}",
+        goal: "{{defaults.videoViews.goal}}", adFormats: "{{defaults.videoViews.adFormats}}", languages: "{{defaults.videoViews.languages}}",
+        bidStrategy: "{{defaults.videoViews.bidStrategy}}", targetCpv: "{{defaults.videoViews.targetCpv}}",
+        networks: "{{defaults.videoViews.networks}}", keepSame: "{{defaults.videoViews.keepSame}}", callToActionText: "{{defaults.demandGen.adCta}}",
       },
-      save: { key: "campaignId", from: "campaign_id" },
-    },
-    {
-      id: "upload_logo", title: "Upload logo", tool: "google_upload_asset",
-      args: { customerId: G, imageUrl: "{{brief.logoUrl}}", assetName: "{{spec.campaignName}} logo", type: "IMAGE" },
-      save: { key: "logoAsset", from: "asset_resource_name" },
-    },
-    {
-      id: "ad_group", title: "Create Demand Gen ad group with locations", tool: "google_create_demandgen_ad_group",
-      args: { customerId: G, campaignId: "{{entities.campaignId}}", adGroupName: "{{spec.adGroupName}}", locationIds: "{{spec.locationIds}}" },
-      save: { key: "adGroupId", from: "ad_group_id" },
-    },
-    {
-      id: "video_ad", title: "Create Demand Gen video ad", tool: "google_create_demandgen_video_ad",
-      args: {
-        customerId: G, adGroupId: "{{entities.adGroupId}}", adName: "{{spec.adName}}", finalUrl: "{{brief.landingPageUrl}}",
-        businessName: "{{derived.businessName25}}", youtubeVideos: ["{{brief.youtubeVideoUrl}}"],
-        headlines: "{{spec.headlines}}", longHeadlines: "{{spec.longHeadlines}}", descriptions: "{{spec.descriptions}}",
-        logoImageAssets: ["{{entities.logoAsset}}"], callToActionText: "{{defaults.video.adCta}}",
-      },
-      save: { key: "adResource", from: "ad_resource_name" },
+      save: { key: "videoViewsPlan", from: "plan" },
     },
   ],
   goLiveSteps: googleEnable,

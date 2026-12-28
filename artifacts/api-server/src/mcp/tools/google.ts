@@ -2121,6 +2121,88 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
   );
 
   server.tool(
+    "google_video_views_plan",
+    "Write the step-by-step setup sheet for a YouTube Video views campaign (goal Video views, Target CPV). Google lets no API or script create Video campaigns, so the team creates it in Google Ads by following the sheet. Writes nothing in the account.",
+    {
+      customerId: z.string().optional().describe("The Google Ads account the sheet is for (10 digits)"),
+      campaignName: z.string().min(1).max(256),
+      dailyBudget: z.coerce.number().positive(),
+      currency: z.string().max(5).optional(),
+      locations: z.array(z.string()).max(50).optional().describe("Place names on the campaign (cities / areas)"),
+      locationIds: z.array(z.coerce.number()).max(50).optional().describe("The campaign's location IDs: when given as an empty list, the place names are left out (only the radius is used)"),
+      projectRadiusKm: z.coerce.number().positive().optional(),
+      radiusPins: z.array(z.string()).max(50).optional(),
+      finalUrl: z.string(),
+      youtubeVideos: z.array(z.string()).max(5).optional(),
+      relatedVideoSearches: z.array(z.string()).max(10).optional().describe("Searches for related videos of the project and its location"),
+      audienceName: z.string().max(200).optional().describe("The custom segment already made in the account"),
+      keywords: z.array(z.string()).max(100).optional(),
+      keywordFallback: z.array(z.string()).max(20).optional().describe("Keywords used when keywords is empty (project name forms)"),
+      placements: z.array(z.string()).max(50).optional().describe("Websites / YouTube channels or videos"),
+      topics: z.array(z.string()).max(30).optional(),
+      audienceGroups: z.array(z.string()).max(20).optional(),
+      goal: z.string().max(300).optional(),
+      adFormats: z.array(z.string()).max(5).optional(),
+      languages: z.string().max(100).optional(),
+      bidStrategy: z.string().max(50).optional(),
+      targetCpv: z.coerce.number().positive().optional(),
+      networks: z.string().max(300).optional(),
+      keepSame: z.string().max(300).optional(),
+      callToActionText: z.string().max(10).optional(),
+    },
+    async (a) => {
+      const cur = (a.currency ?? "INR").toUpperCase();
+      const money = (n: number) => (cur === "INR" ? `₹${n.toLocaleString("en-IN")}` : `${cur} ${n}`);
+      const clean = (l?: string[]) => [...new Set((l ?? []).map((x) => x.replace(/\s+/g, " ").trim()).filter((x) => x.length > 1))];
+      const searches = clean(a.relatedVideoSearches).filter((q) => !/^(property)$/i.test(q));
+      const videos = clean(a.youtubeVideos);
+      const places = [
+        // Place names only when the campaign has them (team rule may leave them out and use only the radius).
+        ...((a.locationIds?.length || (!a.projectRadiusKm && !a.radiusPins?.length)) ? clean(a.locations).filter((x) => !/^\d{6}$/.test(x)) : []),
+        ...(a.projectRadiusKm ? [`${a.projectRadiusKm} km around the project (Advanced search → Radius)`] : []),
+        ...(a.radiusPins?.length ? [`PIN codes as a radius each: ${clean(a.radiusPins).join(", ")}`] : []),
+      ];
+      const steps: string[] = [];
+      let n = 0;
+      const add = (title: string, lines: (string | false | undefined)[] = []) => {
+        steps.push(`${++n}. ${title}`);
+        for (const l of lines) if (l) steps.push(`   - ${l}`);
+      };
+      add("Google Ads → New campaign → objective and type", [a.goal ?? "YouTube reach, views, and engagements → Video views → Video"]);
+      add(`Campaign name: ${a.campaignName}`);
+      add("Ad formats: only these", (a.adFormats ?? ["Skippable in-stream ads", "In-feed ads", "Shorts ads"]).map((f) => `${f}: on`));
+      add("Locations: Enter another location", places.length ? places : ["the project's area"]);
+      add(`Languages: ${a.languages ?? "All languages"}`);
+      add(`Bid strategy: ${a.bidStrategy ?? "Target CPV"}`);
+      add(`Budget: Daily ${money(a.dailyBudget)}; start today, no end date`);
+      add(`Networks: ${a.networks ?? "YouTube only; Video partners on the Google Display Network off"}`);
+      add("Related videos: add videos of the project and its location with the most views", [
+        ...videos.map((v) => `our video: ${v}`),
+        ...searches.map((q) => `find more: https://www.youtube.com/results?search_query=${encodeURIComponent(q)}&sp=CAM%253D (sorted by view count)`),
+      ]);
+      add(`Additional settings: keep the same${a.keepSame ? ` (${a.keepSame})` : ""}`);
+      add(`Ad group name: ${a.campaignName} (same as the campaign name)`);
+      add("Audience", [
+        ...(a.audienceGroups ?? []),
+        a.audienceName && `Custom segment already made by the panel: "${a.audienceName}" (Add saved audience / Your data and custom segments → search this name)`,
+      ]);
+      const kws = clean(a.keywords).length ? clean(a.keywords) : clean(a.keywordFallback).filter((k) => !/^(in|property)\b|\bin$/i.test(k));
+      add("Keywords (Content → Keywords): paste these, one per line", kws.length ? kws : ["the project's name, builder + project, typology + area"]);
+      add("Topics (Content → Topics → Search): add these", clean(a.topics));
+      add("Placements (Content → Placements): add these URLs", clean(a.placements).length ? clean(a.placements) : [a.finalUrl]);
+      add("Video ad", [
+        videos.length ? `YouTube video(s): ${videos.join(" , ")}` : "YouTube video: paste the project's video link (upload it as Unlisted first)",
+        `Final URL: ${a.finalUrl}`,
+        a.callToActionText && `Call to action: ${a.callToActionText}`,
+      ]);
+      add(`Bid: TrueView target CPV ${money(a.targetCpv ?? 2)}`);
+      add(`Click Create campaign, then at once set the campaign to Paused${a.customerId ? ` (account ${a.customerId})` : ""}; switch it on only after the review.`);
+      const plan = `YouTube Video views campaign "${a.campaignName}": create in Google Ads (Google allows no software to create this type)\n${steps.join("\n")}`;
+      return { content: [{ type: "text" as const, text: JSON.stringify({ plan }) }] };
+    }
+  );
+
+  server.tool(
     "google_list_ads",
     "List all ads (responsive search ads, display ads, etc.) in a Google Ads campaign or ad group. Shows ad copy, status, approval status, and performance metrics.",
     {

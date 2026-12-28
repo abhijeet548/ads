@@ -284,6 +284,7 @@ export const PROMPT_LIBRARY: LibraryPrompt[] = [
   { tool: "google_create_demandgen_image_ad", category: "Demand Gen", text: "Create a Demand Gen image ad with my uploaded project photos and logo" },
   { tool: "google_create_demandgen_audience", category: "Demand Gen", text: "Add an audience to my Demand Gen ad group: people searching for this project and similar projects nearby, plus the in-market segment Residential Properties" },
   { tool: "google_create_demandgen_video_ad", category: "Demand Gen", text: "Create a Demand Gen video ad using my YouTube walkthrough video" },
+  { tool: "google_video_views_plan", category: "Demand Gen", text: "Write the setup sheet for a YouTube Video views campaign for Bhumika The Icon in account 123-456-7890: ₹500 a day, target CPV ₹2, in-stream + in-feed + Shorts, our video link and the project keywords" },
 ];
 
 /** Tools the AI never runs from a chat: switching new campaigns on is done by the user in Google Ads / Meta. */

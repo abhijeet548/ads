@@ -90,7 +90,7 @@ function AccountChooser({ sessionId, initial, onDone, onCancel }: { sessionId: s
   const [fresh, setFresh] = useState(false);
   const { data, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ["chat-accounts", fresh],
-    queryFn: () => api<{ accounts: WorkspaceAccount[]; warnings?: string[] }>(`/accounts${fresh ? "?fresh=1" : ""}`),
+    queryFn: () => api<{ accounts: WorkspaceAccount[]; warnings?: string[]; managers?: { id: string; name: string; managerName?: string }[] }>(`/accounts${fresh ? "?fresh=1" : ""}`),
     staleTime: 5 * 60_000,
   });
   const all = data?.accounts ?? [];
@@ -164,7 +164,20 @@ function AccountChooser({ sessionId, initial, onDone, onCancel }: { sessionId: s
         {isLoading && <div className="flex items-center gap-2 p-4 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Loading your ad accounts…</div>}
         {error && <div className="p-4 text-sm text-red-600 dark:text-red-300">{(error as Error).message}</div>}
         {!isLoading && !error && !all.length && <div className="p-4 text-sm">No ad accounts connected yet. {myAccess.access ? <>Ask the account owner to give you access on the Team page.</> : <><Link href="/connections" className="underline">Connect {myAccess.platformsOr}</Link> first.</>}</div>}
-        {!isLoading && all.length > 0 && !shown.length && <div className="p-4 text-sm text-muted-foreground">No account matches “{q}”.</div>}
+        {!isLoading && all.length > 0 && !shown.length && (() => {
+          // A searched number that is a Google manager account (MCC): say so, instead of "no match".
+          const d = q.replace(/\D/g, "");
+          const m = d.length >= 4 ? (data?.managers ?? []).filter((x) => x.id.includes(d) || x.name.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 3) : [];
+          if (!m.length) return <div className="p-4 text-sm text-muted-foreground">No account matches “{q}”.</div>;
+          return (
+            <div className="space-y-2 p-4 text-sm">
+              {m.map((x) => (
+                <p key={x.id}><b>{x.id.replace(/(\d{3})(\d{3})(\d{4})/, "$1-$2-$3")}</b>{x.name && x.name.replace(/\D/g, "") !== x.id ? ` (${x.name})` : ""} is a Google <b>manager account</b> (MCC){x.managerName ? ` under ${x.managerName}` : ""}. Google makes campaigns only in normal ad accounts, so it is not in this list.</p>
+              ))}
+              <p className="text-muted-foreground">To run campaigns there: in Google Ads open the manager account → Accounts → <b>+</b> → create (or link) a normal ad account, then come back and press refresh here. The ad accounts under it show up in this list.</p>
+            </div>
+          );
+        })()}
         {groups.map(([g, list]) => (
           <div key={g}>
             <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b bg-muted/80 px-3 py-1.5 text-xs font-semibold backdrop-blur">

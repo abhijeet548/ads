@@ -16,7 +16,7 @@ import { createId } from "../lib/id.js";
 const PANEL_CHAT_OFF = process.env.PANEL_CHAT === "off";
 
 import { autoImport, submitOperations, type Operation } from "../agentic/service.js";
-import { accountWarnings, checkOperationsScope, listWorkspaceAccounts, validateScope, type ChatScope } from "../agentic/chat/scope.js";
+import { accountWarnings, checkOperationsScope, listManagerAccounts, listWorkspaceAccounts, validateScope, type ChatScope } from "../agentic/chat/scope.js";
 import { checkSheet, SHEET_FIELDS } from "../agentic/bulkSheet.js";
 import { ccIdentity, claudeCodeEnabled, testClaudeToken } from "../agentic/chat/claudeCode.js";
 import { claudeLinks } from "@workspace/db";
@@ -333,7 +333,9 @@ router.get("/accounts", async (req, res) => {
     // Warnings name a platform ("Meta is switched off…"): a member sees only those about their own platforms.
     const names = Object.entries(PLATFORM_LABEL).filter(([p]) => !platformAllowed(access, p)).map(([, n]) => n.replace(/ Ads$/, ""));
     const warnings = (accountWarnings.get(a.workspaceId) ?? []).filter((w: string) => !names.some((n) => w.startsWith(n)));
-    res.json({ accounts, warnings });
+    // Manager accounts are never pickable; listed only so the picker can say why a searched number is missing.
+    const managers = platformAllowed(access, "google_ads") ? await listManagerAccounts(a.workspaceId).catch(() => []) : [];
+    res.json({ accounts, warnings, managers });
   } catch (e) { res.status(502).json({ error: `Could not load your ad accounts: ${(e as Error).message}` }); }
 });
 

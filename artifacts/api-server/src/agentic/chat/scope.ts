@@ -28,6 +28,22 @@ export function normId(platform: ScopePlatform, id: unknown): string {
 
 const flatten = (list: any[]): any[] => list.flatMap((a) => [a, ...flatten(a?.children ?? [])]);
 
+/**
+ * Google manager accounts (MCCs) of the workspace. Chat never lists them (Google makes campaigns only in client
+ * accounts); the chat's account picker uses this to explain why a searched number is not there.
+ */
+export async function listManagerAccounts(userId: string): Promise<{ id: string; name: string; managerName?: string }[]> {
+  const rows = await db.select({ metadata: connectedAccounts.metadata }).from(connectedAccounts)
+    .where(and(eq(connectedAccounts.userId, userId), eq(connectedAccounts.platform, "google_ads")));
+  const out = new Map<string, { id: string; name: string; managerName?: string }>();
+  for (const r of rows) for (const a of flatten(((r.metadata as any)?.customerAccounts ?? []) as any[])) {
+    if (!a?.id || !a.isManager) continue;
+    const id = normId("google_ads", a.id);
+    if (!out.has(id)) out.set(id, { id, name: a.name ?? id, managerName: a.parentName });
+  }
+  return [...out.values()];
+}
+
 const acctCache = new Map<string, { at: number; list: WorkspaceAccount[] }>();
 /** Why a connected platform's accounts could not be listed (shown in the account picker). */
 export const accountWarnings = new Map<string, string[]>();

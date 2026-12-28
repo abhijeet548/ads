@@ -373,7 +373,9 @@ export async function appealsFor(workspaceId: string, actorId: string, fromIso?:
       sameSite: group.size, sameSiteIds: [...group.keys()].slice(0, 20), root, rootUnknown: group.size > 0 && !root, inUse: used.has(s.account_id),
       appeal: a ? { id: a.id, status: a.status, reasonType: a.reason_type, createdBy: a.created_by, createdAt: a.created_at, sentBy: a.sent_by, sentAt: a.sent_at, outcomeAt: a.outcome_at } : null,
     };
-  }).sort((x: any, y: any) => Number(y.inUse) - Number(x.inUse) || (y.spend90 ?? -1) - (x.spend90 ?? -1));
+  // In use first, then accounts with spend; amounts compared only within one currency (no made-up exchange rate).
+  }).sort((x: any, y: any) => Number(y.inUse) - Number(x.inUse) || Number((y.spend90 ?? 0) > 0) - Number((x.spend90 ?? 0) > 0)
+    || String(x.currency ?? "~").localeCompare(String(y.currency ?? "~")) || (y.spend90 ?? -1) - (x.spend90 ?? -1));
   // Period counts (appeals the person may see).
   const { rows: per } = await pool.query(`SELECT account_id, status, created_at, sent_at, outcome_at FROM account_appeals WHERE workspace_id = $1 AND (created_at BETWEEN $2 AND $3 OR sent_at BETWEEN $2 AND $3 OR outcome_at BETWEEN $2 AND $3)`, [workspaceId, from, to]);
   const mine = per.filter((p: any) => ok(p.account_id));

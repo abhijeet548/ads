@@ -109,7 +109,15 @@ export async function prepareBriefs(userId: string, briefs: unknown[]) {
   const cache = new Map<string, Awaited<ReturnType<typeof getActivePlaybook>>>();
 
   for (let i = 0; i < briefs.length; i++) {
-    const parsed = BriefSchema.safeParse(fillBriefAliases(briefs[i]));
+    // The playbook's brief defaults (e.g. Performance Max ₹200 a day, team doc) fill only what the brief leaves out.
+    let raw = fillBriefAliases(briefs[i]) as Record<string, unknown>;
+    const preKey = typeof raw?.campaignType === "string" ? resolvePlaybookKey(raw.campaignType) : null;
+    if (preKey) {
+      if (!cache.has(preKey)) cache.set(preKey, await getActivePlaybook(userId, preKey));
+      const bd = ((cache.get(preKey)?.definition as PlaybookDefinition | undefined)?.defaults as { briefDefaults?: Record<string, unknown> } | undefined)?.briefDefaults;
+      if (bd) raw = { ...Object.fromEntries(Object.entries(bd).filter(([k]) => raw[k] === undefined || raw[k] === null || raw[k] === "")), ...Object.fromEntries(Object.entries(raw).filter(([, v]) => v !== undefined && v !== null && v !== "")) };
+    }
+    const parsed = BriefSchema.safeParse(raw);
     if (!parsed.success) {
       rejected.push({ index: i, errors: parsed.error.issues.map((x) => `${x.path.join(".")}: ${x.message}`) });
       continue;

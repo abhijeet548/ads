@@ -268,47 +268,6 @@ const googleSearch: PlaybookDefinition = {
   goLiveSteps: googleEnable,
 };
 
-const googlePmax: PlaybookDefinition = {
-  description: "Performance Max: images uploaded, then campaign + complete asset group (text, images, logo) in one atomic request, geo targeting and search themes.",
-  status: "stable",
-  specKind: "google_pmax",
-  requiredBriefFields: ["adAccountId", "businessName", "product", "landingPageUrl", "dailyBudget", "locations", "imageUrls", "squareImageUrls", "logoUrl"],
-  defaults: {},
-  rules: [...GOOGLE_RULES, "PMax: write 5+ headlines (≤30 chars), 1-5 long headlines (≤90 chars) and 4+ descriptions (≤90 chars, first one ≤60). Search themes = high-intent phrases from research. Bidding is Maximize conversions (a conversion action must exist)."],
-  research: { googleKeywords: true, googleGeo: true },
-  validation: {
-    textLimits: [
-      { path: "headlines[]", max: 30 },
-      { path: "longHeadlines[]", max: 90 },
-      { path: "descriptions[]", max: 90 },
-      { path: "descriptions[0]", max: 60 },
-    ],
-    counts: [{ path: "headlines", min: 5 }, { path: "longHeadlines", min: 1 }, { path: "descriptions", min: 4 }],
-    bannedPhrases: ["click here", "guaranteed results"],
-    urlPaths: [],
-  },
-  buildSteps: [
-    ...googleImageUploads,
-    {
-      id: "campaign", title: "Create Performance Max campaign + asset group", tool: "google_create_pmax_campaign",
-      args: {
-        customerId: G, campaignName: "{{spec.campaignName}}", dailyBudgetMicros: "{{derived.dailyBudgetMicros}}",
-        finalUrl: "{{brief.landingPageUrl}}", headlines: "{{spec.headlines}}", longHeadlines: "{{spec.longHeadlines}}",
-        descriptions: "{{spec.descriptions}}", businessName: "{{derived.businessName25}}",
-        landscapeImageAssets: "{{entities.landscapeAssets}}", squareImageAssets: "{{entities.squareAssets}}", logoAssets: ["{{entities.logoAsset}}"],
-      },
-      save: { key: "campaignId", from: "campaign_id" },
-    },
-    googleCampaignLocations,
-    googleRadiusPins,
-    {
-      id: "search_themes", title: "Add search themes", tool: "google_add_pmax_search_themes", when: "spec.searchThemes", optional: true,
-      args: { customerId: G, campaignId: "{{entities.campaignId}}", themes: "{{spec.searchThemes}}" },
-    },
-  ],
-  goLiveSteps: googleEnable,
-};
-
 const googleDisplay: PlaybookDefinition = {
   description: "Display: campaign + geo + display ad group + responsive display ad from landscape, square and logo images.",
   status: "stable",
@@ -632,12 +591,102 @@ const googleDemandGen: PlaybookDefinition = {
   goLiveSteps: googleEnable,
 };
 
+// Team doc "Performance campaign" (28 Dec 2026): "This campaign is combination of search and discovery". Objective Leads
+// (Submit lead forms), Maximize conversions, the asset group renamed, 12-15 headlines / 5 long headlines / 5 descriptions,
+// images + logo, sitelinks, message and all assets, keywords (search themes) and negatives like Search, the audience like
+// Discovery, locations like Search, ₹200 a day.
+const dgDefaults = googleDemandGen.defaults as Record<string, any>;
+const googlePmax: PlaybookDefinition = {
+  description: "Performance Max (team doc: Search + Discovery): creatives + photos in 3 shapes → campaign (Leads: Submit lead forms, Maximize conversions) + asset group named as the campaign (12-15 headlines, 5 long headlines, 5 descriptions, images, logo) → locations as Search → search themes → audience signal as Discovery → sitelinks, callouts, snippet, price, promotion, call, WhatsApp → negatives.",
+  status: "stable",
+  specKind: "google_pmax",
+  requiredBriefFields: ["adAccountId", "businessName", "product", "landingPageUrl", "dailyBudget", "locations"],
+  defaults: {
+    phoneCountryCode: "IN",
+    // Team doc: "campaign ka budget 200rs hona chahiye" (used when the brief gives no budget).
+    briefDefaults: { dailyBudget: 200 },
+    pmax: { leadFormGoal: true },
+    process: {
+      appliesTo: "real_estate", firstHeadlineBrand: true, exactNames: true,
+      // Like Search: locations, PIN radius, sitelink anchors, price / promotion, RERA callout, the team negatives only.
+      locationPresets: true, pinRadiusKm: 5, sitelinkAnchors: true, priceAndPromotion: true, reraCallout: true,
+      defaultNegatives: true, onlyTeamNegatives: true,
+      // Like Discovery: the audience types (brand / brokers / NRI) from the brief.
+      audienceFromBrief: true, audienceTypes: dgDefaults.process.audienceTypes,
+    },
+    // Creatives as Discovery (the creative engine), first in each shape, then the project's photos.
+    demandGen: { creatives: dgDefaults.demandGen.creatives, creativeCta: dgDefaults.demandGen.creativeCta, creativeDisclaimer: dgDefaults.demandGen.creativeDisclaimer, imagesPerShape: 5 },
+  },
+  rules: [
+    ...GOOGLE_RULES,
+    "PM1 Performance Max (team doc 28 Dec 2026) = Search + Discovery. Objective Leads with only 'Submit lead forms (account default)'; bidding Maximize conversions (engine). Asset group name = campaign name (engine).",
+    "PM2 Text like the Search campaign: 12-15 headlines (≤30) in the team order (H1 developer + project, typology, price, location, USPs, offer, call to action), 5 long headlines (≤90), 5 descriptions (≤90, the first ≤60) like D1-D4 (developer + project + typology + price + location; amenities; location; offer / call to action). Facts only from the brief and research.pageFacts.",
+    "PM3 Assets like Search: 4-6 sitelinks to the landing page (#sections allowed), 10-12 callouts, a structured snippet, price and promotion only from real prices / offers, call and WhatsApp when the brief has them; negatives = the team list (engine).",
+    "PM4 Search themes = the Search keywords (up to 50): project name forms, builder + project, project + location / typology / price / floor plan, typology + area. Audience signal like Discovery: audienceSearchTerms 15-30 and real audienceUrls (engine builds the custom segment by the audience type).",
+    "PM5 Images (engine): the creative engine's creatives (project name, configuration, price, location) first in landscape 1.91:1, square 1:1 and portrait 4:5, then the project's photos; logo square. Locations like Search (team lists, PIN radius); ₹200 a day unless the brief says otherwise.",
+  ],
+  research: { googleKeywords: true, googleGeo: true },
+  validation: {
+    textLimits: [
+      { path: "headlines[]", max: 30 },
+      { path: "longHeadlines[]", max: 90 },
+      { path: "descriptions[]", max: 90 },
+      { path: "sitelinks[].linkText", max: 25 }, { path: "sitelinks[].description1", max: 35 }, { path: "sitelinks[].description2", max: 35 },
+      { path: "callouts[]", max: 25 }, { path: "structuredSnippet.values[]", max: 25 }, { path: "searchThemes[]", max: 80 },
+    ],
+    counts: [
+      { path: "headlines", min: 12, max: 15 }, { path: "longHeadlines", min: 5, max: 5 }, { path: "descriptions", min: 5, max: 5 },
+      { path: "sitelinks", min: 4 }, { path: "callouts", min: 4, max: 12 }, { path: "searchThemes", min: 5 },
+    ],
+    oneAtMost: [{ path: "descriptions", max: 60 }],
+    bannedPhrases: ["click here", "guaranteed results", "best in the world"],
+    urlPaths: ["sitelinks[].finalUrl"],
+  },
+  buildSteps: [
+    ...googleImageUploads.slice(0, 2),
+    {
+      id: "upload_portrait", title: "Upload portrait 4:5 images", tool: "google_upload_asset", forEach: "brief.portraitImageUrls", when: "brief.portraitImageUrls", optional: true,
+      args: { customerId: G, imageUrl: "{{item}}", assetName: "{{spec.campaignName}} portrait {{$index}}", type: "IMAGE" },
+      save: { key: "portraitAssets", from: "asset_resource_name" },
+    },
+    googleImageUploads[2],
+    {
+      id: "campaign", title: "Create Performance Max campaign + asset group", tool: "google_create_pmax_campaign",
+      args: {
+        customerId: G, campaignName: "{{spec.campaignName}}", dailyBudgetMicros: "{{derived.dailyBudgetMicros}}",
+        finalUrl: "{{brief.landingPageUrl}}", headlines: "{{spec.headlines}}", longHeadlines: "{{spec.longHeadlines}}",
+        descriptions: "{{spec.descriptions}}", businessName: "{{derived.businessName25}}",
+        landscapeImageAssets: "{{entities.landscapeAssets}}", squareImageAssets: "{{entities.squareAssets}}", portraitImageAssets: "{{entities.portraitAssets}}",
+        logoAssets: ["{{entities.logoAsset}}"], assetGroupName: "{{spec.campaignName}}", leadFormGoal: "{{defaults.pmax.leadFormGoal}}",
+      },
+      save: { key: "campaignId", from: "campaign_id" },
+      alsoSave: [{ key: "assetGroupId", from: "asset_group_id" }],
+    },
+    { ...googleCampaignLocations, when: "spec.locationIds" },
+    googleRadiusPins,
+    ...googleSearch.buildSteps.filter((st) => st.id === "location_exclusions"),
+    {
+      id: "search_themes", title: "Add search themes (keywords)", tool: "google_add_pmax_search_themes", when: "spec.searchThemes", optional: true,
+      args: { customerId: G, campaignId: "{{entities.campaignId}}", themes: "{{spec.searchThemes}}" },
+    },
+    {
+      id: "audience", title: "Add the audience signal (as Discovery)", tool: "google_create_demandgen_audience", when: "spec.audienceName", optional: true,
+      args: {
+        customerId: G, assetGroupId: "{{entities.assetGroupId}}", audienceName: "{{spec.audienceName}}",
+        searchTerms: "{{spec.audienceSearchTerms}}", urls: "{{spec.audienceUrls}}", apps: "{{spec.audienceApps}}", inMarket: "{{spec.audienceInMarket}}",
+      },
+      save: { key: "audience", from: "audience_resource_name" },
+    },
+    ...googleSearch.buildSteps.filter((st) => ["sitelinks", "callouts", "snippets", "price", "promotion", "call", "whatsapp", "negatives"].includes(st.id)),
+  ],
+  goLiveSteps: googleEnable,
+};
+
 // Team doc "Creating Youtube Campaign" (26 Dec 2026): a YouTube Video views campaign (goal Video views, Target CPV,
 // in-stream + in-feed + Shorts, video partners off, related videos, ad group named as the campaign, audience + custom
 // segment, keywords, topics, placements, CPV bid). Google lets no software create Video campaigns (API and Ads
 // scripts: "Video campaigns cannot be created"), so the panel builds the closest one it can, a Demand Gen video
 // campaign shown only on YouTube (PAUSED), and writes the step-by-step sheet for the Video views campaign itself.
-const dgDefaults = googleDemandGen.defaults as Record<string, any>;
 const googleVideo: PlaybookDefinition = {
   description: "YouTube campaign (team doc): Demand Gen video campaign on YouTube only (in-stream, in-feed, Shorts) → logo → ad group named as the campaign → audience (custom segment) → video ad (\"Contact us\") → the setup sheet for the Video views (Target CPV) campaign, which only Google Ads itself can create.",
   status: "stable",

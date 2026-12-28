@@ -183,6 +183,11 @@ export async function executeSteps(opts: {
           entities[step.save.key] = value;
         }
       }
+      for (const extra of step.alsoSave ?? []) {
+        let v = getPath((result.json ?? {}) as Scope, extra.from);
+        if (extra.transform === "lastSegment" && typeof v === "string") v = v.split("/").pop();
+        if (v !== undefined && v !== null && i < 0) entities[extra.key] = v;
+      }
       await markDone(doneKey);
     };
     // Items of one step (ad groups, keywords, ads) are independent: 4 at a time. Steps stay in order.

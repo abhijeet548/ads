@@ -375,7 +375,8 @@ export function applyProcess(config: ProcessConfig | undefined, brief: Brief, sp
   }
 
   if (config.defaultNegatives) {
-    const positives = groups.flatMap((g) => (g.keywords ?? []).map((k: any) => String(k?.text ?? "")));
+    const positives = [...groups.flatMap((g) => (g.keywords ?? []).map((k: any) => String(k?.text ?? ""))),
+      ...(Array.isArray(spec.searchThemes) ? spec.searchThemes.map(String) : [])];
     const { add, skipped } = defaultNegatives(brief, positives);
     const posText = positives.join(" ").toLowerCase();
     const aiNeg: string[] = Array.isArray(spec.negativeKeywords) ? spec.negativeKeywords : [];

@@ -40,6 +40,20 @@ export function videoCtaType(text?: string): string | undefined {
   return t && VIDEO_CTA_TYPES.has(t) ? t : undefined;
 }
 
+/** Conversion goal = only "Submit lead forms (account default)" (every origin: website + Google forms). Returns the note. */
+async function leadFormGoalOnly(accessToken: string, cleanId: string, campaignId: string, loginCustomerId?: string): Promise<string> {
+  try {
+    const q = `SELECT campaign_conversion_goal.resource_name, campaign_conversion_goal.category, campaign_conversion_goal.origin, campaign_conversion_goal.biddable FROM campaign_conversion_goal WHERE campaign.id = ${campaignId}`;
+    const rows = ((await callGoogleApi(accessToken, `customers/${cleanId}/googleAds:searchStream`, "POST", { query: q }, loginCustomerId)) as any[])
+      .flatMap((b: any) => b.results ?? []).map((r: any) => r.campaignConversionGoal);
+    const isLead = (g: any) => g.category === "SUBMIT_LEAD_FORM";
+    if (!rows.some(isLead)) return "Goal 'Submit lead forms': NOT set - this account has no lead-form conversion action yet; create one, then choose it under the campaign's Conversion goals";
+    const operations = rows.filter((g: any) => Boolean(g.biddable) !== isLead(g)).map((g: any) => ({ update: { resourceName: g.resourceName, biddable: isLead(g) }, updateMask: "biddable" }));
+    if (operations.length) await callGoogleApi(accessToken, `customers/${cleanId}/campaignConversionGoals:mutate`, "POST", { operations }, loginCustomerId);
+    return "Conversion goal: only 'Submit lead forms (account default)'";
+  } catch (err: any) { return `Goal 'Submit lead forms': NOT set (${String(err?.message ?? err).slice(0, 160)}) - set it in Google Ads`; }
+}
+
 export const GOOGLE_ADS_API_VERSION = process.env.GOOGLE_ADS_API_VERSION ?? "v26";
 
 async function getGoogleAccount(userId: string) {
@@ -676,8 +690,11 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       landscapeImageAssets: z.array(z.string()).min(1).max(20).describe("Asset resource names of landscape 1.91:1 images"),
       squareImageAssets: z.array(z.string()).min(1).max(20).describe("Asset resource names of square 1:1 images"),
       logoAssets: z.array(z.string()).min(1).max(5).describe("Asset resource names of square logos"),
+      portraitImageAssets: z.array(z.string()).max(20).optional().describe("Asset resource names of portrait 4:5 images"),
+      assetGroupName: z.string().max(256).optional().describe("Asset group name (default: '<campaign> Asset Group')"),
+      leadFormGoal: z.boolean().default(false).describe("true = the campaign's conversion goal is only 'Submit lead forms (account default)'"),
     },
-    async ({ customerId, campaignName, dailyBudgetMicros, targetCpaMicros, finalUrl, headlines, longHeadlines, descriptions, businessName, landscapeImageAssets, squareImageAssets, logoAssets }) => {
+    async ({ customerId, campaignName, dailyBudgetMicros, targetCpaMicros, finalUrl, headlines, longHeadlines, descriptions, businessName, landscapeImageAssets, squareImageAssets, logoAssets, portraitImageAssets, assetGroupName, leadFormGoal }) => {
       const account = await getGoogleAccount(auth.userId);
       if (!account) return noAccount();
       if (!descriptions.some((d) => d.length <= 60)) return { content: [{ type: "text" as const, text: "Performance Max needs at least one description of 60 characters or fewer." }], isError: true };
@@ -697,7 +714,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
             brandGuidelinesEnabled: false,
             containsEuPoliticalAdvertising: "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
           } } },
-          { assetGroupOperation: { create: { resourceName: agRN, name: `${campaignName} Asset Group`, campaign: campaignRN, finalUrls: [finalUrl], status: "ENABLED" } } },
+          { assetGroupOperation: { create: { resourceName: agRN, name: assetGroupName?.trim() || `${campaignName} Asset Group`, campaign: campaignRN, finalUrls: [finalUrl], status: "ENABLED" } } },
         ];
         const link = (asset: string, fieldType: string) => ops.push({ assetGroupAssetOperation: { create: { assetGroup: agRN, asset, fieldType } } });
         // Text assets first, in their own request (Google's PMax sample does the same: assets made in the same
@@ -715,13 +732,18 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         landscapeImageAssets.forEach((a) => link(a, "MARKETING_IMAGE"));
         squareImageAssets.forEach((a) => link(a, "SQUARE_MARKETING_IMAGE"));
         logoAssets.forEach((a) => link(a, "LOGO"));
+        // Google allows 20 images per asset group in all shapes together.
+        (portraitImageAssets ?? []).slice(0, Math.max(0, 20 - landscapeImageAssets.length - squareImageAssets.length)).forEach((a) => link(a, "PORTRAIT_MARKETING_IMAGE"));
         const data = await callGoogleApi(account.accessToken, `${C}/googleAds:mutate`, "POST", { mutateOperations: ops }, loginCustomerId) as any;
         const res = data.mutateOperationResponses ?? [];
         const campaignResource = res.find((r: any) => r.campaignResult)?.campaignResult?.resourceName as string | undefined;
         const assetGroupResource = res.find((r: any) => r.assetGroupResult)?.assetGroupResult?.resourceName as string | undefined;
+        const settings: string[] = [];
+        if (campaignResource && leadFormGoal) settings.push(await leadFormGoalOnly(account.accessToken, cleanId, campaignResource.split("/").pop()!, loginCustomerId));
         return { content: [{ type: "text" as const, text: JSON.stringify({
           campaign_id: campaignResource?.split("/").pop(), campaign_resource_name: campaignResource,
-          asset_group_id: assetGroupResource?.split("/").pop(), status: "PAUSED",
+          asset_group_id: assetGroupResource?.split("/").pop(), asset_group_resource_name: assetGroupResource, status: "PAUSED",
+          ...(settings.length ? { settings } : {}),
           message: `Performance Max campaign "${campaignName}" created PAUSED with ${headlines.length} headlines, ${longHeadlines.length} long headlines, ${descriptions.length} descriptions and ${landscapeImageAssets.length + squareImageAssets.length} images + ${logoAssets.length} logo.`,
         }) }] };
       } catch (e: any) {
@@ -1847,21 +1869,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
             settings.push("View-through conversion optimization: on");
           } catch (err: any) { settings.push(`View-through conversion optimization: NOT set (${String(err?.message ?? err).slice(0, 160)}) - tick 'Include view-through conversions' in Google Ads`); }
         }
-        if (campaignRN && leadFormGoal) {
-          try {
-            const q = `SELECT campaign_conversion_goal.resource_name, campaign_conversion_goal.category, campaign_conversion_goal.origin, campaign_conversion_goal.biddable FROM campaign_conversion_goal WHERE campaign.id = ${campaignId}`;
-            const rows = ((await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:searchStream`, "POST", { query: q }, loginCustomerId)) as any[])
-              .flatMap((b: any) => b.results ?? []).map((r: any) => r.campaignConversionGoal);
-            // "Submit lead forms (account default)": every origin of that goal (website + Google-hosted forms).
-            const isLead = (g: any) => g.category === "SUBMIT_LEAD_FORM";
-            if (!rows.some(isLead)) settings.push("Goal 'Submit lead forms': NOT set - this account has no lead-form conversion action yet; create one, then choose it under the campaign's Conversion goals");
-            else {
-              const operations = rows.filter((g: any) => Boolean(g.biddable) !== isLead(g)).map((g: any) => ({ update: { resourceName: g.resourceName, biddable: isLead(g) }, updateMask: "biddable" }));
-              if (operations.length) await callGoogleApi(account.accessToken, `customers/${cleanId}/campaignConversionGoals:mutate`, "POST", { operations }, loginCustomerId);
-              settings.push("Conversion goal: only 'Submit lead forms (account default)'");
-            }
-          } catch (err: any) { settings.push(`Goal 'Submit lead forms': NOT set (${String(err?.message ?? err).slice(0, 160)}) - set it in Google Ads`); }
-        }
+        if (campaignRN && leadFormGoal) settings.push(await leadFormGoalOnly(account.accessToken, cleanId, String(campaignId), loginCustomerId));
         return { content: [{ type: "text" as const, text: JSON.stringify({ campaign_id: campaignId, ...(settings.length ? { settings } : {}), message: `Demand Gen campaign "${campaignName}" created. Status: PAUSED. Add creative assets to launch.` }) }] };
       } catch (e: any) {
         return { content: [{ type: "text" as const, text: formatApiError("Google Ads", e) }], isError: true };
@@ -1977,18 +1985,20 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
 
   server.tool(
     "google_create_demandgen_audience",
-    "Create the audience of a Demand Gen ad group and attach it: a custom segment of people who search these terms, browse these sites or use these apps, plus optional in-market segments found by name (e.g. 'Residential Properties'). Reach widens only through the terms you give; nothing is switched on.",
+    "Create an audience and attach it to a Demand Gen ad group, or to a Performance Max asset group as its audience signal: a custom segment of people who search these terms, browse these sites or use these apps, plus optional in-market segments found by name (e.g. 'Residential Properties'). Reach widens only through the terms you give; nothing is switched on.",
     {
       customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
-      adGroupId: z.string().describe("Demand Gen ad group ID"),
+      adGroupId: z.string().optional().describe("Demand Gen ad group ID"),
+      assetGroupId: z.string().optional().describe("Performance Max asset group ID (the audience becomes its audience signal)"),
       audienceName: z.string().max(200).optional().describe("Name for the audience and its custom segment, e.g. the name the user gave"),
       searchTerms: z.array(z.string().min(2).max(80)).max(50).default([]).describe("What the target people search on Google (project names, competitor projects, '3 bhk flats in faridabad' …)"),
       urls: z.array(z.string().min(4).max(200)).max(50).default([]).describe("Sites the target people browse (portal or competitor pages)"),
       apps: z.array(z.string().min(3).max(150)).max(100).default([]).describe("Apps the target people use: Android package names, e.g. 'com.timesgroup.magicbricks' (text after ' - ' is dropped)"),
       inMarket: z.array(z.string().min(3).max(80)).max(5).default([]).describe("In-market segment names to add when Google has them, e.g. 'Residential Properties'"),
     },
-    async ({ customerId, adGroupId, audienceName: givenName, searchTerms, urls, apps, inMarket }) => {
-      const audienceName = (givenName ?? "").trim() || `Demand Gen audience ${adGroupId}`;
+    async ({ customerId, adGroupId, assetGroupId, audienceName: givenName, searchTerms, urls, apps, inMarket }) => {
+      if (!adGroupId && !assetGroupId) return { content: [{ type: "text" as const, text: "Give adGroupId (Demand Gen) or assetGroupId (Performance Max)." }], isError: true };
+      const audienceName = (givenName ?? "").trim() || (adGroupId ? `Demand Gen audience ${adGroupId}` : `PMax audience signal ${assetGroupId}`);
       const account = await getGoogleAccount(auth.userId);
       if (!account) return noAccount();
       try {
@@ -2033,7 +2043,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         for (const name of [audienceName, `${audienceName} (${new Date().toISOString().slice(0, 10)})`, `${audienceName} (${Date.now() % 100000})`]) {
           try {
             au = await callGoogleApi(account.accessToken, `customers/${cleanId}/audiences:mutate`, "POST", {
-              operations: [{ create: { name, description: "Made by the campaign engine (Demand Gen)", dimensions: [{ audienceSegments: { segments } }] } }],
+              operations: [{ create: { name, description: `Made by the campaign engine (${adGroupId ? "Demand Gen" : "Performance Max"})`, dimensions: [{ audienceSegments: { segments } }] } }],
             }, loginCustomerId);
             break;
           } catch (e: any) { auErr = e; if (!/DUPLICATE|already|exists|NAME/i.test(String(e?.message ?? e))) break; }
@@ -2041,8 +2051,11 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         if (!au) throw auErr;
         const audience = au.results?.[0]?.resourceName as string | undefined;
         if (!audience) throw new Error("Google returned no audience");
-        await callGoogleApi(account.accessToken, `customers/${cleanId}/adGroupCriteria:mutate`, "POST", {
+        if (adGroupId) await callGoogleApi(account.accessToken, `customers/${cleanId}/adGroupCriteria:mutate`, "POST", {
           operations: [{ create: { adGroup: `customers/${cleanId}/adGroups/${adGroupId}`, status: "ENABLED", audience: { audience } } }],
+        }, loginCustomerId);
+        else await callGoogleApi(account.accessToken, `customers/${cleanId}/assetGroupSignals:mutate`, "POST", {
+          operations: [{ create: { assetGroup: `customers/${cleanId}/assetGroups/${assetGroupId}`, audience: { audience } } }],
         }, loginCustomerId);
         return { content: [{ type: "text" as const, text: JSON.stringify({ audience_resource_name: audience, custom_audience: customAudience ?? null, segment: usedType || null, search_terms: terms.length, urls: sites.length, apps: appIds.length, in_market: found }) }] };
       } catch (e: any) {

@@ -167,7 +167,7 @@ export async function processJob(job: Job): Promise<void> {
           if (list.length) {
             const r = await fitImages(run.userId, project, list, shape).catch(() => null);
             if (r?.cropped) { nb = { ...nb, [field]: r.urls }; done.push(`${r.cropped} ${shape} cropped to the exact size`); }
-          } else if (def.specKind === "google_demandgen" && (shape === "portrait" || shape === "tall")) {
+          } else if ((def.specKind === "google_demandgen" && (shape === "portrait" || shape === "tall")) || (def.specKind === "google_pmax" && shape === "portrait")) {
             const made = await deriveImages(run.userId, project, [...(nb.squareImageUrls ?? []), ...(nb.imageUrls ?? [])], shape).catch(() => []);
             if (made.length) { nb = { ...nb, [field]: made }; done.push(`${made.length} ${shape === "tall" ? "vertical 9:16" : "portrait 4:5"} made from the project's photos`); }
           }
@@ -181,7 +181,7 @@ export async function processJob(job: Job): Promise<void> {
         // UAE / Maharashtra: the regulator's number and QR are mandatory on the creatives (compliance.ts).
         // Video ad with its YouTube links (and a logo) already given: nothing to make.
         const linksGiven = adFormatOf(nb, def) === "video" && !!(nb.youtubeVideoUrls?.length || nb.youtubeVideoUrl) && !!nb.logoUrl;
-        if (def.specKind === "google_demandgen" && want > 0 && !nb.creativesMade && !linksGiven && (nb.projectName || nb.product)) {
+        if (CREATIVE_KINDS.has(def.specKind) && want > 0 && !nb.creativesMade && !linksGiven && (nb.projectName || nb.product)) {
           // Video version (brief.adFormat "video"): the engine makes the video ads too, from the same photos and facts.
           const video = adFormatOf(nb, def) === "video";
           const req = requestFromBrief(nb, { count: want, cta: dg.creativeCta, disclaimer: dg.creativeDisclaimer, video });
@@ -214,7 +214,7 @@ export async function processJob(job: Job): Promise<void> {
           } else if (job) await log("info", `Creatives not made: ${job.status === "running" ? "still being made after 6 minutes; the plain photos are used" : job.error ?? "no result"}`);
         }
         // The ad's image limit holds even when only plain photos were found (team: never more than 4 images).
-        if (def.specKind === "google_demandgen" && dg.imagesPerShape) {
+        if (CREATIVE_KINDS.has(def.specKind) && dg.imagesPerShape) {
           const cap = Math.max(1, Number(dg.imagesPerShape));
           const over = (["imageUrls", "squareImageUrls", "portraitImageUrls", "tallImageUrls"] as const).some((k) => (nb[k]?.length ?? 0) > cap);
           if (over) {
@@ -319,7 +319,7 @@ export async function processJob(job: Job): Promise<void> {
         await log("info", msg);
         return;
       }
-      if (def.specKind === "google_demandgen" && cjId) {
+      if (CREATIVE_KINDS.has(def.specKind) && cjId) {
         const cj = await getCreativeJob(run.userId, { jobId: cjId }).catch(() => null);
         const comp = (cj?.result as CreativeResult | null)?.compliance;
         if (comp?.missing.length) {
@@ -612,3 +612,6 @@ export async function processJob(job: Job): Promise<void> {
 function adFormatOf(b: Pick<Brief, "adFormat">, def: PlaybookDefinition): "image" | "video" {
   return b.adFormat ?? ((def.defaults as { demandGen?: { adFormat?: "image" | "video" } }).demandGen?.adFormat) ?? "image";
 }
+
+/** Campaign types whose pictures come from the creative engine (Demand Gen; Performance Max per the team doc). */
+const CREATIVE_KINDS = new Set(["google_demandgen", "google_pmax"]);

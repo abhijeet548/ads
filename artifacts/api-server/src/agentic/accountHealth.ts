@@ -18,7 +18,7 @@ const HEALTH_EVERY_MS = 6 * 3600_000; // tracking / policy health (a few calls p
 const API = "https://googleads.googleapis.com/v26";
 export const STATUS_WORDS: Record<string, string> = {
   SUSPENDED: "Suspended by Google", CANCELED: "Cancelled (closed)", CLOSED: "Closed", ENABLED: "Active",
-  NEW: "New in the MCC", REMOVED: "Removed from the MCC",
+  NEW: "New in the MCC", REMOVED: "No longer seen in the MCC",
 };
 let started = false;
 const running = new Set<string>();

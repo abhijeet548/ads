@@ -36,7 +36,7 @@ const mgr = (a: { managerName?: string | null; managerId?: string | null }) => a
 const KINDS: [Kind, string, string][] = [
   ["suspended", "Suspended", "text-red-700 dark:text-red-300"], ["reactivated", "Active again", "text-emerald-700 dark:text-emerald-300"],
   ["cancelled", "Cancelled / closed", "text-muted-foreground"], ["new", "New in MCC", "text-blue-700 dark:text-blue-300"],
-  ["removed", "Removed from MCC", "text-amber-700 dark:text-amber-300"], ["other", "Other changes", "text-muted-foreground"],
+  ["removed", "No longer seen in MCC", "text-amber-700 dark:text-amber-300"], ["other", "Other changes", "text-muted-foreground"],
 ];
 const startOfDay = (d: Date) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
 const addDays = (d: Date, n: number) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
@@ -58,7 +58,11 @@ function downloadCsv(name: string, head: string[], rows: (string | number)[][]) 
   const blob = new Blob(["\ufeff" + [head, ...rows].map((r) => r.map(q).join(",")).join("\n")], { type: "text/csv;charset=utf-8" });
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click(); URL.revokeObjectURL(a.href);
 }
-const since = (a: Acc) => (a.sinceFirstCheck ? `before ${day(a.changedAt)}` : day(a.changedAt));
+const daysAgo = (d: string) => Math.max(0, Math.floor((Date.now() - new Date(d).getTime()) / 86400_000));
+const since = (a: Acc) => (a.sinceFirstCheck ? `before ${day(a.changedAt)}` : `${day(a.changedAt)}${a.status !== "ENABLED" ? ` (${daysAgo(a.changedAt)} d)` : ""}`);
+/** MCC filter: "all" or a manager id. Remembered on this browser. */
+const MCC_KEY = "account-status-mcc";
+const inMcc = (mcc: string, a: { managerId?: string | null }) => mcc === "all" || a.managerId === mcc;
 const badge = (status: string) =>
   status === "SUSPENDED" ? "bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300"
   : status === "ENABLED" ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
@@ -107,7 +111,27 @@ export default function AccountStatusPage() {
     onSuccess: (j: any) => { qc.setQueryData(["account-status"], j); qc.invalidateQueries({ queryKey: ["account-status-log"] }); qc.invalidateQueries({ queryKey: ["user", "notifications"] }); toast({ title: "Checked", description: `${j.checked} Google Ads accounts read.` }); },
     onError: (e: Error) => toast({ title: "Not checked", description: e.message }),
   });
-  const closed = data ? data.total - data.active - data.suspended : 0;
+  const [mcc, setMccRaw] = useState<string>(() => { try { return localStorage.getItem(MCC_KEY) || "all"; } catch { return "all"; } });
+  const setMcc = (v: string) => { setMccRaw(v); try { localStorage.setItem(MCC_KEY, v); } catch { /* private mode */ } };
+  const all = data?.accounts ?? [];
+  // MCC list with counts (from the accounts' MCC), biggest first.
+  const mccs = useMemo(() => {
+    const m = new Map<string, { id: string; name: string; active: number; suspended: number; closed: number; removed: number; total: number }>();
+    for (const a of all) {
+      if (!a.managerId) continue;
+      const x = m.get(a.managerId) ?? { id: a.managerId, name: mgr(a), active: 0, suspended: 0, closed: 0, removed: 0, total: 0 };
+      if (a.status === "REMOVED") x.removed++; else { x.total++; if (a.status === "ENABLED") x.active++; else if (a.status === "SUSPENDED") x.suspended++; else x.closed++; }
+      m.set(a.managerId, x);
+    }
+    return [...m.values()].sort((a, b) => b.total - a.total);
+  }, [all]);
+  const mccOk = mcc === "all" || mccs.some((m) => m.id === mcc);
+  const sel = mccOk ? mcc : "all";
+  const mine = all.filter((a) => a.status !== "REMOVED" && inMcc(sel, a));
+  const nowActive = sel === "all" ? (data?.active ?? 0) : mine.filter((a) => a.status === "ENABLED").length;
+  const nowSusp = sel === "all" ? (data?.suspended ?? 0) : mine.filter((a) => a.status === "SUSPENDED").length;
+  const closed = sel === "all" ? (data ? data.total - data.active - data.suspended : 0) : mine.length - nowActive - nowSusp;
+  const todayCount = (k: Kind) => (todayLog?.items ?? []).filter((i) => i.kind === k && inMcc(sel, i)).length;
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -118,7 +142,18 @@ export default function AccountStatusPage() {
             Every Google Ads account in your MCCs: active, suspended, cancelled or closed, and a log of every change with date and time. Checked every hour{data?.checkedAt ? <> (last: {new Date(data.checkedAt).toLocaleString()})</> : null}. Only read, nothing is changed.
           </p>
         </div>
-        <Button variant="outline" size="sm" onClick={() => check.mutate()} disabled={check.isPending}>{check.isPending ? "Checking…" : "Check now"}</Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {mccs.length > 0 && (
+            <label className="flex items-center gap-2 text-sm">
+              <span className="text-muted-foreground">MCC</span>
+              <select className="h-8 rounded-md border bg-background px-2 text-sm" value={sel} onChange={(e) => setMcc(e.target.value)}>
+                <option value="all">All MCCs ({mccs.length})</option>
+                {mccs.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.total})</option>)}
+              </select>
+            </label>
+          )}
+          <Button variant="outline" size="sm" onClick={() => check.mutate()} disabled={check.isPending}>{check.isPending ? "Checking…" : "Check now"}</Button>
+        </div>
       </div>
 
       {isLoading || !data ? <p className="text-sm text-muted-foreground">Loading…</p> : !data.checkedAt ? (
@@ -126,17 +161,17 @@ export default function AccountStatusPage() {
       ) : (
         <>
           <section className="space-y-2">
-            <h2 className="text-base font-semibold">Today ({day(new Date().toISOString())})</h2>
+            <h2 className="text-base font-semibold">Today ({day(new Date().toISOString())}){sel !== "all" && <span className="font-normal text-muted-foreground"> · {mccs.find((m) => m.id === sel)?.name} <button className="text-xs text-primary underline" onClick={() => setMcc("all")}>show all MCCs</button></span>}</h2>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
               {KINDS.filter(([k]) => k !== "other").map(([k, l, c]) => (
                 <div key={k} className="rounded-xl border bg-card p-3">
-                  <div className={cn("text-2xl font-semibold", c)}>{todayLog ? (todayLog.counts?.[k] ?? 0) : "…"}</div>
+                  <div className={cn("text-2xl font-semibold", c)}>{todayLog ? todayCount(k) : "…"}</div>
                   <div className="text-xs text-muted-foreground">{l} today</div>
                 </div>
               ))}
             </div>
             <div className="grid grid-cols-3 gap-3">
-              {[["Active now", data.active, "text-emerald-700 dark:text-emerald-300"], ["Suspended now", data.suspended, "text-red-700 dark:text-red-300"], ["Cancelled / closed now", closed, "text-muted-foreground"]].map(([l, n, c]) => (
+              {[["Active now", nowActive, "text-emerald-700 dark:text-emerald-300"], ["Suspended now", nowSusp, "text-red-700 dark:text-red-300"], ["Cancelled / closed now", closed, "text-muted-foreground"]].map(([l, n, c]) => (
                 <div key={l as string} className="rounded-xl border bg-card p-3">
                   <div className={cn("text-2xl font-semibold", c as string)}>{(n as number).toLocaleString()}</div>
                   <div className="text-xs text-muted-foreground">{l}</div>
@@ -151,8 +186,30 @@ export default function AccountStatusPage() {
               <TabsTrigger value="all">All accounts</TabsTrigger>
               <TabsTrigger value="use">In use &amp; health</TabsTrigger>
             </TabsList>
-            <TabsContent value="log" className="pt-3"><ChangeLog /></TabsContent>
-            <TabsContent value="all" className="pt-3"><AllAccounts rows={data.accounts ?? []} /></TabsContent>
+            <TabsContent value="log" className="pt-3"><ChangeLog mcc={sel} /></TabsContent>
+            <TabsContent value="all" className="space-y-6 pt-3">
+              {sel === "all" && mccs.length > 1 && (
+                <section className="space-y-2">
+                  <h2 className="text-base font-semibold">By MCC</h2>
+                  <div className="overflow-hidden rounded-xl border">
+                    <div className="grid grid-cols-[1fr_5rem_6rem_7rem_5rem] gap-3 bg-muted/50 px-3 py-2 text-xs font-medium text-muted-foreground">
+                      <span>MCC</span><span className="text-right">Active</span><span className="text-right">Suspended</span><span className="text-right">Cancelled</span><span className="text-right">Total</span>
+                    </div>
+                    {mccs.map((m) => (
+                      <button key={m.id} onClick={() => setMcc(m.id)} className="grid w-full grid-cols-[1fr_5rem_6rem_7rem_5rem] gap-3 border-t px-3 py-2 text-left text-sm hover:bg-muted/40">
+                        <span className="truncate font-medium">{m.name} <span className="font-mono text-xs text-muted-foreground">{fmtId(m.id)}</span></span>
+                        <span className="text-right text-emerald-700 dark:text-emerald-300">{m.active}</span>
+                        <span className="text-right text-red-700 dark:text-red-300">{m.suspended}</span>
+                        <span className="text-right text-muted-foreground">{m.closed}</span>
+                        <span className="text-right font-medium">{m.total}</span>
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-xs text-muted-foreground">Click an MCC to see only its accounts (on every tab).</p>
+                </section>
+              )}
+              <AllAccounts rows={all.filter((a) => inMcc(sel, a))} mccLabel={sel === "all" ? "all-mccs" : (mccs.find((m) => m.id === sel)?.name ?? sel)} />
+            </TabsContent>
             <TabsContent value="use" className="space-y-6 pt-3">
           <section className="space-y-2">
             <h2 className="text-base font-semibold">Accounts with campaigns in the panel</h2>
@@ -202,7 +259,7 @@ export default function AccountStatusPage() {
 }
 
 /** The dated, timed log: pick a period, see counts per kind, filter, download. */
-function ChangeLog() {
+function ChangeLog({ mcc }: { mcc: string }) {
   const [period, setPeriod] = useState<Period>("7d");
   const [cFrom, setCFrom] = useState(ymd(addDays(new Date(), -6)));
   const [cTo, setCTo] = useState(ymd(new Date()));
@@ -214,8 +271,10 @@ function ChangeLog() {
     queryFn: () => fetch(`/api/agentic/account-status/log?from=${r.from.toISOString()}&to=${r.to.toISOString()}`, { credentials: "include" }).then((x) => x.json()),
     refetchInterval: 10 * 60_000,
   });
-  const items = useMemo(() => (data?.items ?? []).filter((i) => (kind === "all" || i.kind === kind)
-    && (!q.trim() || `${i.name ?? ""} ${i.accountId} ${fmtId(i.accountId)} ${i.managerName ?? ""}`.toLowerCase().includes(q.trim().toLowerCase()))), [data, kind, q]);
+  const inScope = useMemo(() => (data?.items ?? []).filter((i) => inMcc(mcc, i)), [data, mcc]);
+  const counts = useMemo(() => Object.fromEntries(KINDS.map(([k]) => [k, inScope.filter((i) => i.kind === k).length])) as Record<Kind, number>, [inScope]);
+  const items = useMemo(() => inScope.filter((i) => (kind === "all" || i.kind === kind)
+    && (!q.trim() || `${i.name ?? ""} ${i.accountId} ${fmtId(i.accountId)} ${i.managerName ?? ""}`.toLowerCase().includes(q.trim().toLowerCase()))), [inScope, kind, q]);
   const label = `${day(r.from.toISOString())} – ${day(addDays(r.to, -1).toISOString())}`;
   return (
     <div className="space-y-3">
@@ -231,11 +290,11 @@ function ChangeLog() {
       </div>
       <div className="grid grid-cols-3 gap-2 sm:grid-cols-7">
         <button onClick={() => setKind("all")} className={cn("rounded-xl border p-2 text-left", kind === "all" && "ring-2 ring-primary")}>
-          <div className="text-xl font-semibold">{data?.items.length ?? "…"}</div><div className="text-xs text-muted-foreground">All changes</div>
+          <div className="text-xl font-semibold">{data ? inScope.length : "…"}</div><div className="text-xs text-muted-foreground">All changes</div>
         </button>
         {KINDS.map(([k, l, c]) => (
           <button key={k} onClick={() => setKind(kind === k ? "all" : k)} className={cn("rounded-xl border p-2 text-left", kind === k && "ring-2 ring-primary")}>
-            <div className={cn("text-xl font-semibold", c)}>{data?.counts?.[k] ?? "…"}</div><div className="text-xs text-muted-foreground">{l}</div>
+            <div className={cn("text-xl font-semibold", c)}>{data ? counts[k] : "…"}</div><div className="text-xs text-muted-foreground">{l}</div>
           </button>
         ))}
       </div>
@@ -268,14 +327,14 @@ function ChangeLog() {
         </div>
       )}
       <p className="text-xs text-muted-foreground">
-        Time = when the hourly check saw the change (it happened since the check before; hover a row for both times). {data?.logStartsAt ? <>Log kept from {day(data.logStartsAt)}.</> : null} New / removed accounts are logged from 28 Dec 2026.
+        Time = when the hourly check saw the change (it happened since the check before; hover a row for both times). {data?.logStartsAt ? <>Log kept from {day(data.logStartsAt)}.</> : null} "No longer seen in MCC" = the MCC answered but this account was not in its list (unlinked, moved to an MCC this login cannot see, or hidden); check in Google Ads.
       </p>
     </div>
   );
 }
 
 /** Every account with its status and MCC; filter, search, download. */
-function AllAccounts({ rows }: { rows: Acc[] }) {
+function AllAccounts({ rows, mccLabel }: { rows: Acc[]; mccLabel: string }) {
   const [f, setF] = useState<"ENABLED" | "SUSPENDED" | "CLOSED" | "REMOVED" | "ALL">("ALL");
   const [q, setQ] = useState("");
   const [limit, setLimit] = useState(200);
@@ -286,11 +345,11 @@ function AllAccounts({ rows }: { rows: Acc[] }) {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        {([["ALL", "All"], ["ENABLED", "Active"], ["SUSPENDED", "Suspended"], ["CLOSED", "Cancelled / closed"], ["REMOVED", "Removed from MCC"]] as const).map(([k, l]) => (
+        {([["ALL", "All"], ["ENABLED", "Active"], ["SUSPENDED", "Suspended"], ["CLOSED", "Cancelled / closed"], ["REMOVED", "No longer seen in MCC"]] as const).map(([k, l]) => (
           <Button key={k} size="sm" variant={f === k ? "default" : "outline"} onClick={() => { setF(k); setLimit(200); }}>{l} ({count(k).toLocaleString()})</Button>
         ))}
         <Input className="h-8 max-w-xs" placeholder="Search account, ID or MCC" value={q} onChange={(e) => { setQ(e.target.value); setLimit(200); }} />
-        <Button size="sm" variant="outline" className="ml-auto" disabled={!shown.length} onClick={() => downloadCsv(`accounts_${ymd(new Date())}.csv`,
+        <Button size="sm" variant="outline" className="ml-auto" disabled={!shown.length} onClick={() => downloadCsv(`accounts_${mccLabel.replace(/[^a-z0-9]+/gi, "-")}_${ymd(new Date())}.csv`,
           ["Account", "Account ID", "MCC", "Status", "Since", "Campaigns in panel"],
           shown.map((a) => [accName(a), fmtId(a.accountId), mgr(a), a.statusWords, since(a), a.inUse ? "yes" : "no"]))}>Download (Excel / CSV)</Button>
       </div>

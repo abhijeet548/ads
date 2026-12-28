@@ -1,6 +1,6 @@
 import { pgTable, varchar, timestamp, primaryKey, boolean, serial, index, jsonb, text } from "drizzle-orm/pg-core";
 
-/** Ad account status per workspace (suspended / cancelled / closed), refreshed every 6 h (agentic/accountHealth.ts). */
+/** Ad account status per workspace (active / suspended / cancelled / closed / no longer seen in its MCC), refreshed every hour (agentic/accountHealth.ts). */
 export const adAccountStatus = pgTable("ad_account_status", {
   workspaceId: varchar("workspace_id", { length: 36 }).notNull(),
   platform: varchar("platform", { length: 30 }).notNull(),
@@ -8,6 +8,7 @@ export const adAccountStatus = pgTable("ad_account_status", {
   name: varchar("name", { length: 300 }),
   status: varchar("status", { length: 30 }).notNull(),
   managerId: varchar("manager_id", { length: 40 }),
+  managerName: varchar("manager_name", { length: 300 }),
   changedAt: timestamp("changed_at").notNull().defaultNow(),
   checkedAt: timestamp("checked_at").notNull().defaultNow(),
   sinceFirstCheck: boolean("since_first_check").notNull().default(true),
@@ -19,7 +20,7 @@ export const adAccountStatus = pgTable("ad_account_status", {
   healthAt: timestamp("health_at"),
 }, (t) => [primaryKey({ columns: [t.workspaceId, t.platform, t.accountId] })]);
 
-/** Every status change seen between two checks (suspended, active again, closed). */
+/** Every status change seen between two checks (suspended, active again, closed, NEW in an MCC, REMOVED = no longer seen in its MCC). */
 export const adAccountStatusLog = pgTable("ad_account_status_log", {
   id: serial("id").primaryKey(),
   workspaceId: varchar("workspace_id", { length: 36 }).notNull(),
@@ -30,6 +31,8 @@ export const adAccountStatusLog = pgTable("ad_account_status_log", {
   toStatus: varchar("to_status", { length: 30 }).notNull(),
   seenAt: timestamp("seen_at").notNull().defaultNow(),
   prevCheckAt: timestamp("prev_check_at"),
+  managerId: varchar("manager_id", { length: 40 }),
+  managerName: varchar("manager_name", { length: 300 }),
 }, (t) => [index("ad_account_status_log_ws_idx").on(t.workspaceId, t.seenAt.desc())]);
 
 /** Daily performance watch items (perfWatch.ts); kind 'checked' with account '-' marks the day as done. */

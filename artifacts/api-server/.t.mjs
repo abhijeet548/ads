@@ -35514,9 +35514,23 @@ async function adsCtx(ws) {
   const { rows } = await pool.query(`SELECT user_id AS "userId", access_token AS "accessToken", refresh_token AS "refreshToken", token_expires_at AS "tokenExpiresAt"
     FROM connected_accounts WHERE user_id = $1 AND platform = 'google_ads' LIMIT 1`, [ws]);
   if (!rows[0]) throw new Error("Google Ads is not connected.");
-  const tok = await getFreshGoogleAccessToken(rows[0]);
+  let tok = await getFreshGoogleAccessToken(rows[0]);
   if (!tok) throw new Error("The Google login needs a reconnect (Ad accounts page).");
+  let tokAt = Date.now();
+  let refreshing = null;
+  const refresh2 = (force) => refreshing ??= (async () => {
+    const { rows: r22 } = await pool.query(`SELECT user_id AS "userId", access_token AS "accessToken", refresh_token AS "refreshToken", token_expires_at AS "tokenExpiresAt"
+      FROM connected_accounts WHERE user_id = $1 AND platform = 'google_ads' LIMIT 1`, [ws]);
+    const t2 = r22[0] ? await getFreshGoogleAccessToken(force ? { ...r22[0], tokenExpiresAt: /* @__PURE__ */ new Date(0) } : r22[0]) : null;
+    if (t2) {
+      tok = t2;
+      tokAt = Date.now();
+    }
+  })().finally(() => {
+    refreshing = null;
+  });
   return async (cid, login, query) => {
+    if (Date.now() - tokAt > 30 * 6e4) await refresh2(false);
     for (let attempt = 0; ; attempt++) {
       const r3 = await fetch(`${ADS_API}/customers/${cid}/googleAds:search`, {
         method: "POST",
@@ -35526,6 +35540,10 @@ async function adsCtx(ws) {
       const j = await r3.json().catch(() => ({}));
       if (r3.ok) return j.results ?? [];
       const msg = j?.error?.details?.[0]?.errors?.[0]?.message ?? j?.error?.message ?? `Google answered ${r3.status}`;
+      if (r3.status === 401 && attempt < 1) {
+        await refresh2(true);
+        continue;
+      }
       if (r3.status === 429 && attempt < 2) {
         await sleep(15e3 * (attempt + 1));
         continue;
@@ -35782,6 +35800,11 @@ async function decide(o, url, k, accountIds, inherited, conv, token) {
   const base = baseMissing.map((x2) => f3.gtagIds.length ? `Add gtag('config', '${x2}') to the Google tag already on the page` : `Add the Google tag with ${x2} in <head>`);
   const already = (why) => ({ state: "already", reason: why, found: f3, accounts, flags });
   if (eventPage) {
+    const sameAccount = f3.sendTo.filter((x2) => awIds.some((aw) => x2.startsWith(`${aw}/`)) && !sendTos.includes(x2));
+    if (sameAccount.length && !baseMissing.length) {
+      flags.push(`Page fires ${sameAccount.join(", ")}; the account's main lead conversion is ${sendTos.join(", ") || "automatic"}: check which one is right in Google Ads`);
+      return already("The lead event of this account is already on the page (another conversion label)");
+    }
     if (!baseMissing.length && !eventMissing.length) return already(f3.marker ? "Our tag is already on this thank-you page" : "The Google tag and the lead event are already on this thank-you page");
     return { state: "planned", reason: `Thank-you page${inherited ? " (accounts from the ad pages in the same folder)" : ""}: the lead event fires once when it opens`, plan: { base, event: eventMissing, where: "thank-you page load (one per lead)" }, found: f3, accounts, flags };
   }

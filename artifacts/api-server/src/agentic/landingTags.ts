@@ -244,9 +244,19 @@ export async function adsCtx(ws: string) {
   const { rows } = await pool.query(`SELECT user_id AS "userId", access_token AS "accessToken", refresh_token AS "refreshToken", token_expires_at AS "tokenExpiresAt"
     FROM connected_accounts WHERE user_id = $1 AND platform = 'google_ads' LIMIT 1`, [ws]);
   if (!rows[0]) throw new Error("Google Ads is not connected.");
-  const tok = await getFreshGoogleAccessToken(rows[0]);
+  // Long scans outlive one access token (1 hour): refresh every 30 minutes, and once more on a 401.
+  let tok = await getFreshGoogleAccessToken(rows[0]);
   if (!tok) throw new Error("The Google login needs a reconnect (Ad accounts page).");
+  let tokAt = Date.now();
+  let refreshing: Promise<void> | null = null;
+  const refresh = (force: boolean) => (refreshing ??= (async () => {
+    const { rows: r2 } = await pool.query(`SELECT user_id AS "userId", access_token AS "accessToken", refresh_token AS "refreshToken", token_expires_at AS "tokenExpiresAt"
+      FROM connected_accounts WHERE user_id = $1 AND platform = 'google_ads' LIMIT 1`, [ws]);
+    const t = r2[0] ? await getFreshGoogleAccessToken(force ? { ...r2[0], tokenExpiresAt: new Date(0) } : r2[0]) : null;
+    if (t) { tok = t; tokAt = Date.now(); }
+  })().finally(() => { refreshing = null; }));
   return async (cid: string, login: string | null, query: string): Promise<any[]> => {
+    if (Date.now() - tokAt > 30 * 60_000) await refresh(false);
     for (let attempt = 0; ; attempt++) {
       const r = await fetch(`${ADS_API}/customers/${cid}/googleAds:search`, { method: "POST",
         headers: { Authorization: `Bearer ${tok}`, "developer-token": process.env.GOOGLE_ADS_DEVELOPER_TOKEN ?? "", "Content-Type": "application/json", ...(login ? { "login-customer-id": login } : {}) },
@@ -254,6 +264,7 @@ export async function adsCtx(ws: string) {
       const j: any = await r.json().catch(() => ({}));
       if (r.ok) return j.results ?? [];
       const msg = j?.error?.details?.[0]?.errors?.[0]?.message ?? j?.error?.message ?? `Google answered ${r.status}`;
+      if (r.status === 401 && attempt < 1) { await refresh(true); continue; }
       if (r.status === 429 && attempt < 2) { await sleep(15_000 * (attempt + 1)); continue; }
       if (r.status === 429) throw Object.assign(new Error(`Google Ads rate limit: ${msg}`), { rateLimit: true });
       throw new Error(msg);
@@ -490,6 +501,13 @@ export async function decide(o: GcsObject, url: string, k: string, accountIds: s
   const base = baseMissing.map((x) => (f.gtagIds.length ? `Add gtag('config', '${x}') to the Google tag already on the page` : `Add the Google tag with ${x} in <head>`));
   const already = (why: string): Decision => ({ state: "already", reason: why, found: f, accounts, flags });
   if (eventPage) {
+    // The page already fires a lead event of the same Google Ads account (another conversion action / label):
+    // adding ours would count every lead twice. Leave it and say so.
+    const sameAccount = f.sendTo.filter((x) => awIds.some((aw) => x.startsWith(`${aw}/`)) && !sendTos.includes(x));
+    if (sameAccount.length && !baseMissing.length) {
+      flags.push(`Page fires ${sameAccount.join(", ")}; the account's main lead conversion is ${sendTos.join(", ") || "automatic"}: check which one is right in Google Ads`);
+      return already("The lead event of this account is already on the page (another conversion label)");
+    }
     if (!baseMissing.length && !eventMissing.length) return already(f.marker ? "Our tag is already on this thank-you page" : "The Google tag and the lead event are already on this thank-you page");
     return { state: "planned", reason: `Thank-you page${inherited ? " (accounts from the ad pages in the same folder)" : ""}: the lead event fires once when it opens`, plan: { base, event: eventMissing, where: "thank-you page load (one per lead)" }, found: f, accounts, flags };
   }

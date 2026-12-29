@@ -6,7 +6,6 @@ import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AccountAppeals } from "@/components/account-appeals";
 import { LandingTags } from "@/components/landing-tags";
-import { useAuth } from "@/context/auth";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 
@@ -96,8 +95,8 @@ function Table({ rows }: { rows: Acc[] }) {
  * Read-only; each person sees the accounts they may use.
  */
 export default function AccountStatusPage() {
-  const { user } = useAuth();
-  const isAdmin = user?.isAdmin === true || user?.teamRole === "owner";
+  const { data: me } = useQuery<{ perms?: string[] }>({ queryKey: ["assistant-me"], queryFn: async () => (await fetch("/api/assistant/me", { credentials: "include" })).json(), staleTime: 300_000 });
+  const isAdmin = (me?.perms ?? []).includes("landingTags.use");
   const { toast } = useToast();
   const qc = useQueryClient();
   const { data, isLoading } = useQuery<Data>({

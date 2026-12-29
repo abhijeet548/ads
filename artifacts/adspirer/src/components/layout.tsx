@@ -302,12 +302,18 @@ export function Layout({ children }: { children: React.ReactNode }) {
   };
 
   const isAdmin = user?.isAdmin === true;
-  // Team members get a short menu: the Assistant, the Factory and their own settings.
+  // Team members see the pages their role / permissions allow (Team page). The server checks every action anyway.
   const isMember = !!user?.teamRole && user.teamRole !== "owner";
-  const MEMBER_PAGES = new Set(["/chat", "/factory", "/account-status", "/library", "/prompts", "/settings", "/docs"]);
+  const { data: me } = useQuery<{ perms?: string[] }>({ queryKey: ["assistant-me"], queryFn: async () => (await fetch("/api/assistant/me", { credentials: "include" })).json(), staleTime: 300_000, enabled: !!user });
+  const perms = new Set(me?.perms ?? []);
+  const PAGE_PERM: Record<string, string | null> = {
+    "/chat": "chat", "/factory": "campaigns.view", "/dashboard": "performance.view", "/account-status": "accountStatus.view",
+    "/skills": "aiRules.edit", "/team": "team.manage", "/setup": "connector.use", "/library": null, "/prompts": null, "/settings": null, "/docs": null,
+  };
+  const memberSees = (href: string) => href in PAGE_PERM && (PAGE_PERM[href] === null || perms.has(PAGE_PERM[href]!));
   const navGroups = NAV_GROUPS
     .filter((g) => !g.adminOnly || isAdmin)
-    .map((g) => (isMember ? { ...g, items: g.items?.filter((i) => MEMBER_PAGES.has(i.href)) } : g))
+    .map((g) => (isMember ? { ...g, items: g.items?.filter((i) => memberSees(i.href)) } : g))
     .filter((g) => !isMember || (g.items && g.items.length > 0));
   const breadcrumb = getBreadcrumb(location, currentSearch);
 
@@ -787,7 +793,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
           open={commandPaletteOpen}
           onOpenChange={setCommandPaletteOpen}
           isAdmin={isAdmin}
-          onlyPages={isMember ? MEMBER_PAGES : undefined}
+          onlyPages={isMember ? new Set(Object.keys(PAGE_PERM).filter(memberSees)) : undefined}
         />
 
         <PasswordDialog

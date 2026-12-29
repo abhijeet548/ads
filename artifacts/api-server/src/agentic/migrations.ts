@@ -160,6 +160,7 @@ export async function runAgenticMigrations(): Promise<void> {
   await pool.query(`
     ALTER TABLE users ADD COLUMN IF NOT EXISTS team_owner_id VARCHAR(36);
     ALTER TABLE users ADD COLUMN IF NOT EXISTS team_role VARCHAR(20);
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS permissions JSON;
 
     CREATE TABLE IF NOT EXISTS chat_sessions (
       id VARCHAR(36) PRIMARY KEY,

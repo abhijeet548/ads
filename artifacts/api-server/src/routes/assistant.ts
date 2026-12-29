@@ -8,9 +8,11 @@ import path from "path";
 import { randomUUID } from "crypto";
 import { hash, compare } from "bcryptjs";
 import { db, pool, users, chatSessions, chatMessages, chatFiles, loginEvents, activityLog } from "@workspace/db";
-import { and, asc, count, desc, eq, gt, ilike, inArray, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, gte, ilike, inArray, lte, or } from "drizzle-orm";
 import { getSessionUser } from "../middlewares/sessionAuth.js";
 import { actorOf } from "../lib/team.js";
+import { PERMISSIONS, PERM_KEYS, ROLE_DEFAULTS, ROLE_INFO, TEAM_ROLES, cleanOverrides, deniedText, permLabel, permsFor, roleOf, type Perm, type Role } from "../lib/permissions.js";
+import { logActivity } from "../lib/activity.js";
 import { isAdminUser } from "../middlewares/adminOnly.js";
 import { createId } from "../lib/id.js";
 const PANEL_CHAT_OFF = process.env.PANEL_CHAT === "off";
@@ -44,7 +46,7 @@ const busy = new Map<string, Progress[]>();
 router.get("/me", async (req, res) => {
   const a = await actorOr401(req, res); if (!a) return;
   const access = await accessOf(a.actorId);
-  res.json({ email: a.email, name: a.name, role: a.role, canApprove: a.canApprove, isOwner: a.isOwner, access: access.full ? null : access.spec, accessSummary: accessSummary(access) });
+  res.json({ perms: [...a.perms], email: a.email, name: a.name, role: a.role, canApprove: a.canApprove, isOwner: a.isOwner, access: access.full ? null : access.spec, accessSummary: accessSummary(access) });
 });
 
 // What the panel should offer: the in-panel chat needs a Claude API key; without one, chat happens in the Claude app
@@ -90,6 +92,7 @@ router.get("/files", async (req, res) => {
 
 router.delete("/files/:id", async (req, res) => {
   const a = await actorOr401(req, res); if (!a) return;
+  if (!a.perms.has("library.upload")) { res.status(403).json({ error: deniedText("library.upload") }); return; }
   const [f] = await db.select().from(chatFiles).where(and(eq(chatFiles.id, req.params.id), eq(chatFiles.userId, a.actorId))).limit(1);
   if (!f) { res.status(404).json({ error: "File not found (you can delete only your own uploads)" }); return; }
   await fs.rm(filePath(f), { force: true });
@@ -140,6 +143,7 @@ router.get("/sessions", async (req, res) => {
 
 router.post("/sessions", async (req, res) => {
   const a = await actorOr401(req, res); if (!a) return;
+  if (!a.perms.has("chat")) { res.status(403).json({ error: deniedText("chat") }); return; }
   const [s] = await db.insert(chatSessions).values({ id: randomUUID(), userId: a.actorId, title: String(req.body?.title ?? "New chat").slice(0, 200) || "New chat" }).returning();
   res.status(201).json({ session: s });
 });
@@ -174,6 +178,7 @@ router.get("/sessions/:id/unfinished", async (req, res) => {
 
 router.post("/sessions/:id/discard", async (req, res) => {
   const a = await actorOr401(req, res); if (!a) return;
+  if (!a.perms.has("campaigns.create")) { res.status(403).json({ error: deniedText("campaigns.create") }); return; }
   const s = await ownSession(a.actorId, req.params.id);
   if (!s) { res.status(404).json({ error: "Chat not found" }); return; }
   res.json({ discarded: await discardChatWork(a.workspaceId, s.id, "Discarded from the chat") });
@@ -237,6 +242,7 @@ function startTurn(a: NonNullable<Awaited<ReturnType<typeof actorOr401>>>, s: { 
 // Send a message. The turn runs in the background (Cloudflare cuts requests at 100 s); the page polls /messages.
 router.post("/sessions/:id/messages", async (req, res) => {
   const a = await actorOr401(req, res); if (!a) return;
+  if (!a.perms.has("chat")) { res.status(403).json({ error: deniedText("chat") }); return; }
   const s = await ownSession(a.actorId, req.params.id);
   if (!s) { res.status(404).json({ error: "Chat not found" }); return; }
   if (busy.has(s.id)) { res.status(409).json({ error: "Still answering the last message." }); return; }
@@ -280,6 +286,7 @@ router.post("/sessions/:id/messages", async (req, res) => {
 // Continue after a failed reply (limit reached, token updated, …): runs the turn again from the saved history, no retyping.
 router.post("/sessions/:id/continue", async (req, res) => {
   const a = await actorOr401(req, res); if (!a) return;
+  if (!a.perms.has("chat")) { res.status(403).json({ error: deniedText("chat") }); return; }
   const s = await ownSession(a.actorId, req.params.id);
   if (!s) { res.status(404).json({ error: "Chat not found" }); return; }
   if (busy.has(s.id)) { res.status(409).json({ error: "Still answering the last message." }); return; }
@@ -295,6 +302,7 @@ router.post("/sessions/:id/continue", async (req, res) => {
 const submitting = new Set<number>();
 router.post("/sessions/:id/messages/:mid/submit", async (req, res) => {
   const a = await actorOr401(req, res); if (!a) return;
+  if (!a.perms.has("campaigns.create")) { res.status(403).json({ error: deniedText("campaigns.create") }); return; }
   const s = await ownSession(a.actorId, req.params.id);
   if (!s) { res.status(404).json({ error: "Chat not found" }); return; }
   const mid = Number(req.params.mid);
@@ -371,6 +379,7 @@ async function sheetFor(a: { actorId: string; workspaceId: string }, fileId: str
 
 router.post("/sessions/:id/bulk", async (req, res) => {
   const a = await actorOr401(req, res); if (!a) return;
+  if (!a.perms.has("campaigns.create")) { res.status(403).json({ error: deniedText("campaigns.create") }); return; }
   const s = await ownSession(a.actorId, req.params.id);
   if (!s) { res.status(404).json({ error: "Chat not found" }); return; }
   if (busy.has(s.id)) { res.status(409).json({ error: "This chat is still working." }); return; }
@@ -400,6 +409,7 @@ router.get("/sessions/:id/bulk", async (req, res) => {
 const bulkSubmitting = new Set<string>();
 router.post("/sessions/:id/bulk/submit", async (req, res) => {
   const a = await actorOr401(req, res); if (!a) return;
+  if (!a.perms.has("campaigns.create")) { res.status(403).json({ error: deniedText("campaigns.create") }); return; }
   const s = await ownSession(a.actorId, req.params.id);
   const sc = s?.scope as ChatScope | null;
   if (!s || sc?.mode !== "bulk" || !sc.bulk) { res.status(404).json({ error: "No sheet in this chat" }); return; }
@@ -452,6 +462,7 @@ const cleanProject = (v: unknown) => String(v ?? "").replace(/[\r\n\t]/g, " ").r
 
 router.post("/files", express.raw({ type: () => true, limit: "100mb" }), async (req, res) => {
   const a = await actorOr401(req, res); if (!a) return;
+  if (!a.perms.has("library.upload")) { res.status(403).json({ error: deniedText("library.upload") }); return; }
   const buf = req.body as Buffer;
   if (!Buffer.isBuffer(buf) || !buf.length) { res.status(400).json({ error: "Empty file" }); return; }
   const name = decodeURIComponent(String(req.header("x-file-name") ?? "file")).replace(/[\\/\r\n]/g, "_").slice(0, 200);
@@ -482,6 +493,7 @@ router.post("/files", express.raw({ type: () => true, limit: "100mb" }), async (
 // Change which project a file is for (own uploads only). Empty = not tied to a project.
 router.patch("/files/:id", async (req, res) => {
   const a = await actorOr401(req, res); if (!a) return;
+  if (!a.perms.has("library.upload")) { res.status(403).json({ error: deniedText("library.upload") }); return; }
   const project = cleanProject(req.body?.project);
   const r = await db.update(chatFiles).set({ project }).where(and(eq(chatFiles.id, req.params.id), eq(chatFiles.userId, a.actorId))).returning({ id: chatFiles.id });
   if (!r.length) { res.status(404).json({ error: "File not found (you can change only your own uploads)" }); return; }
@@ -498,59 +510,108 @@ router.get("/files/:id", async (req, res) => {
 });
 
 // ── Team (agency employees) ──
+// ─────────────── Team: people, roles, permissions, access (lib/permissions.ts) ───────────────
+// The owner and anyone with "team.manage" (admins) manage the team; only the owner (or a server admin) adds, changes
+// or removes admins; nobody changes their own role, permissions or access. Every change is logged with before → after.
+
+type TeamActor = NonNullable<Awaited<ReturnType<typeof actorOr401>>>;
+const canManageAdmins = (a: TeamActor) => a.isOwner || a.serverAdmin;
+const roleWord = (r: string | null | undefined) => ROLE_INFO[(TEAM_ROLES as string[]).includes(String(r)) ? (r as Role) : "member"].label;
+function teamLog(a: TeamActor, req: Request, action: string, target: string, ok = true) {
+  logActivity({ workspaceId: a.workspaceId, actorId: a.actorId, actorEmail: a.email, kind: ok ? "action" : "denied", action, target, ok, via: "panel", ip: req.ip ?? null });
+}
+function teamDeny(a: TeamActor, req: Request, res: Response, status: number, error: string, what: string) {
+  teamLog(a, req, `Team change refused: ${what}`, error, false);
+  res.status(status).json({ error });
+}
+const accText = (spec: ReturnType<typeof cleanAccess>) => accessSummary(spec ? { full: false, spec } : { full: true });
+const permDiff = (role: Role, before: unknown, after: unknown, roleBefore?: Role) => {
+  const b = permsFor(roleBefore ?? role, before), c = permsFor(role, after);
+  return [...PERM_KEYS.filter((k) => c.has(k) && !b.has(k)).map((k) => `+${permLabel(k)}`), ...PERM_KEYS.filter((k) => b.has(k) && !c.has(k)).map((k) => `−${permLabel(k)}`)].join(", ");
+};
+
 router.get("/team", async (req, res) => {
   const a = await actorOr401(req, res); if (!a) return;
-  if (!a.isOwner) { res.json({ members: [], owner: false }); return; }
-  const rows = await db.select({ id: users.id, email: users.email, name: users.name, role: users.teamRole, access: users.access, createdAt: users.createdAt })
-    .from(users).where(eq(users.teamOwnerId, a.actorId)).orderBy(asc(users.createdAt));
-  res.json({ members: rows.map((r) => ({ ...r, access: cleanAccess(r.access) })), owner: true, platforms: ACCESS_PLATFORMS.map((p) => ({ id: p, name: PLATFORM_LABEL[p] })) });
+  const catalogue = { permissions: PERMISSIONS, roles: TEAM_ROLES.map((r) => ({ id: r, ...ROLE_INFO[r], defaults: [...ROLE_DEFAULTS[r]] })) };
+  if (!a.perms.has("team.manage")) { res.json({ members: [], owner: false, canManage: false, me: { role: a.role, perms: [...a.perms] }, ...catalogue }); return; }
+  const rows = await db.select({ id: users.id, email: users.email, name: users.name, role: users.teamRole, access: users.access, permissions: users.permissions, createdAt: users.createdAt })
+    .from(users).where(eq(users.teamOwnerId, a.workspaceId)).orderBy(asc(users.createdAt));
+  const admins = new Set(await Promise.all(rows.map(async (r) => ((await isAdminUser(r.id)) ? r.id : ""))));
+  res.json({
+    members: rows.map((r) => { const role = roleOf(a.workspaceId, r.role); return { ...r, role, access: cleanAccess(r.access), permissions: cleanOverrides(role, r.permissions), perms: [...permsFor(role, r.permissions, admins.has(r.id))], serverAdmin: admins.has(r.id), you: r.id === a.actorId }; }),
+    owner: true, canManage: true, canManageAdmins: canManageAdmins(a), me: { id: a.actorId, role: a.role, perms: [...a.perms] },
+    platforms: ACCESS_PLATFORMS.map((p) => ({ id: p, name: PLATFORM_LABEL[p] })), ...catalogue,
+  });
 });
 
 // Login activity (panel + Claude connector) of the owner and their team, newest first.
 router.get("/team/logins", async (req, res) => {
   const a = await actorOr401(req, res); if (!a) return;
-  if (!a.isOwner) { res.status(403).json({ error: "Only the account owner can see login activity" }); return; }
-  const team = await db.select({ id: users.id }).from(users).where(eq(users.teamOwnerId, a.actorId));
-  const ids = [a.actorId, ...team.map((u) => u.id)];
+  if (!a.perms.has("team.manage")) { res.status(403).json({ error: deniedText("team.manage") }); return; }
+  const team = await db.select({ id: users.id, email: users.email }).from(users).where(eq(users.teamOwnerId, a.workspaceId));
+  const [owner] = await db.select({ email: users.email }).from(users).where(eq(users.id, a.workspaceId)).limit(1);
+  const ids = [a.workspaceId, ...team.map((u) => u.id)];
   const rows = await db.select().from(loginEvents)
-    .where(or(inArray(loginEvents.userId, ids), inArray(loginEvents.email, [a.email, ...(await db.select({ e: users.email }).from(users).where(eq(users.teamOwnerId, a.actorId))).map((x) => x.e)])))
+    .where(or(inArray(loginEvents.userId, ids), inArray(loginEvents.email, [owner?.email ?? a.email, ...team.map((x) => x.email)])))
     .orderBy(desc(loginEvents.id)).limit(1000);
   res.json({ events: rows.map((r) => ({ at: r.createdAt, email: r.email, method: r.method, success: r.success === 1, ip: r.ip, device: r.userAgent, detail: r.detail })) });
 });
 
 router.post("/team", async (req, res) => {
   const a = await actorOr401(req, res); if (!a) return;
-  if (!a.isOwner) { res.status(403).json({ error: "Only the account owner can add team members" }); return; }
+  if (!a.perms.has("team.manage")) { teamDeny(a, req, res, 403, deniedText("team.manage"), "add a person"); return; }
   const email = String(req.body?.email ?? "").trim().toLowerCase();
   const password = String(req.body?.password ?? "");
-  const role = req.body?.role === "reviewer" ? "reviewer" : "member";
+  const role: Role = (TEAM_ROLES as string[]).includes(req.body?.role) ? req.body.role : "member";
+  if (role === "admin" && !canManageAdmins(a)) { teamDeny(a, req, res, 403, "Only the owner can add an admin.", `add ${email} as admin`); return; }
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { res.status(400).json({ error: "Valid email required" }); return; }
   if (password.length < 10) { res.status(400).json({ error: "Temporary password must be at least 10 characters" }); return; }
   const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
   if (existing) { res.status(409).json({ error: "This email already has an account" }); return; }
+  const permissions = cleanOverrides(role, req.body?.permissions);
+  const access = req.body?.access === "all" ? null : (cleanAccess(req.body?.access) ?? { platforms: [], accounts: {} });
   const [u] = await db.insert(users).values({
     id: createId(), email, name: String(req.body?.name ?? "").trim().slice(0, 200) || null,
-    passwordHash: await hash(password, 12), teamOwnerId: a.actorId, teamRole: role, plan: a.user.plan,
-    // Access chosen while adding the person; null only when the owner explicitly picks "everything".
-    access: req.body?.access === "all" ? null : (cleanAccess(req.body?.access) ?? { platforms: [], accounts: {} }),
+    passwordHash: await hash(password, 12), teamOwnerId: a.workspaceId, teamRole: role, plan: a.user.plan,
+    // Access chosen while adding the person; null only when "everything" is picked explicitly.
+    access, permissions,
   }).returning({ id: users.id, email: users.email, name: users.name, role: users.teamRole });
-  logger.info({ owner: a.actorId, member: u.id, role }, "team member added");
+  teamLog(a, req, "Added a team member", `${email} as ${roleWord(role)} · access: ${accText(access)}${permissions ? ` · switches: ${permDiff(role, null, permissions)}` : ""}`);
   res.status(201).json({ member: u });
 });
 
 router.patch("/team/:id", async (req, res) => {
   const a = await actorOr401(req, res); if (!a) return;
-  if (!a.isOwner) { res.status(403).json({ error: "Only the account owner can change roles" }); return; }
+  if (!a.perms.has("team.manage")) { teamDeny(a, req, res, 403, deniedText("team.manage"), "change a person"); return; }
+  const [t] = await db.select({ id: users.id, email: users.email, role: users.teamRole, access: users.access, permissions: users.permissions })
+    .from(users).where(and(eq(users.id, req.params.id), eq(users.teamOwnerId, a.workspaceId))).limit(1);
+  if (!t) { res.status(404).json({ error: "Team member not found" }); return; }
+  if (t.id === a.actorId) { teamDeny(a, req, res, 403, "You cannot change your own role, permissions, access or password here (use My account for your password).", `change ${t.email} (self)`); return; }
+  const oldRole = roleOf(a.workspaceId, t.role);
+  const newRole: Role = req.body?.role !== undefined ? ((TEAM_ROLES as string[]).includes(req.body.role) ? req.body.role : "member") : oldRole;
+  if ((oldRole === "admin" || newRole === "admin") && !canManageAdmins(a)) { teamDeny(a, req, res, 403, "Only the owner can change an admin or make someone admin.", `change ${t.email}`); return; }
   const set: Record<string, unknown> = { updatedAt: new Date() };
-  if (req.body?.role) set.teamRole = req.body.role === "reviewer" ? "reviewer" : "member";
-  if (req.body?.access !== undefined) set.access = req.body.access === "all" ? null : (cleanAccess(req.body.access) ?? { platforms: [], accounts: {} });
+  const lines: string[] = [];
+  if (newRole !== oldRole) { set.teamRole = newRole; lines.push(`role ${roleWord(oldRole)} → ${roleWord(newRole)}`); }
+  // Switches are kept as differences from the role; a role change without new switches keeps the old ones that still differ.
+  const nextPerms = req.body?.permissions !== undefined ? cleanOverrides(newRole, req.body.permissions) : cleanOverrides(newRole, t.permissions);
+  if (JSON.stringify(nextPerms) !== JSON.stringify(cleanOverrides(oldRole, t.permissions)) || newRole !== oldRole) {
+    set.permissions = nextPerms;
+    const d = permDiff(newRole, t.permissions, nextPerms, oldRole);
+    if (d) lines.push(`permissions ${d}`);
+  }
+  if (req.body?.access !== undefined) {
+    const next = req.body.access === "all" ? null : (cleanAccess(req.body.access) ?? { platforms: [], accounts: {} });
+    const before = accText(cleanAccess(t.access)), after = accText(next);
+    set.access = next; if (before !== after) lines.push(`access ${before} → ${after}`);
+  }
   if (req.body?.password) {
     if (String(req.body.password).length < 10) { res.status(400).json({ error: "Password must be at least 10 characters" }); return; }
-    set.passwordHash = await hash(String(req.body.password), 12);
+    set.passwordHash = await hash(String(req.body.password), 12); lines.push("password reset");
   }
-  const [u] = await db.update(users).set(set).where(and(eq(users.id, req.params.id), eq(users.teamOwnerId, a.actorId))).returning({ id: users.id });
-  if (!u) { res.status(404).json({ error: "Team member not found" }); return; }
-  forgetAccess(u.id);
+  await db.update(users).set(set).where(eq(users.id, t.id));
+  forgetAccess(t.id);
+  if (lines.length) teamLog(a, req, "Changed a team member", `${t.email}: ${lines.join(" · ")}`);
   res.json({ ok: true });
 });
 
@@ -560,7 +621,7 @@ router.patch("/team/:id", async (req, res) => {
  */
 router.get("/team/activity", async (req, res) => {
   const a = await actorOr401(req, res); if (!a) return;
-  const seeAll = a.isOwner || (await isAdminUser(a.actorId));
+  const seeAll = a.perms.has("team.manage");
   const limit = Math.min(Math.max(Number(req.query.limit) || 50, 10), 200);
   const offset = Math.max(Number(req.query.offset) || 0, 0);
   const conds = [eq(activityLog.workspaceId, a.workspaceId)];
@@ -569,7 +630,21 @@ router.get("/team/activity", async (req, res) => {
   if (typeof req.query.kind === "string" && ["action", "tool", "denied"].includes(req.query.kind)) conds.push(eq(activityLog.kind, req.query.kind));
   const q = String(req.query.q ?? "").trim().slice(0, 100);
   if (q) conds.push(or(ilike(activityLog.action, `%${q}%`), ilike(activityLog.target, `%${q}%`), ilike(activityLog.actorEmail, `%${q}%`))!);
+  // Team and access changes (roles, permissions, access, people added / removed, refused team changes).
+  if (req.query.topic === "team") conds.push(or(ilike(activityLog.action, "%team member%"), ilike(activityLog.action, "Team change refused%"))!);
+  const from = new Date(String(req.query.from ?? "")), to = new Date(String(req.query.to ?? ""));
+  if (!isNaN(+from)) conds.push(gte(activityLog.createdAt, from));
+  if (!isNaN(+to)) conds.push(lte(activityLog.createdAt, to));
   const where = and(...conds);
+  if (req.query.format === "csv") {
+    const all = await db.select().from(activityLog).where(where).orderBy(desc(activityLog.id)).limit(20000);
+    const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const lines = [["When (UTC)", "Person", "What", "Details", "Type", "Result", "Where", "IP"].map(esc).join(","),
+      ...all.map((r) => [r.createdAt.toISOString().replace("T", " ").slice(0, 19), r.actorEmail, r.action, r.target, r.kind, r.ok ? "ok" : "failed / refused", r.via, r.ip].map(esc).join(","))];
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="activity-log.csv"`);
+    res.send(lines.join("\n")); return;
+  }
   const [rows, [{ n }]] = await Promise.all([
     db.select().from(activityLog).where(where).orderBy(desc(activityLog.id)).limit(limit).offset(offset),
     db.select({ n: count() }).from(activityLog).where(where),
@@ -581,9 +656,13 @@ router.get("/team/activity", async (req, res) => {
 
 router.delete("/team/:id", async (req, res) => {
   const a = await actorOr401(req, res); if (!a) return;
-  if (!a.isOwner) { res.status(403).json({ error: "Only the account owner can remove team members" }); return; }
-  const [u] = await db.delete(users).where(and(eq(users.id, req.params.id), eq(users.teamOwnerId, a.actorId))).returning({ id: users.id });
-  if (!u) { res.status(404).json({ error: "Team member not found" }); return; }
+  if (!a.perms.has("team.manage")) { teamDeny(a, req, res, 403, deniedText("team.manage"), "remove a person"); return; }
+  const [t] = await db.select({ id: users.id, email: users.email, role: users.teamRole }).from(users).where(and(eq(users.id, req.params.id), eq(users.teamOwnerId, a.workspaceId))).limit(1);
+  if (!t) { res.status(404).json({ error: "Team member not found" }); return; }
+  if (t.id === a.actorId) { teamDeny(a, req, res, 403, "You cannot remove yourself.", `remove ${t.email} (self)`); return; }
+  if (roleOf(a.workspaceId, t.role) === "admin" && !canManageAdmins(a)) { teamDeny(a, req, res, 403, "Only the owner can remove an admin.", `remove ${t.email}`); return; }
+  await db.delete(users).where(eq(users.id, t.id));
+  teamLog(a, req, "Removed a team member", `${t.email} (${roleWord(t.role)})`);
   res.json({ ok: true });
 });
 

@@ -11,6 +11,7 @@ import { autoBrainRuns, autoBrainStatus } from "../agentic/autoBrain.js";
 import { accountLogFor, accountStatusFor, checkWorkspace } from "../agentic/accountHealth.js";
 import { appealDetail, appealsFor, markAppeal, startAppeal } from "../agentic/appeals.js";
 import { saveSites, scanPages, scansFor, startScan } from "../agentic/landingTags.js";
+import { deniedText, type Perm } from "../lib/permissions.js";
 import { accountSeries, periodSummary, watchItems, watchedAccounts, WATCH_LIMIT } from "../agentic/perfWatch.js";
 import { callTool } from "../agentic/toolBridge.js";
 import { listWorkspaceAccounts } from "../agentic/chat/scope.js";
@@ -51,7 +52,12 @@ async function userOr401(req: Request, res: Response) {
   const user = await getSessionUser(req);
   if (!user) { res.status(401).json({ error: "Unauthorized" }); return null; }
   const a = await actorOf(user);
-  return { ...user, id: a.workspaceId, actorId: a.actorId, canApprove: a.canApprove, role: a.role, access: await accessOf(a.actorId) };
+  return { ...user, id: a.workspaceId, actorId: a.actorId, canApprove: a.canApprove, role: a.role, perms: a.perms, access: await accessOf(a.actorId) };
+}
+/** Role / permission check (lib/permissions.ts); a refusal is logged as "denied" by the activity log. */
+function need(user: { perms: Set<Perm> }, p: Perm, res: Response): boolean {
+  if (user.perms.has(p)) return true;
+  res.status(403).json({ error: deniedText(p) }); return false;
 }
 
 async function ownRun(userId: string, runId: string, access?: Access): Promise<AgentRun | null> {
@@ -118,7 +124,7 @@ router.delete("/playbooks/:key", async (req, res) => {
 /** Saving / resetting team settings: only the owner or an admin, with their own password typed again. */
 async function adminWithPassword(req: Request, res: Response) {
   const user = await userOr401(req, res); if (!user) return null;
-  if (user.role !== "owner" && !(await isAdminUser(user.actorId))) { res.status(403).json({ error: "Only the admin can change team settings." }); return null; }
+  if (!user.perms.has("teamSettings.edit")) { res.status(403).json({ error: deniedText("teamSettings.edit") }); return null; }
   const password = typeof req.body?.password === "string" ? req.body.password : "";
   if (!password) { res.status(400).json({ error: "Type your admin password to confirm." }); return null; }
   const [me] = await db.select({ passwordHash: users.passwordHash, email: users.email }).from(users).where(eq(users.id, user.actorId)).limit(1);
@@ -129,7 +135,7 @@ async function adminWithPassword(req: Request, res: Response) {
 
 router.get("/team-settings", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
-  const canEdit = user.role === "owner" || (await isAdminUser(user.actorId));
+  const canEdit = user.perms.has("teamSettings.edit");
   res.json({ ...(await readSettings(user.id)), canEdit });
 });
 
@@ -151,6 +157,7 @@ router.post("/team-settings/reset", async (req, res) => {
 
 router.post("/batches", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
+  if (!need(user, "campaigns.create", res)) return;
   const briefs = Array.isArray(req.body?.briefs) ? req.body.briefs : null;
   if (!briefs || briefs.length === 0) { res.status(400).json({ error: "briefs[] is required" }); return; }
   if (briefs.length > MAX_BATCH) { res.status(400).json({ error: `Max ${MAX_BATCH} briefs per batch` }); return; }
@@ -164,6 +171,7 @@ router.post("/batches", async (req, res) => {
 /** Mixed operations from any input mode (CSV with an `operation` column, chat drafts, API). */
 router.post("/operations", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
+  if (!need(user, "campaigns.create", res)) return;
   const ops = Array.isArray(req.body?.operations) ? (req.body.operations as Operation[]) : null;
   if (!ops?.length) { res.status(400).json({ error: "operations[] is required" }); return; }
   if (ops.length > MAX_BATCH) { res.status(400).json({ error: `Max ${MAX_BATCH} operations` }); return; }
@@ -181,6 +189,7 @@ router.post("/operations", async (req, res) => {
  */
 router.post("/sheet/check", express.raw({ type: () => true, limit: "20mb" }), async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
+  if (!need(user, "campaigns.create", res)) return;
   const buf = req.body as Buffer;
   if (!Buffer.isBuffer(buf) || !buf.length) { res.status(400).json({ error: "Empty file" }); return; }
   let mapping: string[] | undefined;
@@ -195,6 +204,7 @@ router.post("/sheet/check", express.raw({ type: () => true, limit: "20mb" }), as
 /** Chat intake: conversation in, draft operations out (nothing runs until /operations). */
 router.post("/chat", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
+  if (!need(user, "campaigns.create", res)) return;
   const messages = Array.isArray(req.body?.messages) ? req.body.messages : [];
   if (!messages.length) { res.status(400).json({ error: "messages[] is required" }); return; }
   try {
@@ -208,6 +218,7 @@ router.post("/chat", async (req, res) => {
 
 router.get("/batches", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
+  if (!need(user, "campaigns.view", res)) return;
   let batches = await db.select().from(agentBatches).where(eq(agentBatches.userId, user.id)).orderBy(desc(agentBatches.createdAt)).limit(100);
   const ids = batches.map((b) => b.id);
   let counts: any[] = [];
@@ -235,6 +246,7 @@ router.get("/batches", async (req, res) => {
 
 router.get("/runs", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
+  if (!need(user, "campaigns.view", res)) return;
   const conds = [eq(agentRuns.userId, user.id)];
   if (typeof req.query.status === "string") conds.push(eq(agentRuns.status, req.query.status));
   if (typeof req.query.batchId === "string") conds.push(eq(agentRuns.batchId, req.query.batchId));
@@ -260,6 +272,7 @@ router.get("/runs", async (req, res) => {
 
 router.get("/runs/:id", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
+  if (!need(user, "campaigns.view", res)) return;
   const run = await ownRun(user.id, req.params.id, user.access);
   if (!run) { res.status(404).json({ error: "Run not found" }); return; }
   const events = await db.select().from(agentRunEvents).where(eq(agentRunEvents.runId, run.id)).orderBy(asc(agentRunEvents.id));
@@ -280,6 +293,7 @@ router.get("/runs/:id", async (req, res) => {
 
 router.post("/runs/:id/review", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
+  if (!need(user, "campaigns.view", res)) return;
   const run = await ownRun(user.id, req.params.id, user.access);
   if (!run) { res.status(404).json({ error: "Run not found" }); return; }
   const decision = req.body?.decision as Decision;
@@ -296,6 +310,7 @@ router.post("/runs/:id/review", async (req, res) => {
 // Re-run the go-live preflight on fresh account data (e.g. after fixing something in the ad panel). Read-only.
 router.post("/runs/:id/preflight", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
+  if (!need(user, "campaigns.create", res)) return;
   const run = await ownRun(user.id, req.params.id, user.access);
   if (!run) { res.status(404).json({ error: "Run not found" }); return; }
   if (run.status !== "awaiting_review" || run.kind === "optimize" || run.kind === "edit") {
@@ -316,6 +331,7 @@ router.post("/runs/:id/preflight", async (req, res) => {
 
 router.post("/runs/bulk-review", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
+  if (!need(user, "campaigns.view", res)) return;
   const ids: string[] = Array.isArray(req.body?.runIds) ? req.body.runIds.slice(0, 2000) : [];
   const decision = req.body?.decision as Decision;
   if (!ids.length || !["approve", "reject"].includes(decision)) {
@@ -341,6 +357,7 @@ const LEAD_ACTIONS = new Set(["lead", "onsite_conversion.lead_grouped", "offsite
 
 router.get("/performance", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
+  if (!need(user, "performance.view", res)) return;
   const days = PERF_RANGES[String(req.query.days ?? "7")] ? String(req.query.days ?? "7") : "7";
   const key = `${user.id}:${user.access.full ? "all" : user.actorId}:${days}`;
   const hit = perfCache.get(key);
@@ -399,6 +416,7 @@ router.get("/performance", async (req, res) => {
 /** Active accounts that can be added to Performance (from the 6-hourly status list, so no extra Google call). */
 router.get("/performance/watchable", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
+  if (!need(user, "performance.view", res)) return;
   const q = String(req.query.q ?? "").trim().toLowerCase().replace(/-/g, "");
   const { rows } = await pool.query<{ platform: string; account_id: string; name: string | null }>(
     `SELECT s.platform, s.account_id, s.name FROM ad_account_status s WHERE s.workspace_id = $1 AND s.status = 'ENABLED'
@@ -415,6 +433,7 @@ router.get("/performance/watchable", async (req, res) => {
 });
 router.post("/performance/watch", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
+  if (!need(user, "performance.view", res)) return;
   const platform = String(req.body?.platform ?? ""), id = String(req.body?.accountId ?? "").replace(/-/g, "");
   if (platform !== "google_ads" || !/^\d{10}$/.test(id)) { res.status(400).json({ error: "Pick a Google Ads account." }); return; }
   if (!accountAllowed(user.access, platform, id)) { res.status(403).json({ error: "You do not have access to this account." }); return; }
@@ -427,6 +446,7 @@ router.post("/performance/watch", async (req, res) => {
 });
 router.delete("/performance/watch/:platform/:accountId", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
+  if (!need(user, "performance.view", res)) return;
   const platform = String(req.params.platform), id = String(req.params.accountId).replace(/-/g, "");
   if (!accountAllowed(user.access, platform, id)) { res.status(403).json({ error: "You do not have access to this account." }); return; }
   await pool.query(`DELETE FROM perf_watch_accounts WHERE workspace_id = $1 AND platform = $2 AND account_id = $3`, [user.id, platform, id]);
@@ -438,6 +458,7 @@ router.delete("/performance/watch/:platform/:accountId", async (req, res) => {
 const forecastCache = new Map<string, { at: number; data: unknown }>();
 router.get("/runs/:id/forecast", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
+  if (!need(user, "campaigns.view", res)) return;
   const { rows } = await pool.query(`SELECT id, platform, campaign_type, ad_account_id, brief, spec, updated_at FROM agent_runs WHERE id = $1 AND user_id = $2`, [String(req.params.id), user.id]);
   const run = rows[0];
   if (!run || !runAllowed(user.access, { platform: run.platform, adAccountId: run.ad_account_id })) { res.status(404).json({ error: "Not found" }); return; }
@@ -461,6 +482,7 @@ router.get("/runs/:id/forecast", async (req, res) => {
 /** One account's campaigns for the same period (opened on the Performance page). Read only; cached 30 min. */
 router.get("/performance/:platform/:accountId/campaigns", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
+  if (!need(user, "performance.view", res)) return;
   const platform = String(req.params.platform), accountId = String(req.params.accountId);
   const days = PERF_RANGES[String(req.query.days ?? "7")] ? String(req.query.days ?? "7") : "7";
   if (!["google_ads", "meta_ads"].includes(platform) || !platformEnabled(platform) || !accountAllowed(user.access, platform, accountId)) {
@@ -539,19 +561,23 @@ router.post("/brain/work", async (req, res) => {
 // Ad account status (suspended / cancelled / closed): what this person may see, and a manual re-check.
 router.get("/account-status", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
+  if (!need(user, "accountStatus.view", res)) return;
   res.json(await accountStatusFor(user.id, user.actorId));
 });
 router.get("/account-status/log", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
+  if (!need(user, "accountStatus.view", res)) return;
   res.json(await accountLogFor(user.id, user.actorId, String(req.query.from ?? ""), String(req.query.to ?? "")));
 });
 // Appeal helper: priority list + counts, prepare (study + report + draft), detail, mark sent / rejected / note.
 router.get("/account-status/appeals", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
+  if (!need(user, "accountStatus.view", res)) return;
   res.json(await appealsFor(user.id, user.actorId, String(req.query.from ?? ""), String(req.query.to ?? "")));
 });
 router.post("/account-status/appeals", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
+  if (!need(user, "appeals.use", res)) return;
   const [me] = await db.select({ email: users.email }).from(users).where(eq(users.id, user.actorId)).limit(1);
   const r = await startAppeal(user.id, { actorId: user.actorId, email: me?.email ?? "" }, String(req.body?.accountId ?? ""), String(req.body?.reasonText ?? ""));
   if (r.error) { res.status(400).json({ error: r.error }); return; }
@@ -559,12 +585,14 @@ router.post("/account-status/appeals", async (req, res) => {
 });
 router.get("/account-status/appeals/:id", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
+  if (!need(user, "accountStatus.view", res)) return;
   const d = await appealDetail(user.id, user.actorId, Number(req.params.id));
   if (!d) { res.status(404).json({ error: "Appeal not found" }); return; }
   res.json(d);
 });
 router.post("/account-status/appeals/:id/mark", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
+  if (!need(user, "appeals.use", res)) return;
   const [me] = await db.select({ email: users.email }).from(users).where(eq(users.id, user.actorId)).limit(1);
   const r = await markAppeal(user.id, { actorId: user.actorId, email: me?.email ?? "" }, Number(req.params.id), String(req.body?.status ?? ""), req.body?.note);
   if (r.error) { res.status(400).json({ error: r.error }); return; }
@@ -573,7 +601,7 @@ router.post("/account-status/appeals/:id/mark", async (req, res) => {
 // Landing page tags (admin only). Phase 1 is read only: scan + preview; there is no write route.
 async function landingAdmin(req: Request, res: Response) {
   const user = await userOr401(req, res); if (!user) return null;
-  if (user.role !== "owner" && !(await isAdminUser(user.actorId))) { res.status(403).json({ error: "Only the admin can use Landing page tags." }); return null; }
+  if (!user.perms.has("landingTags.use")) { res.status(403).json({ error: deniedText("landingTags.use") }); return null; }
   return user;
 }
 router.get("/landing-tags", async (req, res) => {
@@ -601,6 +629,7 @@ router.get("/landing-tags/scans/:id/pages", async (req, res) => {
 });
 router.post("/account-status/check", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
+  if (!need(user, "accountStatus.view", res)) return;
   const r = await checkWorkspace(user.id, true);
   if (r.error && !r.checked) { res.status(409).json({ error: r.error }); return; }
   res.json({ ...r, ...(await accountStatusFor(user.id, user.actorId)) });
@@ -609,6 +638,7 @@ router.post("/account-status/check", async (req, res) => {
 /** Launch watch on demand: look at the ad platform now (switched on there → Live here). */
 router.post("/runs/:id/check-live", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
+  if (!need(user, "campaigns.create", res)) return;
   const run = await ownRun(user.id, req.params.id, user.access);
   if (!run) { res.status(404).json({ error: "Run not found" }); return; }
   if (!["awaiting_review", "live"].includes(run.status)) { res.status(409).json({ error: `Run is ${run.status.replace(/_/g, " ")}` }); return; }
@@ -620,6 +650,7 @@ router.post("/runs/:id/check-live", async (req, res) => {
 
 router.post("/runs/:id/cancel", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
+  if (!need(user, "campaigns.create", res)) return;
   const run = await ownRun(user.id, req.params.id, user.access);
   if (!run) { res.status(404).json({ error: "Run not found" }); return; }
   if (["live", "applied"].includes(run.status)) { res.status(409).json({ error: "Run is live; pause it in the ad platform instead" }); return; }
@@ -631,6 +662,7 @@ router.post("/runs/:id/cancel", async (req, res) => {
 /** Discard unfinished work (not built yet) → Campaigns → Discarded. Built campaigns are never touched. */
 router.post("/runs/:id/discard", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
+  if (!need(user, "campaigns.create", res)) return;
   const run = await ownRun(user.id, req.params.id, user.access);
   if (!run) { res.status(404).json({ error: "Run not found" }); return; }
   if (!(UNFINISHED as readonly string[]).includes(run.status)) { res.status(409).json({ error: run.status === "discarded" ? "Already discarded." : "This one is already built, so it is not discarded. Pause or remove it in the ad account if you don't need it." }); return; }
@@ -642,6 +674,7 @@ router.post("/runs/:id/discard", async (req, res) => {
 /** Bring discarded work back: it continues from the step where it stopped. */
 router.post("/runs/:id/restore", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
+  if (!need(user, "campaigns.create", res)) return;
   const run = await ownRun(user.id, req.params.id, user.access);
   if (!run) { res.status(404).json({ error: "Run not found" }); return; }
   if (run.status !== "discarded") { res.status(409).json({ error: "Only discarded work can be restored." }); return; }
@@ -653,6 +686,7 @@ router.post("/runs/:id/restore", async (req, res) => {
 
 router.post("/runs/:id/retry", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
+  if (!need(user, "campaigns.create", res)) return;
   const run = await ownRun(user.id, req.params.id, user.access);
   if (!run) { res.status(404).json({ error: "Run not found" }); return; }
   if (!["failed", "needs_input"].includes(run.status)) { res.status(409).json({ error: "Only failed or needs-input runs can be retried" }); return; }
@@ -666,6 +700,7 @@ router.post("/runs/:id/retry", async (req, res) => {
 
 router.post("/runs/:id/optimize", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
+  if (!need(user, "campaigns.create", res)) return;
   if (!(await ownRun(user.id, req.params.id, user.access))) { res.status(404).json({ error: "Run not found" }); return; }
   try { await triggerOptimize(user.id, req.params.id); res.json({ ok: true }); }
   catch (e) { res.status(409).json({ error: (e as Error).message }); }
@@ -673,6 +708,7 @@ router.post("/runs/:id/optimize", async (req, res) => {
 
 router.post("/runs/:id/edit", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
+  if (!need(user, "campaigns.create", res)) return;
   if (!(await ownRun(user.id, req.params.id, user.access))) { res.status(404).json({ error: "Run not found" }); return; }
   const r = await submitOperations(user.id, [{ type: "edit", runId: req.params.id, instruction: String(req.body?.instruction ?? "") }], "Edit");
   if (!r[0]?.ok) { res.status(409).json({ error: r[0]?.errors?.join("; ") ?? "Edit failed" }); return; }
@@ -681,6 +717,7 @@ router.post("/runs/:id/edit", async (req, res) => {
 
 router.post("/import", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
+  if (!need(user, "campaigns.create", res)) return;
   const platform = req.body?.platform;
   if (!["google_ads", "meta_ads"].includes(platform)) { res.status(400).json({ error: "platform must be google_ads or meta_ads" }); return; }
   const noAccess = await checkOperationsAccess(user.access, user.id, [{ type: "import", platform, adAccountId: req.body?.adAccountId || undefined }]);
@@ -693,6 +730,7 @@ router.post("/import", async (req, res) => {
 /** Rebuild a campaign (e.g. a live one) with an updated brief. Result is a new PAUSED build awaiting review. */
 router.post("/runs/:id/recreate", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
+  if (!need(user, "campaigns.create", res)) return;
   const run = await ownRun(user.id, req.params.id, user.access);
   if (!run) { res.status(404).json({ error: "Run not found" }); return; }
   const parsed = BriefSchema.safeParse({ ...(run.brief as object), ...(req.body?.briefPatch ?? {}) });
@@ -729,7 +767,7 @@ router.get("/llm-keys", async (req, res) => {
 
 router.post("/llm-keys", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
-  if (user.role === "member") { res.status(403).json({ error: "Only the owner or a reviewer can manage AI keys." }); return; }
+  if (!need(user, "keys.manage", res)) return;
   const { provider, label, key, priority, shared } = req.body ?? {};
   if (!["anthropic", "openai", "gemini"].includes(provider)) { res.status(400).json({ error: "provider must be anthropic, openai or gemini" }); return; }
   if (typeof key !== "string" || key.trim().length < 20) { res.status(400).json({ error: "A valid API key is required" }); return; }
@@ -747,7 +785,7 @@ router.post("/llm-keys", async (req, res) => {
 
 router.patch("/llm-keys/:id", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
-  if (user.role === "member") { res.status(403).json({ error: "Only the owner or a reviewer can manage AI keys." }); return; }
+  if (!need(user, "keys.manage", res)) return;
   const admin = await isAdminUser(user.actorId);
   const id = Number(req.params.id);
   const patch: Partial<typeof llmKeys.$inferInsert> = {};
@@ -761,7 +799,7 @@ router.patch("/llm-keys/:id", async (req, res) => {
 
 router.delete("/llm-keys/:id", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
-  if (user.role === "member") { res.status(403).json({ error: "Only the owner or a reviewer can manage AI keys." }); return; }
+  if (!need(user, "keys.manage", res)) return;
   const admin = await isAdminUser(user.actorId);
   await db.delete(llmKeys).where(and(eq(llmKeys.id, Number(req.params.id)),
     admin ? or(isNull(llmKeys.ownerUserId), eq(llmKeys.ownerUserId, user.id)) : eq(llmKeys.ownerUserId, user.id)));
@@ -781,20 +819,21 @@ router.get("/knowledge", async (req, res) => {
 
 router.post("/knowledge", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
+  if (!need(user, "campaigns.create", res)) return;
   const { dataset, scope, title, content, source } = req.body ?? {};
   if (!DATASETS.some((d) => d.key === dataset) || !title || !content) { res.status(400).json({ error: "dataset, title and content are required" }); return; }
   const [row] = await db.insert(knowledgeItems).values({
     ownerUserId: user.id, dataset, scope: String(scope || "all").slice(0, 80), title: String(title).slice(0, 200),
     // A member's note waits for the owner / a reviewer (it would change everyone's campaigns).
     content: String(content), source: String(source || "trainer").slice(0, 300),
-    ...(user.role === "member" ? { status: "proposed" } : { status: "approved", decidedBy: user.id, decidedAt: new Date() }),
+    ...(!user.perms.has("campaigns.approve") ? { status: "proposed" } : { status: "approved", decidedBy: user.id, decidedAt: new Date() }),
   }).returning();
   res.status(201).json({ item: row });
 });
 
 router.post("/knowledge/:id/decide", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
-  if (user.role === "member") { res.status(403).json({ error: "Only the owner or a reviewer can approve knowledge." }); return; }
+  if (!need(user, "campaigns.approve", res)) return;
   const decision = req.body?.decision;
   if (!["approved", "rejected", "retired"].includes(decision)) { res.status(400).json({ error: "decision must be approved | rejected | retired" }); return; }
   const id = Number(req.params.id);

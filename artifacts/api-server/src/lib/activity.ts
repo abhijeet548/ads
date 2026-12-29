@@ -69,6 +69,15 @@ const LABELS: [string, string, string][] = [
   ["POST", "/agentic/runs/:x/preflight", "Re-ran a campaign's checklist"],
   ["POST", "/agentic/import", "Brought in campaigns from an ad account"],
   ["POST", "/agentic/brain/work", "Started the AI work queue"],
+  ["PUT", "/agentic/team-settings", "Changed Team settings"],
+  ["POST", "/agentic/team-settings/reset", "Reset Team settings to best"],
+  ["POST", "/agentic/account-status/check", "Ran an Account status check"],
+  ["POST", "/agentic/account-status/appeals/:x/mark", "Updated an appeal (sent / rejected / note / cancel)"],
+  ["POST", "/agentic/account-status/appeals", "Prepared an appeal report"],
+  ["PUT", "/agentic/landing-tags/sites", "Changed the landing page buckets"],
+  ["POST", "/agentic/landing-tags/scans", "Started a landing page scan (read only)"],
+  ["POST", "/agentic/performance/watch", "Added an account to Performance"],
+  ["DELETE", "/agentic/performance/watch/:x/:x", "Removed an account from Performance"],
   ["PUT", "/agentic/playbooks/:x", "Changed a playbook"],
   ["DELETE", "/agentic/playbooks/:x", "Deleted a playbook version"],
   ["POST", "/agentic/llm-keys", "Added an AI key"],
@@ -96,7 +105,8 @@ const LABELS: [string, string, string][] = [
   ["DELETE", "/admin/users/:x", "Deleted a user (admin)"],
 ];
 /** Not worth a line (no change, or already in Login activity). */
-const SKIP = [/^\/auth\/signin/, /^\/auth\/signup/, /^\/auth\/social/, /^\/agentic\/sheet\/check/, /^\/agentic\/chat$/, /\/simulate-connect$/, /^\/payments\//];
+// Team changes write their own detailed lines (before → after) in routes/assistant.ts.
+const SKIP = [/^\/assistant\/team(\/|$)/, /^\/auth\/signin/, /^\/auth\/signup/, /^\/auth\/social/, /^\/agentic\/sheet\/check/, /^\/agentic\/chat$/, /\/simulate-connect$/, /^\/payments\//];
 
 function labelFor(method: string, path: string): string | null {
   const parts = path.split("/").filter(Boolean);
@@ -130,7 +140,7 @@ export function activityMiddleware(req: Request, res: Response, next: NextFuncti
       const label = labelFor(method, path) ?? `${method} ${path.replace(/[0-9a-f-]{16,}/gi, ":id")}`;
       logActivity({
         workspaceId: user.teamOwnerId ?? user.id, actorId: user.id, actorEmail: user.email,
-        kind: res.statusCode === 403 ? "denied" : "action", action: label, target, ok: res.statusCode < 400, via: "panel", ip: req.ip ?? null,
+        kind: res.statusCode === 403 ? "denied" : "action", action: res.statusCode === 403 ? `Refused: ${label}` : res.statusCode >= 400 ? `Failed: ${label}` : label, target, ok: res.statusCode < 400, via: "panel", ip: req.ip ?? null,
       });
     })();
   });

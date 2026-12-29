@@ -1,10 +1,11 @@
 import type { User } from "@workspace/db";
 import { isAdminUser } from "../middlewares/adminOnly.js";
+import { permsFor, roleOf, type Perm, type Role } from "./permissions.js";
 
 /**
  * Workspace = the account whose ad connections, campaigns and factory runs are used.
  * An owner works in their own workspace; a team member (agency employee) works in the owner's.
- * Go-live approval needs the owner, an admin, or a member with role "reviewer".
+ * Roles and permissions: lib/permissions.ts (approving needs "campaigns.approve": owner, admin, reviewer, or a switch).
  */
 export interface Actor {
   workspaceId: string;
@@ -12,13 +13,19 @@ export interface Actor {
   email: string;
   name: string | null;
   isOwner: boolean;
-  role: "owner" | "member" | "reviewer";
+  role: Role;
   canApprove: boolean;
+  /** Server admin (ADMIN_EMAILS): everything, like the owner. */
+  serverAdmin: boolean;
+  /** Effective permissions: role defaults + this person's switches (lib/permissions.ts). */
+  perms: Set<Perm>;
 }
 
 export async function actorOf(user: User): Promise<Actor> {
   const isOwner = !user.teamOwnerId;
-  const role = isOwner ? "owner" : user.teamRole === "reviewer" ? "reviewer" : "member";
+  const role = roleOf(user.teamOwnerId, user.teamRole);
+  const serverAdmin = await isAdminUser(user.id);
+  const perms = permsFor(role, (user as any).permissions, serverAdmin);
   return {
     workspaceId: user.teamOwnerId ?? user.id,
     actorId: user.id,
@@ -26,6 +33,8 @@ export async function actorOf(user: User): Promise<Actor> {
     name: user.name,
     isOwner,
     role,
-    canApprove: role !== "member" || (await isAdminUser(user.id)),
+    canApprove: perms.has("campaigns.approve"),
+    serverAdmin,
+    perms,
   };
 }

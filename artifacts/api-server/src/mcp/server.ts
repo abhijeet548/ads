@@ -3,6 +3,8 @@ import { RULE_ORDER, skillConflicts } from "../agentic/skills.js";
 import { checkToolMedia } from "../agentic/mediaGuard.js";
 import { accessContext, accessOf, checkOperationsAccess, checkToolAccess, platformAllowed, runAllowed, toolPlatform } from "../lib/access.js";
 import { actorInfo, logActivity, toolActionLabel } from "../lib/activity.js";
+import { deniedText, permsFor, roleOf, type Perm, type Role } from "../lib/permissions.js";
+import { isAdminUser } from "../middlewares/adminOnly.js";
 import { notConnectedPlatform, tagCurrency } from "./currency.js";
 import { checkToolScope, type ChatScope } from "../agentic/chat/scope.js";
 import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
@@ -31,7 +33,9 @@ export interface AuthContext {
   plan: string;
   /** The person who connected (differs from userId for team members). */
   actorId?: string;
-  role?: "owner" | "member" | "reviewer";
+  role?: Role;
+  /** Effective permissions of the person (lib/permissions.ts). */
+  perms?: Set<Perm>;
   /** Panel-chat turn keys: the chat's accounts. Tools on other accounts are refused. */
   scope?: ChatScope | null;
   /** Panel-chat turn keys: the chat this turn belongs to (work it submits is linked to that chat). */
@@ -45,6 +49,19 @@ const MEMBER_UTILITY_TOOLS = new Set([
   "audit_conversion_tracking", "list_monitors", "get_monitor_alerts", "list_scheduled_tasks", "get_user_skills",
   "generate_looker_studio_link", "generate_report_now",
 ]);
+/** Tools that only read (any role that may use the chat or the connector gets these). */
+const MCP_READ_TOOL = /^(google|meta|linkedin|tiktok|amazon|microsoft|chatgpt)_(list_|get_|search_|analyze_|check_|detect_|keyword_suggestions$)/;
+const MCP_READ_UTILITY = new Set(["get_connections_status", "get_usage_status", "get_business_profile", "echo_test", "get_benchmark_context", "list_monitors", "get_monitor_alerts", "list_scheduled_tasks", "get_user_skills", "factory_get_run", "factory_list_runs", "factory_overview", "factory_knowledge", "factory_list_uploads"]);
+/** Which tools a person is offered: owner / admin / reviewer as before (all), members as before, and nobody without
+ *  "Create and change campaigns" gets a tool that changes anything; approving needs "Approve". */
+export function mcpToolOffered(auth: Pick<AuthContext, "role" | "perms">, name: string): boolean {
+  const perms = auth.perms;
+  if (perms && !perms.has("campaigns.create") && !MCP_READ_TOOL.test(name) && !MCP_READ_UTILITY.has(name)) return false;
+  if (perms && !perms.has("campaigns.approve") && (name === "factory_review" || name === "factory_decide_knowledge")) return false;
+  if (auth.role === "member" || auth.role === "viewer") return memberMcpAllowed(name) || MCP_READ_UTILITY.has(name);
+  return true;
+}
+
 export function memberMcpAllowed(name: string): boolean {
   if (/^(google|meta|linkedin|tiktok|amazon|microsoft|chatgpt)_(list_|get_|search_|analyze_|check_|detect_|keyword_suggestions$|suggest_ad_content$)/.test(name)) return true;
   if (name.startsWith("factory_")) return name !== "factory_review" && name !== "factory_decide_knowledge";
@@ -113,7 +130,7 @@ RULES:
 
 type AuthResult =
   | { ok: true; auth: AuthContext }
-  | { ok: false; status: 401 | 429; message: string; used?: number; limit?: number };
+  | { ok: false; status: 401 | 403 | 429; message: string; used?: number; limit?: number };
 
 export async function authenticateMcpRequest(req: Request): Promise<AuthResult> {
   const authHeader = req.headers.authorization;
@@ -133,14 +150,19 @@ export async function authenticateMcpRequest(req: Request): Promise<AuthResult> 
   if (!keyRow) return { ok: false, status: 401, message: "Invalid API key" };
 
   const [actor] = await db
-    .select({ id: users.id, teamOwnerId: users.teamOwnerId, teamRole: users.teamRole })
+    .select({ id: users.id, teamOwnerId: users.teamOwnerId, teamRole: users.teamRole, permissions: users.permissions })
     .from(users)
     .where(eq(users.id, keyRow.userId))
     .limit(1);
   if (!actor) return { ok: false, status: 401, message: "User not found" };
   // Team members work in (and use the quota of) the owner's workspace.
   const workspaceId = actor.teamOwnerId ?? actor.id;
-  const role: AuthContext["role"] = actor.teamOwnerId ? (actor.teamRole === "reviewer" ? "reviewer" : "member") : "owner";
+  const role = roleOf(actor.teamOwnerId, actor.teamRole);
+  const perms = permsFor(role, actor.permissions, await isAdminUser(actor.id));
+  // Panel chat turns use a short-lived key named "Panel chat turn <id>": they need "chat"; any other key is the
+  // Claude / ChatGPT connector and needs "connector.use".
+  const panelTurn = /^Panel chat turn /.test(keyRow.name ?? "");
+  if (!perms.has(panelTurn ? "chat" : "connector.use")) return { ok: false, status: 403, message: deniedText(panelTurn ? "chat" : "connector.use") };
 
   const [user] = await db
     .select({ plan: users.plan, toolCallsUsed: users.toolCallsUsed, toolCallsResetAt: users.toolCallsResetAt })
@@ -177,7 +199,7 @@ export async function authenticateMcpRequest(req: Request): Promise<AuthResult> 
 
   await db.update(apiKeys).set({ lastUsedAt: new Date() }).where(eq(apiKeys.id, keyRow.id));
 
-  return { ok: true, auth: { userId: workspaceId, apiKeyId: keyRow.id, plan: user.plan, actorId: actor.id, role, scope: (keyRow.scope as ChatScope | null) ?? null, chatSessionId: /^Panel chat turn ([\w-]{36})$/.exec(keyRow.name ?? "")?.[1] } };
+  return { ok: true, auth: { userId: workspaceId, apiKeyId: keyRow.id, plan: user.plan, actorId: actor.id, role, perms, scope: (keyRow.scope as ChatScope | null) ?? null, chatSessionId: /^Panel chat turn ([\w-]{36})$/.exec(keyRow.name ?? "")?.[1] } };
 }
 
 export async function recordToolCall(
@@ -288,7 +310,7 @@ export async function createMcpServerForSession(auth: AuthContext) {
     if (typeof args[lastIdx] === "function") {
       const originalHandler = args[lastIdx] as (...a: unknown[]) => Promise<unknown>;
       const toolName = args[0] as string;
-      if (auth.role === "member" && !memberMcpAllowed(toolName)) return undefined; // not offered to members
+      if (!mcpToolOffered(auth, toolName)) return undefined; // not offered to this role / these permissions
       if (memberAccess && !platformAllowed(memberAccess, toolPlatform(toolName))) return undefined; // platform not in their access
       const platform = platformFromToolName(toolName);
       const placeholder = notConnectedPlatform(toolName);

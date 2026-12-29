@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { roleOf } from "../lib/permissions.js";
 import { hash, compare } from "bcryptjs";
 import { db } from "@workspace/db";
 import { users } from "@workspace/db";
@@ -19,7 +20,7 @@ function userPayload(user: any, admin: boolean) {
     avatarUrl: user.avatarUrl ?? null,
     isAdmin: admin,
     // "owner" works on their own connections; team members use the owner's (see lib/team.ts).
-    teamRole: user.teamOwnerId ? (user.teamRole === "reviewer" ? "reviewer" : "member") : "owner",
+    teamRole: roleOf(user.teamOwnerId, user.teamRole),
   };
 }
 

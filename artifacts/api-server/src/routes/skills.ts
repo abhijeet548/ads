@@ -4,6 +4,8 @@ import { db } from "@workspace/db";
 import { userSkills } from "@workspace/db";
 import { eq, and } from "drizzle-orm";
 import { requireSession, getSessionUser } from "../middlewares/sessionAuth.js";
+import { actorOf } from "../lib/team.js";
+import { deniedText } from "../lib/permissions.js";
 
 const router = Router();
 
@@ -17,6 +19,7 @@ router.get("/", requireSession, async (req, res) => {
 router.post("/", requireSession, async (req, res) => {
   const user = await getSessionUser(req);
   if (!user) { res.status(401).json({ error: "Unauthorized" }); return; }
+  if (!(await actorOf(user)).perms.has("aiRules.edit")) { res.status(403).json({ error: deniedText("aiRules.edit") }); return; }
   const { name, description, content, category } = req.body;
   if (!name || typeof name !== "string" || name.trim().length === 0) {
     res.status(400).json({ error: "Name is required" }); return;
@@ -40,6 +43,7 @@ router.post("/", requireSession, async (req, res) => {
 router.patch("/:id", requireSession, async (req, res) => {
   const user = await getSessionUser(req);
   if (!user) { res.status(401).json({ error: "Unauthorized" }); return; }
+  if (!(await actorOf(user)).perms.has("aiRules.edit")) { res.status(403).json({ error: deniedText("aiRules.edit") }); return; }
   const id = parseInt(String(req.params.id ?? ""), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid skill ID" }); return; }
   const { name, description, content, category, isActive } = req.body;
@@ -61,6 +65,7 @@ router.patch("/:id", requireSession, async (req, res) => {
 router.delete("/:id", requireSession, async (req, res) => {
   const user = await getSessionUser(req);
   if (!user) { res.status(401).json({ error: "Unauthorized" }); return; }
+  if (!(await actorOf(user)).perms.has("aiRules.edit")) { res.status(403).json({ error: deniedText("aiRules.edit") }); return; }
   const id = parseInt(String(req.params.id ?? ""), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid skill ID" }); return; }
   const [deleted] = await db.delete(userSkills)

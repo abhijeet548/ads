@@ -13,6 +13,7 @@ import { ShieldCheck, Users } from "lucide-react";
 import { AccessBadges, AccessPicker, accessText, type AccessSpec, type AccessValue } from "@/components/team-access";
 import { ActivityLog } from "@/components/activity-log";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Switch } from "@/components/ui/switch";
 
 async function api<T = any>(url: string, options?: RequestInit): Promise<T> {
   const res = await fetch(`/api/assistant${url}`, { credentials: "include", headers: { "Content-Type": "application/json" }, ...options });
@@ -61,12 +62,51 @@ function LoginActivity() {
   );
 }
 
-interface Member { id: string; email: string; name: string | null; role: string; access: AccessSpec | null; createdAt: string }
+interface Member { id: string; email: string; name: string | null; role: string; access: AccessSpec | null; permissions: Record<string, boolean> | null; perms: string[]; serverAdmin: boolean; you: boolean; createdAt: string }
+interface PermDef { key: string; group: string; label: string; help?: string }
+interface RoleDef { id: string; label: string; text: string; defaults: string[] }
+interface TeamResp { members: Member[]; owner: boolean; canManage: boolean; canManageAdmins?: boolean; platforms: { id: string; name: string }[]; permissions: PermDef[]; roles: RoleDef[] }
+
+/** Switch single permissions on / off for one person, on top of their role (server: lib/permissions.ts). */
+function PermissionsDialog({ m, data, onClose, onSave }: { m: Member; data: TeamResp; onClose: () => void; onSave: (p: Record<string, boolean>) => void }) {
+  const role = data.roles.find((r) => r.id === m.role);
+  const def = new Set(role?.defaults ?? []);
+  const [on, setOn] = useState<Set<string>>(() => new Set(data.permissions.filter((p) => (m.permissions?.[p.key] ?? def.has(p.key))).map((p) => p.key)));
+  const groups = [...new Set(data.permissions.map((p) => p.group))];
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-h-[90dvh] max-w-xl overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Permissions for {m.name || m.email}</DialogTitle>
+          <DialogDescription>Role: <b>{role?.label}</b>. Switches that differ from the role are marked "changed". Checked on the server for every page, button, chat and Claude-app action; saved in the activity log.</DialogDescription>
+        </DialogHeader>
+        {groups.map((g) => (
+          <section key={g} className="space-y-2">
+            <h4 className="text-xs font-semibold uppercase text-muted-foreground">{g}</h4>
+            {data.permissions.filter((p) => p.group === g).map((p) => (
+              <label key={p.key} className="flex items-start justify-between gap-3 rounded-lg border p-2 text-sm">
+                <span><span className="font-medium">{p.label}</span>{on.has(p.key) !== def.has(p.key) && <Badge variant="outline" className="ml-2 text-[10px]">changed</Badge>}{p.help && <span className="block text-xs text-muted-foreground">{p.help}</span>}</span>
+                <Switch checked={on.has(p.key)} onCheckedChange={(v) => { const n = new Set(on); if (v) n.add(p.key); else n.delete(p.key); setOn(n); }} aria-label={p.label} />
+              </label>
+            ))}
+          </section>
+        ))}
+        <DialogFooter className="gap-2">
+          <Button variant="ghost" onClick={() => setOn(new Set(def))}>Back to the role's defaults</Button>
+          <Button variant="outline" onClick={onClose}>Cancel</Button>
+          <Button onClick={() => onSave(Object.fromEntries(data.permissions.map((p) => [p.key, on.has(p.key)])))}>Save permissions</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
 
 export default function TeamPage() {
   const qc = useQueryClient();
   const { toast } = useToast();
-  const { data } = useQuery({ queryKey: ["team"], queryFn: () => api<{ members: Member[]; owner: boolean; platforms: { id: string; name: string }[] }>("/team") });
+  const { data } = useQuery({ queryKey: ["team"], queryFn: () => api<TeamResp>("/team") });
+  const [permFor, setPermFor] = useState<Member | null>(null);
+  const roleChoices = (data?.roles ?? []).filter((r) => r.id !== "admin" || data?.canManageAdmins);
   const [form, setForm] = useState({ name: "", email: "", role: "member", password: "" });
   // Access is chosen while adding the person (nothing by default, so no one gets everything by accident).
   const [access, setAccess] = useState<AccessValue>({ platforms: ["google_ads"], accounts: {} });
@@ -80,8 +120,8 @@ export default function TeamPage() {
   const update = useMutation({ mutationFn: ({ id, body }: { id: string; body: object }) => api(`/team/${id}`, { method: "PATCH", body: JSON.stringify(body) }), onSuccess: () => done("Saved"), onError: fail });
   const remove = useMutation({ mutationFn: (id: string) => api(`/team/${id}`, { method: "DELETE" }), onSuccess: () => done("Removed"), onError: fail });
 
-  if (data && !data.owner) {
-    return <div className="p-6 text-sm text-muted-foreground">You are a member of a team. Only the account owner manages team members.</div>;
+  if (data && !data.canManage) {
+    return <div className="p-6 text-sm text-muted-foreground">You are part of a team. The owner or an admin manages team members, roles and permissions.</div>;
   }
   return (
     <div className="space-y-6">
@@ -89,7 +129,7 @@ export default function TeamPage() {
         <h1 className="flex items-center gap-2 text-2xl font-semibold"><Users className="h-6 w-6" /> Team</h1>
         <p className="text-sm text-muted-foreground">
           Team members log in to this panel and use the Ads Assistant and Campaigns on <b>your</b> connected Google and Meta
-          accounts. They need no Claude account. <b>Members</b> create and change campaigns (always built PAUSED); <b>Reviewers</b> can also approve changes to running campaigns. Each person gets only the ad platforms and accounts you choose for them.
+          accounts. They need no Claude account. Each person has a <b>role</b>, optional <b>permission switches</b>, and only the ad platforms and accounts you choose. Campaigns are always built PAUSED; switching on is done in Google / Meta.
         </p>
       </div>
 
@@ -102,7 +142,7 @@ export default function TeamPage() {
             <Input placeholder="Email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} aria-label="Email" />
             <Select value={form.role} onValueChange={(v) => setForm({ ...form, role: v })}>
               <SelectTrigger aria-label="Role"><SelectValue /></SelectTrigger>
-              <SelectContent><SelectItem value="member">Member</SelectItem><SelectItem value="reviewer">Reviewer (can approve changes)</SelectItem></SelectContent>
+              <SelectContent>{roleChoices.map((r) => <SelectItem key={r.id} value={r.id}>{r.label}</SelectItem>)}</SelectContent>
             </Select>
             <Input placeholder="Temporary password" type="password" autoComplete="new-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} aria-label="Temporary password" />
           </div>
@@ -125,17 +165,22 @@ export default function TeamPage() {
                   <TableCell>{m.name ?? "—"}</TableCell>
                   <TableCell>{m.email}</TableCell>
                   <TableCell>
+                    {m.you || (m.role === "admin" && !data?.canManageAdmins) ? <Badge variant="secondary">{data?.roles.find((r) => r.id === m.role)?.label ?? m.role}{m.you ? " (you)" : ""}</Badge> : (
                     <Select value={m.role ?? "member"} onValueChange={(v) => update.mutate({ id: m.id, body: { role: v } })}>
                       <SelectTrigger className="h-8 w-36"><SelectValue /></SelectTrigger>
-                      <SelectContent><SelectItem value="member">Member</SelectItem><SelectItem value="reviewer">Reviewer</SelectItem></SelectContent>
-                    </Select>
+                      <SelectContent>{roleChoices.map((r) => <SelectItem key={r.id} value={r.id}>{r.label}</SelectItem>)}</SelectContent>
+                    </Select>)}
+                    {m.permissions && <Badge variant="outline" className="ml-1 text-[10px]">custom</Badge>}
+                    {m.serverAdmin && <Badge variant="outline" className="ml-1 text-[10px]">server admin</Badge>}
                   </TableCell>
                   <TableCell title={accessText(m.access)}><AccessBadges access={m.access} /></TableCell>
                   <TableCell className="text-xs">{new Date(m.createdAt).toLocaleDateString()}</TableCell>
                   <TableCell className="space-x-1 whitespace-nowrap text-right">
+                    {!(m.you || (m.role === "admin" && !data?.canManageAdmins)) && <>
+                    <Button size="sm" variant="outline" onClick={() => setPermFor(m)}>Permissions</Button>
                     <Button size="sm" variant="outline" onClick={() => setEditing({ m, value: m.access ?? "all" })}>Access</Button>
                     <Button size="sm" variant="outline" onClick={async () => { const p = await askText({ title: "New temporary password", description: `For ${m.email}. At least 10 characters; tell it to them privately.`, secret: true, confirmLabel: "Set password" }); if (p) update.mutate({ id: m.id, body: { password: p } }); }}>Reset password</Button>
-                    <Button size="sm" variant="ghost" className="text-red-600 dark:text-red-300" onClick={async () => { if (await askConfirm({ title: `Remove ${m.email}?`, description: "They will no longer be able to log in. Their chats stay in your workspace.", confirmLabel: "Remove", tone: "danger" })) remove.mutate(m.id); }}>Remove</Button>
+                    <Button size="sm" variant="ghost" className="text-red-600 dark:text-red-300" onClick={async () => { if (await askConfirm({ title: `Remove ${m.email}?`, description: "They will no longer be able to log in. Their chats stay in your workspace.", confirmLabel: "Remove", tone: "danger" })) remove.mutate(m.id); }}>Remove</Button></>}
                   </TableCell>
                 </TableRow>
               ))}
@@ -144,8 +189,23 @@ export default function TeamPage() {
         </CardContent>
       </Card>
       {data?.members?.length ? <Badge variant="secondary">{data.members.length} member(s)</Badge> : null}
+      <Card>
+        <CardHeader><CardTitle className="text-base">Roles</CardTitle><CardDescription>What each role can do by default. "Permissions" on a person switches single items on or off.</CardDescription></CardHeader>
+        <CardContent className="overflow-x-auto p-0">
+          <Table>
+            <TableHeader><TableRow><TableHead>Permission</TableHead>{(data?.roles ?? []).map((r) => <TableHead key={r.id} className="text-center">{r.label}</TableHead>)}</TableRow></TableHeader>
+            <TableBody>
+              {(data?.permissions ?? []).map((p) => (
+                <TableRow key={p.key}><TableCell className="text-sm">{p.label}</TableCell>{(data?.roles ?? []).map((r) => <TableCell key={r.id} className="text-center">{r.defaults.includes(p.key) ? "✓" : "—"}</TableCell>)}</TableRow>
+              ))}
+            </TableBody>
+          </Table>
+          <p className="p-3 text-xs text-muted-foreground">Owner: everything, always. Only the owner adds, changes or removes admins. Nobody changes their own role, permissions or access.</p>
+        </CardContent>
+      </Card>
       <ActivityLog />
       <LoginActivity />
+      {permFor && data && <PermissionsDialog m={permFor} data={data} onClose={() => setPermFor(null)} onSave={(p) => { update.mutate({ id: permFor.id, body: { permissions: p } }); setPermFor(null); }} />}
       <Dialog open={!!editing} onOpenChange={(o) => { if (!o) setEditing(null); }}>
         <DialogContent className="max-h-[90dvh] max-w-xl overflow-y-auto">
           <DialogHeader>

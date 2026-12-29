@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { ChevronLeft, ChevronRight, Bot, MousePointerClick, ShieldAlert } from "lucide-react";
+import { ChevronLeft, ChevronRight, Bot, MousePointerClick, ShieldAlert, Download } from "lucide-react";
 
 interface Row { id: number; actorId: string | null; actorEmail: string | null; kind: "action" | "tool" | "denied"; action: string; target: string | null; ok: number; via: string | null; ip: string | null; createdAt: string }
 interface Resp { rows: Row[]; total: number; limit: number; offset: number; people: { id: string; email: string; name: string | null }[] }
@@ -22,14 +22,20 @@ export function ActivityLog() {
   const [actor, setActor] = useState("all");
   const [kind, setKind] = useState("all");
   const [q, setQ] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [topic, setTopic] = useState<"" | "team">("");
   const [offset, setOffset] = useState(0);
   const limit = 50;
   const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
   if (actor !== "all") params.set("actor", actor);
   if (kind !== "all") params.set("kind", kind);
   if (q.trim()) params.set("q", q.trim());
+  if (from) params.set("from", new Date(`${from}T00:00:00`).toISOString());
+  if (to) params.set("to", new Date(`${to}T23:59:59`).toISOString());
+  if (topic) params.set("topic", topic);
   const { data, isLoading } = useQuery<Resp>({
-    queryKey: ["team-activity", actor, kind, q.trim(), offset],
+    queryKey: ["team-activity", actor, kind, q.trim(), from, to, topic, offset],
     queryFn: async () => { const r = await fetch(`/api/assistant/team/activity?${params}`, { credentials: "include" }); if (!r.ok) throw new Error("activity"); return r.json(); },
     refetchInterval: 30000, placeholderData: (p) => p,
   });
@@ -62,14 +68,23 @@ export function ActivityLog() {
           </Select>
           <Input value={q} onChange={(e) => { setQ(e.target.value); reset(); }} placeholder="Search (e.g. campaign, chat, tool name, email)" aria-label="Search activity" />
         </div>
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-muted-foreground">From</span>
+          <Input type="date" className="h-8 w-40" value={from} onChange={(e) => { setFrom(e.target.value); reset(); }} aria-label="From date" />
+          <span className="text-muted-foreground">to</span>
+          <Input type="date" className="h-8 w-40" value={to} onChange={(e) => { setTo(e.target.value); reset(); }} aria-label="To date" />
+          <Button size="sm" variant={topic === "team" ? "default" : "outline"} onClick={() => { setTopic(topic === "team" ? "" : "team"); reset(); }}>Team &amp; access changes</Button>
+          {(from || to || topic || q || actor !== "all" || kind !== "all") && <Button size="sm" variant="ghost" onClick={() => { setFrom(""); setTo(""); setTopic(""); setQ(""); setActor("all"); setKind("all"); reset(); }}>Clear filters</Button>}
+          <Button size="sm" variant="ghost" className="ml-auto" onClick={() => { const p = new URLSearchParams(params); p.delete("limit"); p.delete("offset"); p.set("format", "csv"); window.location.href = `/api/assistant/team/activity?${p}`; }}><Download className="mr-1 h-3 w-3" />CSV</Button>
+        </div>
       </CardHeader>
       <CardContent className="space-y-2">
         {isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
-        {!isLoading && rows.length === 0 && <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">Nothing recorded{q || actor !== "all" || kind !== "all" ? " for this filter" : " yet"}.</p>}
+        {!isLoading && rows.length === 0 && <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">Nothing recorded{q || actor !== "all" || kind !== "all" || from || to || topic ? " for this filter" : " yet"}.</p>}
         <ul className="divide-y rounded-lg border">
           {rows.map((r) => (
             <li key={r.id} className="flex flex-col gap-1 p-3 text-sm sm:flex-row sm:items-start sm:gap-3">
-              <span className="w-36 shrink-0 text-xs text-muted-foreground">{new Date(r.createdAt).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>
+              <span className="w-36 shrink-0 text-xs text-muted-foreground">{new Date(r.createdAt).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}</span>
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span className="font-medium">{name(r)}</span>

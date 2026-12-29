@@ -21,7 +21,7 @@ export const KEY_FILE = process.env.LANDING_TAGS_KEY_FILE ?? "/root/.config/drx/
 const ADS_API = `https://googleads.googleapis.com/${process.env.GOOGLE_ADS_API_VERSION ?? "v26"}`;
 const GCS = "https://storage.googleapis.com/storage/v1";
 const SKIP_DAYS = 7;                 // owner rule: never touch pages created or changed in the last 7 days
-const MAX_PAGES = 3000;              // pages read per scan (more → the scan says so; pick a shorter range)
+const MAX_PAGES = 5000;              // pages read per scan (more → the scan says so; pick a shorter range)
 const ACCOUNT_CACHE_MS = 24 * 3600_000;
 const LEAD_CATEGORIES = new Set(["SUBMIT_LEAD_FORM", "CONTACT", "BOOK_APPOINTMENT", "REQUEST_QUOTE", "SIGNUP"]);
 const IMPORT_TYPES = /^(GOOGLE_ANALYTICS|UPLOAD_|SALESFORCE|FLOODLIGHT|THIRD_PARTY|STORE_|SEARCH_ADS_360)/;
@@ -59,10 +59,11 @@ export async function readSites(ws: string): Promise<Site[]> {
 }
 
 const BUCKET_RE = /^[a-z0-9][a-z0-9._-]{1,220}[a-z0-9]$/;
+const MAX_SITES = 10_000;
 export async function saveSites(ws: string, input: unknown): Promise<{ sites?: Site[]; error?: string }> {
   if (!Array.isArray(input)) return { error: "Send a list of buckets." };
   const sites: Site[] = [];
-  for (const raw of input.slice(0, 200) as any[]) {
+  for (const raw of input.slice(0, MAX_SITES) as any[]) {
     const bucket = String(raw?.bucket ?? "").trim().toLowerCase().replace(/^gs:\/\//, "").replace(/\/.*$/, "");
     const folder = String(raw?.folder ?? "").trim().replace(/^\/+|\/+$/g, "");
     let website = String(raw?.website ?? "").trim().toLowerCase();
@@ -77,6 +78,34 @@ export async function saveSites(ws: string, input: unknown): Promise<{ sites?: S
   await pool.query(`INSERT INTO platform_settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
     [settingsKey(ws), JSON.stringify({ sites })]);
   return { sites };
+}
+
+/** One click: every bucket in the key's project whose name is a domain (that domain is its website). Read only on
+ *  Google Cloud; keeps rows already saved (and their folders / websites), adds the new ones. */
+export async function importBuckets(ws: string): Promise<{ added?: number; total?: number; notDomains?: string[]; error?: string }> {
+  const ks = keyStatus();
+  if (!ks.connected || !ks.project) return { error: "Connect Google Cloud first (step 1)." };
+  const token = await gcsToken();
+  const names: string[] = [];
+  let pageToken = "";
+  do {
+    const u = new URL(`${GCS}/b`);
+    u.searchParams.set("project", ks.project); u.searchParams.set("maxResults", "1000"); u.searchParams.set("fields", "items(name),nextPageToken");
+    if (pageToken) u.searchParams.set("pageToken", pageToken);
+    let j: any;
+    try { j = await gcsJson(token, u.toString()); }
+    catch (e) { return { error: `Could not list the buckets of project ${ks.project}: ${(e as Error).message}. Add them by hand instead.` }; }
+    names.push(...(j.items ?? []).map((b: any) => String(b.name)));
+    pageToken = j.nextPageToken ?? "";
+  } while (pageToken);
+  const current = await readSites(ws);
+  const have = new Set(current.map((x) => x.bucket));
+  const isDomain = (n: string) => /^[a-z0-9.-]+\.[a-z]{2,}$/.test(n) && n.includes(".");
+  const fresh = names.filter((n) => !have.has(n) && isDomain(n)).map((n) => ({ bucket: n, folder: "", website: n.replace(/^www\./, "") }));
+  const all = [...current, ...fresh].slice(0, MAX_SITES);
+  const r = await saveSites(ws, all);
+  if (r.error) return { error: r.error };
+  return { added: fresh.length, total: r.sites!.length, notDomains: names.filter((n) => !isDomain(n)) };
 }
 
 // ───────────── Google Cloud access (read only in this phase) ─────────────
@@ -334,15 +363,6 @@ async function progress(id: number, text: string) { await pool.query(`UPDATE lan
 
 async function runScan(ws: string, id: number, sites: Site[], from: Date, to: Date): Promise<void> {
   const token = await gcsToken();
-  // 1. pages
-  const objects: (GcsObject & { site: Site })[] = [];
-  const siteErrors: string[] = [];
-  let capped = false;
-  for (const s of sites) {
-    await progress(id, `Listing pages in ${s.bucket}${s.folder ? "/" + s.folder : ""}`);
-    try { const r = await listHtml(token, s, from, to, MAX_PAGES - objects.length); objects.push(...r.items.map((o) => ({ ...o, site: s }))); if (r.more) { capped = true; break; } }
-    catch (e) { siteErrors.push(`${s.bucket}: ${(e as Error).message}`); }
-  }
   // 2. where ads send traffic (enabled campaigns, enabled ads / asset groups), cached 24 h per account
   const q = await adsCtx(ws);
   const { rows: accts } = await pool.query<{ account_id: string; manager_id: string | null }>(
@@ -377,6 +397,18 @@ async function runScan(ws: string, id: number, sites: Site[], from: Date, to: Da
   for (const [id2, c] of cache) if (enabledIds.has(id2)) for (const k of (c.urls ?? []) as string[]) byKey.set(k, [...(byKey.get(k) ?? []), id2]);
   const unreadAccounts = accts.filter((a) => cache.get(a.account_id)?.error || !cache.get(a.account_id)?.read_at).length;
 
+  // 1. pages: only buckets whose website is in an active ad (thousands of buckets → only the ones that matter are listed)
+  const adHosts = new Set([...byKey.keys()].map((k) => k.split("/")[0]));
+  const used = sites.filter((s) => adHosts.has(s.website));
+  const objects: (GcsObject & { site: Site })[] = [];
+  const siteErrors: string[] = [];
+  let capped = false, listed = 0;
+  for (const s of used) {
+    if (++listed % 20 === 1) await progress(id, `Listing pages: ${listed} of ${used.length} websites with active ads`);
+    try { const r = await listHtml(token, s, from, to, MAX_PAGES - objects.length); objects.push(...r.items.map((o) => ({ ...o, site: s }))); if (r.more) { capped = true; break; } }
+    catch (e) { siteErrors.push(`${s.bucket}: ${(e as Error).message}`); }
+  }
+
   // 3. page → accounts (a page not in any ad, e.g. a thank-you page, takes the accounts of ad pages in its folder)
   const urlOf = (o: GcsObject & { site: Site }) => `https://${o.site.website}/${o.name.slice(o.site.folder ? o.site.folder.length + 1 : 0)}`;
   const dirOf = (k: string) => k.replace(/\/[^/]*$/, "");
@@ -410,7 +442,8 @@ async function runScan(ws: string, id: number, sites: Site[], from: Date, to: Da
     if (++pdone % 50 === 0) await progress(id, `Reading pages: ${pdone} of ${objects.length}`);
   });
   const notes = [
-    ...siteErrors,
+    `${used.length} of ${sites.length} saved websites are used in active Google Ads ads; only those were listed`,
+    ...siteErrors.slice(0, 20), ...(siteErrors.length > 20 ? [`and ${siteErrors.length - 20} more bucket errors`] : []),
     ...(capped ? [`Only the first ${MAX_PAGES} pages were read: pick a shorter date range for the rest.`] : []),
     ...(rateLimited ? ["Google Ads asked us to slow down: some accounts were not read this time; scan again later."] : []),
     ...(unreadAccounts ? [`${unreadAccounts} active account(s) could not be read; pages used only by them show as "not used in active ads".`] : []),

@@ -25,3 +25,13 @@ Account status → Landing page tags → 1. Google Cloud access:
 - Option B: the same steps by clicking in the console.
 - "Choose key file (.json)" + password → `POST /agentic/landing-tags/key`. Checked: JSON, type service_account, private key present, and Google must give a token for it (bad keys are refused, nothing written). Saved to the key file with chmod 600; never sent back or logged.
 - "Test the buckets" lists up to 5 files per bucket/folder (read only). "Remove key" (password) deletes the file. All three are in the activity log.
+
+## What the real buckets look like (29 Dec, read only)
+- Project digital-rubix-448811: 4,682 buckets, one website each (bucket name = domain), about 9 HTML files each.
+- Pages: index / discovery-1 / discovery-2 / search (lead forms → redirectToSubmit → submit.html), submit.html (sends the lead by script → thanks.html), thanks.html (gtag conversion event on page load), plus disclaimer / privacy / terms.
+- Some sites already carry a tag (e.g. AW-… on index + send_to on thanks.html); others have none.
+- An automated upload re-creates index / discovery / search in every bucket (29 Dec 07:32–07:51 UTC); thanks.html was re-uploaded on 8 Oct. Two effects:
+  1. Those pages are "created in the last 7 days", so scans skip them until 7 days have passed.
+  2. A tag written into the bucket file is lost at the next upload. Before phase 2 (write), decide: add the tag in the page generator / template (best, permanent) or re-apply after each upload.
+- The saved key is the project's default compute service account (broad rights on the project). The panel only asks Google for a read-only token, so it cannot change files; a dedicated read-only account (Cloud Shell commands on the screen) is still better.
+- "Add all buckets from Google Cloud" imports every domain-named bucket; scans list only websites used in active Google Ads ads.

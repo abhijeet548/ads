@@ -75,6 +75,7 @@ const LABELS: [string, string, string][] = [
   ["POST", "/agentic/account-status/appeals/:x/mark", "Updated an appeal (sent / rejected / note / cancel)"],
   ["POST", "/agentic/account-status/appeals", "Prepared an appeal report"],
   ["PUT", "/agentic/landing-tags/sites", "Changed the landing page buckets"],
+  ["POST", "/agentic/landing-tags/sites/import", "Added all buckets from Google Cloud"],
   ["POST", "/agentic/landing-tags/key", "Connected Google Cloud (landing page key)"],
   ["DELETE", "/agentic/landing-tags/key", "Removed the Google Cloud key"],
   ["POST", "/agentic/landing-tags/test", "Tested access to the landing page buckets"],

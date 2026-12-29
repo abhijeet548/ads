@@ -10,7 +10,7 @@ import { ccIdentity, runBrainWork } from "../agentic/chat/claudeCode.js";
 import { autoBrainRuns, autoBrainStatus } from "../agentic/autoBrain.js";
 import { accountLogFor, accountStatusFor, checkWorkspace } from "../agentic/accountHealth.js";
 import { appealDetail, appealsFor, markAppeal, startAppeal } from "../agentic/appeals.js";
-import { removeKey, saveKey, saveSites, scanPages, scansFor, startScan, testBuckets } from "../agentic/landingTags.js";
+import { importBuckets, removeKey, saveKey, saveSites, scanPages, scansFor, startScan, testBuckets } from "../agentic/landingTags.js";
 import { deniedText, type Perm } from "../lib/permissions.js";
 import { accountSeries, periodSummary, watchItems, watchedAccounts, WATCH_LIMIT } from "../agentic/perfWatch.js";
 import { callTool } from "../agentic/toolBridge.js";
@@ -631,6 +631,12 @@ router.post("/landing-tags/key", async (req, res) => {
 router.delete("/landing-tags/key", async (req, res) => {
   const user = await adminWithPassword(req, res, "landingTags.use"); if (!user) return;
   res.json(removeKey());
+});
+router.post("/landing-tags/sites/import", async (req, res) => {
+  const user = await landingAdmin(req, res); if (!user) return;
+  const r = await importBuckets(user.id);
+  if (r.error) { res.status(400).json({ error: r.error }); return; }
+  res.json(r);
 });
 router.post("/landing-tags/test", async (req, res) => {
   const user = await landingAdmin(req, res); if (!user) return;

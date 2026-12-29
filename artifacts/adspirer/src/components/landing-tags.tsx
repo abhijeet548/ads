@@ -36,6 +36,12 @@ export function LandingTags() {
   const { data, isLoading, refetch } = useQuery<Overview>({ queryKey: ["landing-tags"], queryFn: () => call("/landing-tags"),
     refetchInterval: (q) => ((q.state.data as Overview | undefined)?.running ? 4000 : false) });
   const [sites, setSites] = useState<Site[] | null>(null);
+  const [siteQ, setSiteQ] = useState("");
+  const importAll = useMutation({
+    mutationFn: () => call<{ added: number; total: number; notDomains: string[] }>("/landing-tags/sites/import", { method: "POST" }),
+    onSuccess: (r) => { setSites(null); qc.invalidateQueries({ queryKey: ["landing-tags"] }); toast({ title: `${r.added} bucket(s) added · ${r.total} saved`, description: r.notDomains.length ? `Not added (name is not a website): ${r.notDomains.slice(0, 5).join(", ")}${r.notDomains.length > 5 ? "…" : ""}` : undefined }); },
+    onError: (e: Error) => toast({ title: "Could not add the buckets", description: e.message, variant: "destructive" }),
+  });
   const list = sites ?? data?.sites ?? [];
   const newest = useMemo(() => { const d = new Date(); d.setDate(d.getDate() - (data?.skipDays ?? 7)); return ymd(d); }, [data?.skipDays]);
   const [from, setFrom] = useState(() => { const d = new Date(); d.setMonth(d.getMonth() - 3); return ymd(d); });
@@ -76,6 +82,8 @@ export function LandingTags() {
   };
   if (isLoading || !data) return <p className="text-sm text-muted-foreground">Loading…</p>;
   const k = data.key;
+  const matching = list.map((s, i) => ({ s, i })).filter(({ s }) => !siteQ.trim() || `${s.bucket} ${s.website}`.includes(siteQ.trim().toLowerCase()));
+  const shown = list.length > 25 ? [...matching.filter(({ s }) => !s.bucket), ...matching.filter(({ s }) => s.bucket).slice(0, 25)] : matching;
   const edit = (i: number, f: keyof Site, v: string) => setSites(list.map((s, j) => (j === i ? { ...s, [f]: v } : s)));
 
   return (
@@ -118,8 +126,13 @@ export function LandingTags() {
 
       <section className="space-y-2 rounded-xl border p-3">
         <h3 className="text-sm font-semibold">2. Buckets and their websites</h3>
-        <p className="text-xs text-muted-foreground">One row per bucket (or folder in a bucket) and the website it serves. A bucket named after its domain fills the website by itself.</p>
-        {list.map((s, i) => (
+        <p className="text-xs text-muted-foreground">One row per bucket (or folder in a bucket) and the website it serves. A bucket named after its domain fills the website by itself. Scans only list the websites used in active Google Ads ads.</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="outline" disabled={!k.connected || importAll.isPending} onClick={() => importAll.mutate()}>{importAll.isPending ? <><Loader2 className="mr-1 h-3 w-3 animate-spin" />Reading buckets…</> : "Add all buckets from Google Cloud"}</Button>
+          <span className="text-xs text-muted-foreground">{data.sites.length} saved</span>
+          {list.length > 25 && <Input className="h-8 w-64" placeholder="Find a bucket or website" value={siteQ} onChange={(e) => setSiteQ(e.target.value)} aria-label="Find a bucket" />}
+        </div>
+        {shown.map(({ s, i }) => (
           <div key={i} className="flex flex-wrap items-center gap-2">
             <Input className="h-8 w-56" placeholder="bucket name" value={s.bucket} onChange={(e) => edit(i, "bucket", e.target.value)} />
             <Input className="h-8 w-40" placeholder="folder (optional)" value={s.folder} onChange={(e) => edit(i, "folder", e.target.value)} />
@@ -127,6 +140,7 @@ export function LandingTags() {
             <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => setSites(list.filter((_, j) => j !== i))} aria-label="Remove"><Trash2 className="h-4 w-4" /></Button>
           </div>
         ))}
+        {list.length > 25 && <p className="text-xs text-muted-foreground">Showing {shown.length} of {matching.length}{siteQ ? " matching" : ""} (search to find others).</p>}
         <div className="flex gap-2">
           <Button size="sm" variant="outline" onClick={() => setSites([...list, { bucket: "", folder: "", website: "" }])}><Plus className="mr-1 h-3 w-3" />Add bucket</Button>
           {sites && <Button size="sm" onClick={() => save.mutate()} disabled={save.isPending}>Save</Button>}

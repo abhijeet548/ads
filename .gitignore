@@ -54,3 +54,6 @@ Thumbs.db
 uploads/
 artifacts/api-server/dist.next
 artifacts/api-server/dist.prev
+
+# throwaway test scripts
+artifacts/api-server/.t.*

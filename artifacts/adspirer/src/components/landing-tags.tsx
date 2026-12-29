@@ -190,10 +190,20 @@ function Preview({ id, onClose }: { id: number; onClose: () => void }) {
   const shown = pages.filter((p) => (f === "all" || p.state === f) && (!q.trim() || `${p.url} ${p.reason} ${p.accounts.map((a) => a.id).join(" ")}`.toLowerCase().includes(q.trim().toLowerCase())));
   const csv = () => {
     const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-    const rows = [["State", "Page", "Bucket", "File", "Created", "Last changed", "Reason", "Accounts", "Tags", "Changes", "Flags"],
+    // Code for the page builder's "Conversion" section, made from the account's real tag (Google Ads tag_snippets).
+    const code = (p: Page) => {
+      if (p.state !== "planned" || !p.plan) return "";
+      const tags = p.accounts.map((a) => a.tag).filter(Boolean) as string[];
+      const aws = [...new Set(tags.map((t) => t.split(/[/ ]/)[0]))];
+      const sendTos = p.plan.event;
+      if (!aws.length) return "";
+      const loader = p.plan.base.length && !p.plan.base.some((b) => b.includes("already on the page")) ? `<script async src="https://www.googletagmanager.com/gtag/js?id=${aws[0]}"></script>\n` : "";
+      return `<!-- Conversion Start -->\n${loader}<script>\nwindow.dataLayer = window.dataLayer || [];\nfunction gtag(){dataLayer.push(arguments);}\ngtag('js', new Date());\n${p.plan.base.length ? aws.map((x) => `gtag('config', '${x}');`).join("\n") + "\n" : ""}${sendTos.map((x) => `gtag('event', 'conversion', {'send_to': '${x}'});`).join("\n")}\n</script>\n<!-- Conversion End -->`;
+    };
+    const rows = [["State", "Page", "Bucket", "File", "Created", "Last changed", "Reason", "Accounts", "Tags", "Changes", "Flags", "Code for the page builder (Conversion section)"],
       ...shown.map((p) => [STATE[p.state]?.[0] ?? p.state, p.url, p.bucket, p.name, p.created?.slice(0, 10), p.updated?.slice(0, 10), p.reason,
         p.accounts.map((a) => `${fmtId(a.id)}${a.why ? ` (${a.why})` : ""}`).join("; "), p.accounts.filter((a) => a.tag).map((a) => a.tag).join("; "),
-        p.plan ? [...p.plan.base, ...p.plan.event.map((e) => `lead event ${e}`), `event: ${p.plan.where}`].join("; ") : "", p.flags.join("; ")])];
+        p.plan ? [...p.plan.base, ...p.plan.event.map((e) => `lead event ${e}`), `event: ${p.plan.where}`].join("; ") : "", p.flags.join("; "), code(p)])];
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([rows.map((r) => r.map(esc).join(",")).join("\n")], { type: "text/csv" })); a.download = `landing-tags-scan-${id}.csv`; a.click();
   };
   return (

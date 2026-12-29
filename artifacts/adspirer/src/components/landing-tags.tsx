@@ -1,0 +1,175 @@
+import { useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useToast } from "@/hooks/use-toast";
+import { cn } from "@/lib/utils";
+import { Download, Loader2, Plus, Trash2 } from "lucide-react";
+
+type Site = { bucket: string; folder: string; website: string };
+type Scan = { id: number; status: string; rangeFrom: string; rangeTo: string; progress: string | null; counts: null | Record<string, number>; error: string | null; createdBy: string | null; createdAt: string; finishedAt: string | null };
+type Overview = { key: { connected: boolean; serviceAccount?: string; project?: string; problem?: string; steps: string[] }; sites: Site[]; scans: Scan[]; running: boolean; skipDays: number; maxPages: number; writeEnabled: boolean };
+type Page = { id: number; bucket: string; name: string; url: string; created: string; updated: string; state: string; reason: string;
+  plan: null | { base: string[]; event: string[]; where: string }; found: any; accounts: { id: string; tag?: string; why?: string }[]; flags: string[] };
+
+const STATE: Record<string, [string, string]> = {
+  planned: ["Would be tagged", "bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300"],
+  already: ["Already tagged", "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"],
+  skipped: ["Skipped", "bg-muted text-muted-foreground"],
+  failed: ["Failed", "bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300"],
+};
+const fmtId = (id: string) => id.replace(/^(\d{3})(\d{3})(\d{4})$/, "$1-$2-$3");
+const ymd = (d: Date) => d.toISOString().slice(0, 10);
+const when = (d: string | null) => (d ? new Date(d).toLocaleString([], { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "");
+async function call<T = any>(url: string, init?: RequestInit): Promise<T> {
+  const r = await fetch(`/api/agentic${url}`, { credentials: "include", headers: { "Content-Type": "application/json" }, ...init });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error ?? r.statusText);
+  return j as T;
+}
+
+/** Account status → Landing page tags (admin only). Phase 1: read-only scan + preview; nothing is written. */
+export function LandingTags() {
+  const { toast } = useToast(); const qc = useQueryClient();
+  const { data, isLoading, refetch } = useQuery<Overview>({ queryKey: ["landing-tags"], queryFn: () => call("/landing-tags"),
+    refetchInterval: (q) => ((q.state.data as Overview | undefined)?.running ? 4000 : false) });
+  const [sites, setSites] = useState<Site[] | null>(null);
+  const list = sites ?? data?.sites ?? [];
+  const newest = useMemo(() => { const d = new Date(); d.setDate(d.getDate() - (data?.skipDays ?? 7)); return ymd(d); }, [data?.skipDays]);
+  const [from, setFrom] = useState(() => { const d = new Date(); d.setMonth(d.getMonth() - 3); return ymd(d); });
+  const [to, setTo] = useState<string | null>(null);
+  const [open, setOpen] = useState<number | null>(null);
+  const save = useMutation({
+    mutationFn: () => call("/landing-tags/sites", { method: "PUT", body: JSON.stringify({ sites: list }) }),
+    onSuccess: () => { setSites(null); qc.invalidateQueries({ queryKey: ["landing-tags"] }); toast({ title: "Saved" }); },
+    onError: (e: Error) => toast({ title: "Not saved", description: e.message, variant: "destructive" }),
+  });
+  const scan = useMutation({
+    mutationFn: () => call<{ id: number }>("/landing-tags/scans", { method: "POST", body: JSON.stringify({ from: `${from}T00:00:00`, to: `${to ?? newest}T23:59:59` }) }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["landing-tags"] }); toast({ title: "Scan started", description: "Read only: nothing on the pages is changed." }); },
+    onError: (e: Error) => toast({ title: "Not started", description: e.message, variant: "destructive" }),
+  });
+  if (isLoading || !data) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  const k = data.key;
+  const edit = (i: number, f: keyof Site, v: string) => setSites(list.map((s, j) => (j === i ? { ...s, [f]: v } : s)));
+
+  return (
+    <div className="space-y-4">
+      <div className="rounded-xl border bg-muted/30 p-3 text-sm">
+        Finds the landing pages in your Google Cloud buckets that active Google Ads ads send traffic to, and shows for each page the right conversion tag, or why it is left alone.
+        <b> This first version only reads:</b> nothing on any page is changed. Pages created or changed in the last {data.skipDays} days are never touched. Adding tags comes after the preview is checked and sample pages are tested.
+      </div>
+
+      <section className="space-y-2 rounded-xl border p-3">
+        <h3 className="text-sm font-semibold">1. Google Cloud access</h3>
+        {k.connected ? <p className="text-sm">Connected with <b>{k.serviceAccount}</b>{k.project ? ` (project ${k.project})` : ""}.{k.problem && <span className="block text-amber-700 dark:text-amber-300">{k.problem}</span>}</p> : <>
+          <p className="text-sm">{k.problem ?? "Not connected yet."} Steps (no key or password is ever typed in this panel or in chat):</p>
+          <ol className="list-decimal space-y-1 pl-5 text-sm">{k.steps.map((s, i) => <li key={i} className="font-mono text-xs leading-relaxed [overflow-wrap:anywhere]">{s}</li>)}</ol>
+        </>}
+        <Button size="sm" variant="outline" onClick={() => refetch()}>Check again</Button>
+      </section>
+
+      <section className="space-y-2 rounded-xl border p-3">
+        <h3 className="text-sm font-semibold">2. Buckets and their websites</h3>
+        <p className="text-xs text-muted-foreground">One row per bucket (or folder in a bucket) and the website it serves. A bucket named after its domain fills the website by itself.</p>
+        {list.map((s, i) => (
+          <div key={i} className="flex flex-wrap items-center gap-2">
+            <Input className="h-8 w-56" placeholder="bucket name" value={s.bucket} onChange={(e) => edit(i, "bucket", e.target.value)} />
+            <Input className="h-8 w-40" placeholder="folder (optional)" value={s.folder} onChange={(e) => edit(i, "folder", e.target.value)} />
+            <Input className="h-8 w-56" placeholder="website, e.g. project.site" value={s.website} onChange={(e) => edit(i, "website", e.target.value)} />
+            <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => setSites(list.filter((_, j) => j !== i))} aria-label="Remove"><Trash2 className="h-4 w-4" /></Button>
+          </div>
+        ))}
+        <div className="flex gap-2">
+          <Button size="sm" variant="outline" onClick={() => setSites([...list, { bucket: "", folder: "", website: "" }])}><Plus className="mr-1 h-3 w-3" />Add bucket</Button>
+          {sites && <Button size="sm" onClick={() => save.mutate()} disabled={save.isPending}>Save</Button>}
+        </div>
+      </section>
+
+      <section className="space-y-2 rounded-xl border p-3">
+        <h3 className="text-sm font-semibold">3. Scan (read only)</h3>
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          Pages created from <Input type="date" className="h-8 w-40" value={from} max={newest} onChange={(e) => setFrom(e.target.value)} />
+          to <Input type="date" className="h-8 w-40" value={to ?? newest} max={newest} onChange={(e) => setTo(e.target.value)} />
+          <Button size="sm" disabled={!k.connected || !data.sites.some((s) => s.website) || data.running || scan.isPending} onClick={() => scan.mutate()}>
+            {data.running ? <><Loader2 className="mr-1 h-3 w-3 animate-spin" />Scanning…</> : "Start scan"}
+          </Button>
+        </div>
+        <p className="text-xs text-muted-foreground">Latest allowed date: {newest} (the last {data.skipDays} days are never touched). Up to {data.maxPages} pages per scan. The first scan reads where every active account's ads send traffic (a few minutes); later scans reuse it for 24 hours.</p>
+      </section>
+
+      {data.scans.length > 0 && <section className="space-y-2">
+        <h3 className="text-sm font-semibold">Scans</h3>
+        <div className="overflow-hidden rounded-xl border">
+          {data.scans.map((s) => (
+            <div key={s.id} className="flex flex-wrap items-center gap-3 border-t px-3 py-2 text-sm first:border-t-0">
+              <span className="min-w-0 flex-1">#{s.id} · pages created {s.rangeFrom?.slice(0, 10)} to {s.rangeTo?.slice(0, 10)} · by {s.createdBy} on {when(s.createdAt)}
+                {s.status === "running" && <span className="block text-xs text-muted-foreground"><Loader2 className="mr-1 inline h-3 w-3 animate-spin" />{s.progress}</span>}
+                {s.error && <span className={cn("block text-xs", s.status === "failed" ? "text-red-700 dark:text-red-300" : "text-amber-700 dark:text-amber-300")}>{s.error}</span>}
+              </span>
+              {s.counts && <span className="text-xs">{s.counts.total} pages: {s.counts.planned} would be tagged · {s.counts.already} already · {s.counts.skipped} skipped · {s.counts.failed} failed</span>}
+              {s.status === "ready" && <Button size="sm" variant="outline" className="h-7" onClick={() => setOpen(s.id)}>Open preview</Button>}
+            </div>
+          ))}
+        </div>
+      </section>}
+
+      {open !== null && <Preview id={open} onClose={() => setOpen(null)} />}
+    </div>
+  );
+}
+
+function Preview({ id, onClose }: { id: number; onClose: () => void }) {
+  const { data } = useQuery<{ pages: Page[] }>({ queryKey: ["landing-tags-pages", id], queryFn: () => call(`/landing-tags/scans/${id}/pages`) });
+  const [f, setF] = useState<string>("all");
+  const [q, setQ] = useState("");
+  const [limit, setLimit] = useState(200);
+  const pages = data?.pages ?? [];
+  const cnt = (s: string) => pages.filter((p) => s === "all" || p.state === s).length;
+  const shown = pages.filter((p) => (f === "all" || p.state === f) && (!q.trim() || `${p.url} ${p.reason} ${p.accounts.map((a) => a.id).join(" ")}`.toLowerCase().includes(q.trim().toLowerCase())));
+  const csv = () => {
+    const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const rows = [["State", "Page", "Bucket", "File", "Created", "Last changed", "Reason", "Accounts", "Tags", "Changes", "Flags"],
+      ...shown.map((p) => [STATE[p.state]?.[0] ?? p.state, p.url, p.bucket, p.name, p.created?.slice(0, 10), p.updated?.slice(0, 10), p.reason,
+        p.accounts.map((a) => `${fmtId(a.id)}${a.why ? ` (${a.why})` : ""}`).join("; "), p.accounts.filter((a) => a.tag).map((a) => a.tag).join("; "),
+        p.plan ? [...p.plan.base, ...p.plan.event.map((e) => `lead event ${e}`), `event: ${p.plan.where}`].join("; ") : "", p.flags.join("; ")])];
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([rows.map((r) => r.map(esc).join(",")).join("\n")], { type: "text/csv" })); a.download = `landing-tags-scan-${id}.csv`; a.click();
+  };
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-h-[92vh] max-w-5xl overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Preview of scan #{id}</DialogTitle>
+          <DialogDescription>What would happen to each page, with the reason. Nothing has been changed.</DialogDescription>
+        </DialogHeader>
+        {!data ? <p className="text-sm">Loading…</p> : <>
+          <div className="flex flex-wrap items-center gap-2">
+            {(["all", "planned", "already", "skipped", "failed"] as const).map((s) => <Button key={s} size="sm" variant={f === s ? "default" : "outline"} onClick={() => { setF(s); setLimit(200); }}>{s === "all" ? "All" : STATE[s][0]} ({cnt(s)})</Button>)}
+            <Input className="h-8 max-w-xs" placeholder="Search page, reason or account" value={q} onChange={(e) => setQ(e.target.value)} />
+            <Button size="sm" variant="ghost" onClick={csv}><Download className="mr-1 h-3 w-3" />CSV</Button>
+          </div>
+          <div className="overflow-hidden rounded-xl border">
+            {shown.slice(0, limit).map((p) => (
+              <details key={p.id} className="border-t px-3 py-2 text-sm first:border-t-0">
+                <summary className="flex cursor-pointer flex-wrap items-center gap-2">
+                  <span className={cn("rounded-full px-2 py-0.5 text-xs font-semibold", STATE[p.state]?.[1])}>{STATE[p.state]?.[0] ?? p.state}</span>
+                  <span className="min-w-0 flex-1 truncate font-mono text-xs">{p.url}</span>
+                  <span className="w-full text-xs text-muted-foreground sm:w-auto">{p.reason}</span>
+                </summary>
+                <div className="mt-2 space-y-1 pl-2 text-xs">
+                  <p>File: {p.bucket}/{p.name} · created {p.created?.slice(0, 10)} · last changed {p.updated?.slice(0, 10)}</p>
+                  {p.accounts.length > 0 && <p>Accounts: {p.accounts.map((a) => <span key={a.id} className="mr-2">{fmtId(a.id)} {a.tag ? `→ ${a.tag}` : `(${a.why})`}</span>)}</p>}
+                  {p.plan && <p>Would add: {[...p.plan.base, ...p.plan.event.map((e) => `lead event ${e}`)].join(" · ") || "nothing"} · lead event: {p.plan.where}</p>}
+                  {p.found && <p className="text-muted-foreground">Found on the page: {p.found.gtagIds?.length ? `Google tag ${p.found.gtagIds.join(", ")}` : "no Google tag"}{p.found.gtm ? " · Tag Manager" : ""} · {p.found.forms} form(s){p.found.whatsapp ? " · WhatsApp" : ""}{p.found.call ? " · call" : ""}</p>}
+                  {p.flags.length > 0 && <ul className="list-disc pl-4 text-amber-700 dark:text-amber-300">{p.flags.map((x, i) => <li key={i}>{x}</li>)}</ul>}
+                </div>
+              </details>
+            ))}
+          </div>
+          {shown.length > limit && <Button size="sm" variant="ghost" onClick={() => setLimit(limit + 300)}>Show more ({shown.length - limit} left)</Button>}
+        </>}
+      </DialogContent>
+    </Dialog>
+  );
+}

@@ -10,6 +10,7 @@ import { ccIdentity, runBrainWork } from "../agentic/chat/claudeCode.js";
 import { autoBrainRuns, autoBrainStatus } from "../agentic/autoBrain.js";
 import { accountLogFor, accountStatusFor, checkWorkspace } from "../agentic/accountHealth.js";
 import { appealDetail, appealsFor, markAppeal, startAppeal } from "../agentic/appeals.js";
+import { saveSites, scanPages, scansFor, startScan } from "../agentic/landingTags.js";
 import { accountSeries, periodSummary, watchItems, watchedAccounts, WATCH_LIMIT } from "../agentic/perfWatch.js";
 import { callTool } from "../agentic/toolBridge.js";
 import { listWorkspaceAccounts } from "../agentic/chat/scope.js";
@@ -568,6 +569,35 @@ router.post("/account-status/appeals/:id/mark", async (req, res) => {
   const r = await markAppeal(user.id, { actorId: user.actorId, email: me?.email ?? "" }, Number(req.params.id), String(req.body?.status ?? ""), req.body?.note);
   if (r.error) { res.status(400).json({ error: r.error }); return; }
   res.json({ ok: true, ...(await appealDetail(user.id, user.actorId, Number(req.params.id))) });
+});
+// Landing page tags (admin only). Phase 1 is read only: scan + preview; there is no write route.
+async function landingAdmin(req: Request, res: Response) {
+  const user = await userOr401(req, res); if (!user) return null;
+  if (user.role !== "owner" && !(await isAdminUser(user.actorId))) { res.status(403).json({ error: "Only the admin can use Landing page tags." }); return null; }
+  return user;
+}
+router.get("/landing-tags", async (req, res) => {
+  const user = await landingAdmin(req, res); if (!user) return;
+  res.json(await scansFor(user.id));
+});
+router.put("/landing-tags/sites", async (req, res) => {
+  const user = await landingAdmin(req, res); if (!user) return;
+  const r = await saveSites(user.id, req.body?.sites);
+  if (r.error) { res.status(400).json({ error: r.error }); return; }
+  res.json(r);
+});
+router.post("/landing-tags/scans", async (req, res) => {
+  const user = await landingAdmin(req, res); if (!user) return;
+  const [me] = await db.select({ email: users.email }).from(users).where(eq(users.id, user.actorId)).limit(1);
+  const r = await startScan(user.id, me?.email ?? user.actorId, req.body?.from, req.body?.to);
+  if (r.error) { res.status(400).json({ error: r.error }); return; }
+  res.json(r);
+});
+router.get("/landing-tags/scans/:id/pages", async (req, res) => {
+  const user = await landingAdmin(req, res); if (!user) return;
+  const rows = await scanPages(user.id, Number(req.params.id));
+  if (!rows) { res.status(404).json({ error: "Scan not found" }); return; }
+  res.json({ pages: rows });
 });
 router.post("/account-status/check", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;

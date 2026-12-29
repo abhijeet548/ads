@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AccountAppeals } from "@/components/account-appeals";
+import { LandingTags } from "@/components/landing-tags";
+import { useAuth } from "@/context/auth";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 
@@ -94,6 +96,8 @@ function Table({ rows }: { rows: Acc[] }) {
  * Read-only; each person sees the accounts they may use.
  */
 export default function AccountStatusPage() {
+  const { user } = useAuth();
+  const isAdmin = user?.isAdmin === true || user?.teamRole === "owner";
   const { toast } = useToast();
   const qc = useQueryClient();
   const { data, isLoading } = useQuery<Data>({
@@ -187,6 +191,7 @@ export default function AccountStatusPage() {
               <TabsTrigger value="all">All accounts</TabsTrigger>
               <TabsTrigger value="appeals">Appeals</TabsTrigger>
               <TabsTrigger value="use">In use &amp; health</TabsTrigger>
+              {isAdmin && <TabsTrigger value="tags">Landing page tags</TabsTrigger>}
             </TabsList>
             <TabsContent value="log" className="pt-3"><ChangeLog mcc={sel} /></TabsContent>
             <TabsContent value="all" className="space-y-6 pt-3">
@@ -213,6 +218,7 @@ export default function AccountStatusPage() {
               <AllAccounts rows={all.filter((a) => inMcc(sel, a))} mccLabel={sel === "all" ? "all-mccs" : (mccs.find((m) => m.id === sel)?.name ?? sel)} />
             </TabsContent>
             <TabsContent value="appeals" className="pt-3"><AccountAppeals mcc={sel} /></TabsContent>
+            {isAdmin && <TabsContent value="tags" className="pt-3"><LandingTags /></TabsContent>}
             <TabsContent value="use" className="space-y-6 pt-3">
           <section className="space-y-2">
             <h2 className="text-base font-semibold">Accounts with campaigns in the panel</h2>

@@ -4,6 +4,7 @@ import { logger } from "./lib/logger.js";
 import { runMigrations } from "./lib/migrations.js";
 import { seedAdminUsers, seedDemoData } from "./lib/seed.js";
 import { seedDefaultPlaybooks } from "./agentic/playbooks/store.js";
+import { closeStaleScans, ensureLandingTagTables } from "./agentic/landingTags.js";
 import { syncTeamSettings } from "./agentic/settings.js";
 import { seedKnowledge } from "./agentic/knowledge/store.js";
 import { startWorkers } from "./agentic/worker.js";
@@ -21,6 +22,8 @@ async function main() {
   await seedAdminUsers();
   await seedDemoData();
   await seedDefaultPlaybooks();
+  // Landing page tags: tables, and a scan cut short by a restart is marked failed (only this process runs scans).
+  await ensureLandingTagTables().then(closeStaleScans).catch((err) => logger.warn({ err }, "Landing page tag tables not ready"));
   // The team's settings (Campaigns → Settings → Team settings) on top of the new default versions.
   await syncTeamSettings({ rematerialize: true }).catch((err) => logger.warn({ err }, "Team settings not applied"));
   await seedKnowledge();

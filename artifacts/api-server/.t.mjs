@@ -21,13 +21,13 @@ var __export = (target, all) => {
   for (var name in all)
     __defProp(target, name, { get: all[name], enumerable: true });
 };
-var __copyProps = (to2, from, except2, desc2) => {
+var __copyProps = (to, from, except2, desc2) => {
   if (from && typeof from === "object" || typeof from === "function") {
     for (let key of __getOwnPropNames(from))
-      if (!__hasOwnProp.call(to2, key) && key !== except2)
-        __defProp(to2, key, { get: () => from[key], enumerable: !(desc2 = __getOwnPropDesc(from, key)) || desc2.enumerable });
+      if (!__hasOwnProp.call(to, key) && key !== except2)
+        __defProp(to, key, { get: () => from[key], enumerable: !(desc2 = __getOwnPropDesc(from, key)) || desc2.enumerable });
   }
-  return to2;
+  return to;
 };
 var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__getProtoOf(mod)) : {}, __copyProps(
   // If the importer is in node compatibility mode or this is not an ESM
@@ -35432,7 +35432,7 @@ var KEY_FILE = process.env.LANDING_TAGS_KEY_FILE ?? "/root/.config/drx/gcp-landi
 var ADS_API = `https://googleads.googleapis.com/${process.env.GOOGLE_ADS_API_VERSION ?? "v26"}`;
 var GCS = "https://storage.googleapis.com/storage/v1";
 var SKIP_DAYS = 7;
-var MAX_PAGES = 5e3;
+var MAX_PAGES = 15e3;
 var ACCOUNT_CACHE_MS = 24 * 36e5;
 var LEAD_CATEGORIES = /* @__PURE__ */ new Set(["SUBMIT_LEAD_FORM", "CONTACT", "BOOK_APPOINTMENT", "REQUEST_QUOTE", "SIGNUP"]);
 var IMPORT_TYPES = /^(GOOGLE_ANALYTICS|UPLOAD_|SALESFORCE|FLOODLIGHT|THIRD_PARTY|STORE_|SEARCH_ADS_360)/;
@@ -35445,59 +35445,6 @@ async function readSites(ws) {
   } catch {
     return [];
   }
-}
-var BUCKET_RE = /^[a-z0-9][a-z0-9._-]{1,220}[a-z0-9]$/;
-var MAX_SITES = 1e4;
-async function saveSites(ws, input) {
-  if (!Array.isArray(input)) return { error: "Send a list of buckets." };
-  const sites = [];
-  for (const raw of input.slice(0, MAX_SITES)) {
-    const bucket = String(raw?.bucket ?? "").trim().toLowerCase().replace(/^gs:\/\//, "").replace(/\/.*$/, "");
-    const folder = String(raw?.folder ?? "").trim().replace(/^\/+|\/+$/g, "");
-    let website = String(raw?.website ?? "").trim().toLowerCase();
-    if (!bucket) continue;
-    if (!BUCKET_RE.test(bucket)) return { error: `"${bucket}" is not a valid bucket name.` };
-    if (!website && /\.[a-z]{2,}$/.test(bucket)) website = bucket;
-    website = website.replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/^www\./, "");
-    if (website && !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(website)) return { error: `"${website}" is not a website address.` };
-    if (sites.some((s2) => s2.bucket === bucket && s2.folder === folder)) return { error: `${bucket}/${folder} is listed twice.` };
-    sites.push({ bucket, folder, website });
-  }
-  await pool.query(
-    `INSERT INTO platform_settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
-    [settingsKey(ws), JSON.stringify({ sites })]
-  );
-  return { sites };
-}
-async function importBuckets(ws) {
-  const ks = keyStatus();
-  if (!ks.connected || !ks.project) return { error: "Connect Google Cloud first (step 1)." };
-  const token = await gcsToken();
-  const names = [];
-  let pageToken = "";
-  do {
-    const u = new URL(`${GCS}/b`);
-    u.searchParams.set("project", ks.project);
-    u.searchParams.set("maxResults", "1000");
-    u.searchParams.set("fields", "items(name),nextPageToken");
-    if (pageToken) u.searchParams.set("pageToken", pageToken);
-    let j;
-    try {
-      j = await gcsJson(token, u.toString());
-    } catch (e2) {
-      return { error: `Could not list the buckets of project ${ks.project}: ${e2.message}. Add them by hand instead.` };
-    }
-    names.push(...(j.items ?? []).map((b) => String(b.name)));
-    pageToken = j.nextPageToken ?? "";
-  } while (pageToken);
-  const current = await readSites(ws);
-  const have = new Set(current.map((x2) => x2.bucket));
-  const isDomain = (n) => /^[a-z0-9.-]+\.[a-z]{2,}$/.test(n) && n.includes(".");
-  const fresh = names.filter((n) => !have.has(n) && isDomain(n)).map((n) => ({ bucket: n, folder: "", website: n.replace(/^www\./, "") }));
-  const all = [...current, ...fresh].slice(0, MAX_SITES);
-  const r3 = await saveSites(ws, all);
-  if (r3.error) return { error: r3.error };
-  return { added: fresh.length, total: r3.sites.length, notDomains: names.filter((n) => !isDomain(n)) };
 }
 function keyStatus() {
   const steps = [
@@ -35542,7 +35489,7 @@ async function gcsText(token, bucket, name) {
   if (buf.length > 3e6) throw new Error("Page file is over 3 MB");
   return buf.toString("utf8");
 }
-async function listHtml(token, site, from, to2, cap) {
+async function listHtml(token, site, from, to, cap) {
   const items = [];
   let pageToken = "";
   do {
@@ -35555,7 +35502,7 @@ async function listHtml(token, site, from, to2, cap) {
     for (const o of j.items ?? []) {
       if (!/\.html?$/i.test(o.name) && !/text\/html/i.test(o.contentType ?? "")) continue;
       const created = new Date(o.timeCreated);
-      if (created < from || created > to2) continue;
+      if (created < from || created > to) continue;
       items.push({ bucket: site.bucket, name: o.name, generation: o.generation, timeCreated: o.timeCreated, updated: o.updated, size: Number(o.size ?? 0), contentType: o.contentType });
       if (items.length >= cap) return { items, more: true };
     }
@@ -35617,12 +35564,13 @@ async function readConv(q, cid, login) {
   if (!info.tag && web.length) info.problem = "Its web lead conversion gives no tag code here (it may belong to the manager account)";
   return info;
 }
+var THANK_NAME = /thank|thanks|success|dhanyavad|shukriya/i;
 function readPage(name, html) {
   const h2 = html.slice(0, 2e6);
   const gtagIds = [...new Set([...h2.matchAll(/gtag\/js\?id=([A-Z]{1,3}-[A-Z0-9]+)/g), ...h2.matchAll(/gtag\(\s*['"]config['"]\s*,\s*['"]([A-Z]{1,3}-[A-Z0-9]+)['"]/g)].map((m2) => m2[1]))];
   const sendTo = [...new Set([...h2.matchAll(/send_to['"]?\s*:\s*['"](AW-\d+\/[\w-]+)['"]/g)].map((m2) => m2[1]))];
   const formTags = [...h2.matchAll(/<form\b[^>]*>/gi)].map((m2) => m2[0]);
-  const thankRe = /thank|thanks|success|dhanyavad|shukriya/i;
+  const thankRe = THANK_NAME;
   return {
     head: /<head[\s>]/i.test(h2) && /<\/head>/i.test(h2),
     gtagIds,
@@ -35651,10 +35599,10 @@ async function startScan(ws, actor, fromIso, toIso) {
   if (!ks.connected) return { error: "Google Cloud is not connected yet (see the steps on this page)." };
   const sites = (await readSites(ws)).filter((s2) => s2.website);
   if (!sites.length) return { error: "Add at least one bucket with its website first." };
-  const from = new Date(String(fromIso ?? "")), to2 = new Date(String(toIso ?? ""));
-  if (isNaN(+from) || isNaN(+to2) || from > to2) return { error: "Pick a valid date range." };
+  const from = new Date(String(fromIso ?? "")), to = new Date(String(toIso ?? ""));
+  if (isNaN(+from) || isNaN(+to) || from > to) return { error: "Pick a valid date range." };
   const newest = new Date(Date.now() - SKIP_DAYS * 864e5);
-  const until = to2 > newest ? newest : to2;
+  const until = to > newest ? newest : to;
   if (from > until) return { error: `Pages from the last ${SKIP_DAYS} days are never touched: pick dates before ${newest.toDateString()}.` };
   if (running.has(ws)) return { error: "A scan is already running." };
   const { rows } = await pool.query(
@@ -35672,7 +35620,7 @@ async function startScan(ws, actor, fromIso, toIso) {
 async function progress(id, text2) {
   await pool.query(`UPDATE landing_tag_scans SET progress=$2 WHERE id=$1`, [id, text2]);
 }
-async function runScan(ws, id, sites, from, to2) {
+async function runScan(ws, id, sites, from, to) {
   const token = await gcsToken();
   const q = await adsCtx(ws);
   const { rows: accts } = await pool.query(
@@ -35718,7 +35666,7 @@ async function runScan(ws, id, sites, from, to2) {
   for (const s2 of used) {
     if (++listed % 20 === 1) await progress(id, `Listing pages: ${listed} of ${used.length} websites with active ads`);
     try {
-      const r3 = await listHtml(token, s2, from, to2, MAX_PAGES - objects.length);
+      const r3 = await listHtml(token, s2, from, to, MAX_PAGES - objects.length);
       objects.push(...r3.items.map((o) => ({ ...o, site: s2 })));
       if (r3.more) {
         capped = true;
@@ -35731,13 +35679,10 @@ async function runScan(ws, id, sites, from, to2) {
   const urlOf = (o) => `https://${o.site.website}/${o.name.slice(o.site.folder ? o.site.folder.length + 1 : 0)}`;
   const dirOf = (k) => k.replace(/\/[^/]*$/, "");
   const dirAccounts = /* @__PURE__ */ new Map();
-  for (const o of objects) {
-    const k = pageKey(urlOf(o));
-    for (const a of byKey.get(k) ?? []) {
-      const d = dirOf(k);
-      if (!dirAccounts.has(d)) dirAccounts.set(d, /* @__PURE__ */ new Set());
-      dirAccounts.get(d).add(a);
-    }
+  for (const [k, ids] of byKey) {
+    const d = dirOf(k);
+    if (!dirAccounts.has(d)) dirAccounts.set(d, /* @__PURE__ */ new Set());
+    for (const a of ids) dirAccounts.get(d).add(a);
   }
   const needed = /* @__PURE__ */ new Set();
   for (const o of objects) {
@@ -35792,6 +35737,7 @@ async function decide(o, url, k, accountIds, inherited, conv, token) {
   const recent = Date.now() - SKIP_DAYS * 864e5;
   if (+new Date(o.updated) > recent) return { state: "skipped", reason: `Changed in the last ${SKIP_DAYS} days (never touched)`, accounts: [], flags };
   if (!accountIds.length) return { state: "skipped", reason: "Not used in any active Google Ads ad", accounts: [], flags };
+  if (inherited && !THANK_NAME.test(o.name.split("/").pop() ?? "")) return { state: "skipped", reason: "Not an ad page and not a thank-you page (policy / submit pages need no tag)", accounts: [], flags };
   const accounts = [];
   for (const a of accountIds) {
     const c = conv.get(a);
@@ -35856,14 +35802,11 @@ async function decide(o, url, k, accountIds, inherited, conv, token) {
 // .t.ts
 await loadCredentials();
 var WS = "ea86da87-6ecd-4432-982d-252be5936b28";
-console.log("IMPORT", JSON.stringify(await importBuckets(WS)).slice(0, 400));
-var to = new Date(Date.now() - 8 * 864e5).toISOString();
-var r2 = await startScan(WS, "panel test (Claude)", "2024-01-01T00:00:00Z", to);
+var r2 = await startScan(WS, "panel test (Claude)", "2024-01-01T00:00:00Z", new Date(Date.now() - 8 * 864e5).toISOString());
 console.log("SCAN", JSON.stringify(r2));
 for (; ; ) {
-  await new Promise((x2) => setTimeout(x2, 2e4));
+  await new Promise((x2) => setTimeout(x2, 15e3));
   const { rows } = await pool.query(`SELECT status, progress, counts, error FROM landing_tag_scans WHERE id=$1`, [r2.id]);
-  console.log((/* @__PURE__ */ new Date()).toISOString().slice(11, 19), rows[0].status, rows[0].progress ?? "");
   if (rows[0].status !== "running") {
     console.log("DONE", JSON.stringify(rows[0].counts), "|", rows[0].error);
     break;

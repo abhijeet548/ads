@@ -21,7 +21,7 @@ export const KEY_FILE = process.env.LANDING_TAGS_KEY_FILE ?? "/root/.config/drx/
 const ADS_API = `https://googleads.googleapis.com/${process.env.GOOGLE_ADS_API_VERSION ?? "v26"}`;
 const GCS = "https://storage.googleapis.com/storage/v1";
 const SKIP_DAYS = 7;                 // owner rule: never touch pages created or changed in the last 7 days
-const MAX_PAGES = 5000;              // pages read per scan (more → the scan says so; pick a shorter range)
+const MAX_PAGES = 15000;             // pages read per scan (more → the scan says so; pick a shorter range)
 const ACCOUNT_CACHE_MS = 24 * 3600_000;
 const LEAD_CATEGORIES = new Set(["SUBMIT_LEAD_FORM", "CONTACT", "BOOK_APPOINTMENT", "REQUEST_QUOTE", "SIGNUP"]);
 const IMPORT_TYPES = /^(GOOGLE_ANALYTICS|UPLOAD_|SALESFORCE|FLOODLIGHT|THIRD_PARTY|STORE_|SEARCH_ADS_360)/;
@@ -307,12 +307,13 @@ export interface Found {
   thankYou: boolean; redirectsToThankYou: boolean; scriptSubmit: boolean; whatsapp: boolean; call: boolean;
 }
 
+const THANK_NAME = /thank|thanks|success|dhanyavad|shukriya/i;
 export function readPage(name: string, html: string): Found {
   const h = html.slice(0, 2_000_000);
   const gtagIds = [...new Set([...h.matchAll(/gtag\/js\?id=([A-Z]{1,3}-[A-Z0-9]+)/g), ...h.matchAll(/gtag\(\s*['"]config['"]\s*,\s*['"]([A-Z]{1,3}-[A-Z0-9]+)['"]/g)].map((m) => m[1]))];
   const sendTo = [...new Set([...h.matchAll(/send_to['"]?\s*:\s*['"](AW-\d+\/[\w-]+)['"]/g)].map((m) => m[1]))];
   const formTags = [...h.matchAll(/<form\b[^>]*>/gi)].map((m) => m[0]);
-  const thankRe = /thank|thanks|success|dhanyavad|shukriya/i;
+  const thankRe = THANK_NAME;
   return {
     head: /<head[\s>]/i.test(h) && /<\/head>/i.test(h),
     gtagIds, sendTo,
@@ -413,7 +414,8 @@ async function runScan(ws: string, id: number, sites: Site[], from: Date, to: Da
   const urlOf = (o: GcsObject & { site: Site }) => `https://${o.site.website}/${o.name.slice(o.site.folder ? o.site.folder.length + 1 : 0)}`;
   const dirOf = (k: string) => k.replace(/\/[^/]*$/, "");
   const dirAccounts = new Map<string, Set<string>>();
-  for (const o of objects) { const k = pageKey(urlOf(o)); for (const a of byKey.get(k) ?? []) { const d = dirOf(k); if (!dirAccounts.has(d)) dirAccounts.set(d, new Set()); dirAccounts.get(d)!.add(a); } }
+  // From every ad URL (not only the listed pages: ad pages re-uploaded in the last 7 days are not listed, their thank-you page still is).
+  for (const [k, ids] of byKey) { const d = dirOf(k); if (!dirAccounts.has(d)) dirAccounts.set(d, new Set()); for (const a of ids) dirAccounts.get(d)!.add(a); }
 
   // 4. conversion info for the accounts that matter (cached 24 h)
   const needed = new Set<string>();
@@ -459,6 +461,7 @@ export async function decide(o: GcsObject, url: string, k: string, accountIds: s
   const recent = Date.now() - SKIP_DAYS * 86400_000;
   if (+new Date(o.updated) > recent) return { state: "skipped", reason: `Changed in the last ${SKIP_DAYS} days (never touched)`, accounts: [], flags };
   if (!accountIds.length) return { state: "skipped", reason: "Not used in any active Google Ads ad", accounts: [], flags };
+  if (inherited && !THANK_NAME.test(o.name.split("/").pop() ?? "")) return { state: "skipped", reason: "Not an ad page and not a thank-you page (policy / submit pages need no tag)", accounts: [], flags };
   const accounts: Decision["accounts"] = [];
   for (const a of accountIds) {
     const c = conv.get(a);

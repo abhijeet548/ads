@@ -530,14 +530,25 @@ export async function decide(o: GcsObject, url: string, k: string, accountIds: s
 export async function scansFor(ws: string) {
   const { rows } = await pool.query(`SELECT id, status, range_from AS "rangeFrom", range_to AS "rangeTo", progress, counts, error, created_by AS "createdBy", created_at AS "createdAt", finished_at AS "finishedAt"
     FROM landing_tag_scans WHERE workspace_id=$1 ORDER BY id DESC LIMIT 20`, [ws]);
-  return { key: keyStatus(), sites: await readSites(ws), scans: rows, running: running.has(ws), skipDays: SKIP_DAYS, maxPages: MAX_PAGES, writeEnabled: false, commands: await setupCommands(ws) };
+  // Plain-words summary of the newest finished scan (one row per result + reason).
+  const last = rows.find((r: any) => r.status === "ready");
+  // Groups in plain words; each website counted once per group.
+  const summary = last ? (await pool.query(`SELECT g, COUNT(*)::int AS n, COUNT(DISTINCT bucket)::int AS sites FROM (
+      SELECT bucket, ${GROUP_SQL} AS g FROM landing_tag_pages WHERE scan_id=$1) x GROUP BY g`, [last.id])).rows : [];
+  return { key: keyStatus(), sites: await readSites(ws), scans: rows, running: running.has(ws), skipDays: SKIP_DAYS, maxPages: MAX_PAGES, writeEnabled: false, commands: await setupCommands(ws), summary, summaryScan: last?.id ?? null };
 }
 
-export async function scanPages(ws: string, id: number) {
+const GROUP_SQL = `CASE WHEN state='planned' THEN 'need' WHEN state='already' THEN 'ok' WHEN state='failed' THEN 'failed'
+  WHEN reason LIKE '%Tag Manager%' THEN 'gtm' WHEN reason LIKE '%usable lead tag%' THEN 'noconv' WHEN reason LIKE '%WhatsApp%' THEN 'wa' ELSE 'rest' END`;
+const GROUPS = new Set(["need", "ok", "failed", "gtm", "noconv", "wa", "rest"]);
+
+export async function scanPages(ws: string, id: number, group?: string) {
   const { rows: s } = await pool.query(`SELECT id FROM landing_tag_scans WHERE id=$1 AND workspace_id=$2`, [id, ws]);
   if (!s[0]) return null;
-  const { rows } = await pool.query(`SELECT id, bucket, object_name AS "name", url, created_at_gcs AS "created", updated_at_gcs AS "updated", state, reason, plan, found, accounts, flags
-    FROM landing_tag_pages WHERE scan_id=$1 ORDER BY state, url LIMIT 5000`, [id]);
+  // Every page of the scan (up to 20 000); page details only where the page was read, to keep it light.
+  const { rows } = await pool.query(`SELECT id, bucket, object_name AS "name", url, created_at_gcs AS "created", updated_at_gcs AS "updated", state, reason, plan,
+      CASE WHEN state = 'skipped' AND found IS NULL THEN NULL ELSE found END AS found, accounts, flags
+    FROM landing_tag_pages WHERE scan_id=$1 AND ($2::text IS NULL OR ${GROUP_SQL} = $2) ORDER BY (state = 'planned') DESC, state, url LIMIT 20000`, [id, group && GROUPS.has(group) ? group : null]);
   return rows;
 }
 

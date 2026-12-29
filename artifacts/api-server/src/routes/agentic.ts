@@ -644,7 +644,7 @@ router.post("/landing-tags/test", async (req, res) => {
 });
 router.get("/landing-tags/scans/:id/pages", async (req, res) => {
   const user = await landingAdmin(req, res); if (!user) return;
-  const rows = await scanPages(user.id, Number(req.params.id));
+  const rows = await scanPages(user.id, Number(req.params.id), typeof req.query.group === "string" ? req.query.group : undefined);
   if (!rows) { res.status(404).json({ error: "Scan not found" }); return; }
   res.json({ pages: rows });
 });

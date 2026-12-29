@@ -35,3 +35,7 @@ Account status → Landing page tags → 1. Google Cloud access:
   2. A tag written into the bucket file is lost at the next upload. Before phase 2 (write), decide: add the tag in the page generator / template (best, permanent) or re-apply after each upload.
 - The saved key is the project's default compute service account (broad rights on the project). The panel only asks Google for a read-only token, so it cannot change files; a dedicated read-only account (Cloud Shell commands on the screen) is still better.
 - "Add all buckets from Google Cloud" imports every domain-named bucket; scans list only websites used in active Google Ads ads.
+
+## Where it lives (29 Dec)
+Sidebar → Tools → **Landing page tags** (`/landing-pages`, permission "Landing page tags"). Top: "Result of the last check" in plain words (need the tag / already fine / use Tag Manager / account has no lead conversion; each website counted once), with "Download list with code" (only that group's rows) and 3 steps to fix in the page builder. Setup (Google Cloud + websites) folds away once done. "Check the pages again", "Past checks", "See all pages". Picture guide on the "?" button.
+Sidebar → Tools → **Appeal helper** (`/appeals`) holds the appeals; Account status links to it when accounts are suspended (no tabs for these two any more).

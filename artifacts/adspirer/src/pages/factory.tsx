@@ -731,7 +731,7 @@ function RunSheet({ runId, onClose, onOpen, runs, accounts, playbooks }: {
           <div className="mt-4 space-y-4">
             {suspendedIds.has(String(run.adAccountId ?? "").replace(/-/g, "")) && (
               <div className="rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-900 dark:border-red-900 dark:bg-red-950/30 dark:text-red-200">
-                <b>This ad account is suspended by Google.</b> Campaigns there cannot run until Google lifts it; the reason is shown inside Google Ads (red banner). <Link href="/account-status" className="underline">Account status</Link>
+                <b>This ad account is suspended by Google.</b> Campaigns there cannot run until Google lifts it; the reason is shown inside Google Ads (red banner). <Link href="/appeals" className="underline">Appeal helper</Link> prepares the appeal.
               </div>
             )}
             {/* What happens next, in one sentence */}

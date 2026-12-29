@@ -3,9 +3,8 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Link } from "wouter";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { AccountAppeals } from "@/components/account-appeals";
-import { LandingTags } from "@/components/landing-tags";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 
@@ -95,8 +94,6 @@ function Table({ rows }: { rows: Acc[] }) {
  * Read-only; each person sees the accounts they may use.
  */
 export default function AccountStatusPage() {
-  const { data: me } = useQuery<{ perms?: string[] }>({ queryKey: ["assistant-me"], queryFn: async () => (await fetch("/api/assistant/me", { credentials: "include" })).json(), staleTime: 300_000 });
-  const isAdmin = (me?.perms ?? []).includes("landingTags.use");
   const { toast } = useToast();
   const qc = useQueryClient();
   const { data, isLoading } = useQuery<Data>({
@@ -184,13 +181,17 @@ export default function AccountStatusPage() {
             </div>
           </section>
 
+          {nowSusp > 0 && (
+            <Link href="/appeals" className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50/60 p-3 text-sm hover:bg-red-50 dark:border-red-900 dark:bg-red-950/30">
+              <span><b>{nowSusp.toLocaleString()} suspended account{nowSusp === 1 ? "" : "s"}.</b> The Appeal helper shows which to appeal first and prepares the appeal for you.</span>
+              <span className="shrink-0 font-medium text-primary">Open Appeal helper →</span>
+            </Link>
+          )}
           <Tabs defaultValue="log">
             <TabsList className="h-auto flex-wrap justify-start">
               <TabsTrigger value="log">Change log</TabsTrigger>
               <TabsTrigger value="all">All accounts</TabsTrigger>
-              <TabsTrigger value="appeals">Appeals</TabsTrigger>
               <TabsTrigger value="use">In use &amp; health</TabsTrigger>
-              {isAdmin && <TabsTrigger value="tags">Landing page tags</TabsTrigger>}
             </TabsList>
             <TabsContent value="log" className="pt-3"><ChangeLog mcc={sel} /></TabsContent>
             <TabsContent value="all" className="space-y-6 pt-3">
@@ -216,8 +217,6 @@ export default function AccountStatusPage() {
               )}
               <AllAccounts rows={all.filter((a) => inMcc(sel, a))} mccLabel={sel === "all" ? "all-mccs" : (mccs.find((m) => m.id === sel)?.name ?? sel)} />
             </TabsContent>
-            <TabsContent value="appeals" className="pt-3"><AccountAppeals mcc={sel} /></TabsContent>
-            {isAdmin && <TabsContent value="tags" className="pt-3"><LandingTags /></TabsContent>}
             <TabsContent value="use" className="space-y-6 pt-3">
           <section className="space-y-2">
             <h2 className="text-base font-semibold">Accounts with campaigns in the panel</h2>

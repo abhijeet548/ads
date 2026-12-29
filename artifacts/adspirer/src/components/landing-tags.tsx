@@ -10,7 +10,7 @@ import { askConfirm, askText } from "@/components/ask";
 
 type Site = { bucket: string; folder: string; website: string };
 type Scan = { id: number; status: string; rangeFrom: string; rangeTo: string; progress: string | null; counts: null | Record<string, number>; error: string | null; createdBy: string | null; createdAt: string; finishedAt: string | null };
-type Overview = { key: { connected: boolean; serviceAccount?: string; project?: string; problem?: string; steps: string[] }; sites: Site[]; scans: Scan[]; running: boolean; skipDays: number; maxPages: number; writeEnabled: boolean; commands: string };
+type Overview = { key: { connected: boolean; serviceAccount?: string; project?: string; problem?: string; steps: string[] }; sites: Site[]; scans: Scan[]; running: boolean; skipDays: number; maxPages: number; writeEnabled: boolean; commands: string; summary: { g: string; n: number; sites: number }[]; summaryScan: number | null };
 type Page = { id: number; bucket: string; name: string; url: string; created: string; updated: string; state: string; reason: string;
   plan: null | { base: string[]; event: string[]; where: string }; found: any; accounts: { id: string; tag?: string; why?: string }[]; flags: string[] };
 
@@ -28,6 +28,26 @@ async function call<T = any>(url: string, init?: RequestInit): Promise<T> {
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error ?? r.statusText);
   return j as T;
+}
+
+/** CSV of pages (with the code to paste into the page builder's Conversion section for pages that need the tag). */
+export function downloadCsv(id: number, pages: Page[], suffix = "") {
+    const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    // Code for the page builder's "Conversion" section, made from the account's real tag (Google Ads tag_snippets).
+    const code = (p: Page) => {
+      if (p.state !== "planned" || !p.plan) return "";
+      const tags = p.accounts.map((a) => a.tag).filter(Boolean) as string[];
+      const aws = [...new Set(tags.map((t) => t.split(/[/ ]/)[0]))];
+      const sendTos = p.plan.event;
+      if (!aws.length) return "";
+      const loader = p.plan.base.length && !p.plan.base.some((b) => b.includes("already on the page")) ? `<script async src="https://www.googletagmanager.com/gtag/js?id=${aws[0]}"></script>\n` : "";
+      return `<!-- Conversion Start -->\n${loader}<script>\nwindow.dataLayer = window.dataLayer || [];\nfunction gtag(){dataLayer.push(arguments);}\ngtag('js', new Date());\n${p.plan.base.length ? aws.map((x) => `gtag('config', '${x}');`).join("\n") + "\n" : ""}${sendTos.map((x) => `gtag('event', 'conversion', {'send_to': '${x}'});`).join("\n")}\n</script>\n<!-- Conversion End -->`;
+    };
+    const rows = [["State", "Page", "Bucket", "File", "Created", "Last changed", "Reason", "Accounts", "Tags", "Changes", "Flags", "Code for the page builder (Conversion section)"],
+      ...pages.map((p) => [STATE[p.state]?.[0] ?? p.state, p.url, p.bucket, p.name, p.created?.slice(0, 10), p.updated?.slice(0, 10), p.reason,
+        p.accounts.map((a) => `${fmtId(a.id)}${a.why ? ` (${a.why})` : ""}`).join("; "), p.accounts.filter((a) => a.tag).map((a) => a.tag).join("; "),
+        p.plan ? [...p.plan.base, ...p.plan.event.map((e) => `lead event ${e}`), `event: ${p.plan.where}`].join("; ") : "", p.flags.join("; "), code(p)])];
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([rows.map((r) => r.map(esc).join(",")).join("\n")], { type: "text/csv" })); a.download = `landing-tags-check-${id}${suffix}.csv`; a.click();
 }
 
 /** Account status → Landing page tags (admin only). Phase 1: read-only scan + preview; nothing is written. */
@@ -84,15 +104,22 @@ export function LandingTags() {
   const k = data.key;
   const matching = list.map((s, i) => ({ s, i })).filter(({ s }) => !siteQ.trim() || `${s.bucket} ${s.website}`.includes(siteQ.trim().toLowerCase()));
   const shown = list.length > 25 ? [...matching.filter(({ s }) => !s.bucket), ...matching.filter(({ s }) => s.bucket).slice(0, 25)] : matching;
+  const setupDone = k.connected && data.sites.length > 0;
   const edit = (i: number, f: keyof Site, v: string) => setSites(list.map((s, j) => (j === i ? { ...s, [f]: v } : s)));
 
   return (
     <div className="space-y-4">
-      <div className="rounded-xl border bg-muted/30 p-3 text-sm">
-        Finds the landing pages in your Google Cloud buckets that active Google Ads ads send traffic to, and shows for each page the right conversion tag, or why it is left alone.
-        <b> This first version only reads:</b> nothing on any page is changed. Pages created or changed in the last {data.skipDays} days are never touched. Adding tags comes after the preview is checked and sample pages are tested.
-      </div>
+      {data.summaryScan && <ResultCard data={data} />}
 
+      <details open={!setupDone} className="group rounded-xl border">
+        <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 p-3 text-sm font-semibold">
+          Setup
+          <span className={cn("rounded-full px-2 py-0.5 text-xs font-normal", k.connected ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300" : "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300")}>{k.connected ? "✓ Google Cloud connected" : "1. Connect Google Cloud"}</span>
+          <span className={cn("rounded-full px-2 py-0.5 text-xs font-normal", data.sites.length ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300" : "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300")}>{data.sites.length ? `✓ ${data.sites.length.toLocaleString()} websites` : "2. Add websites"}</span>
+          <span className="ml-auto text-xs font-normal text-muted-foreground group-open:hidden">Show</span>
+          <span className="ml-auto hidden text-xs font-normal text-muted-foreground group-open:inline">Hide</span>
+        </summary>
+        <div className="space-y-4 border-t p-3">
       <section className="space-y-3 rounded-xl border p-3">
         <h3 className="text-sm font-semibold">1. Google Cloud access (read only)</h3>
         {k.connected ? <div className="space-y-2 text-sm">
@@ -147,29 +174,33 @@ export function LandingTags() {
         </div>
       </section>
 
+        </div>
+      </details>
+
       <section className="space-y-2 rounded-xl border p-3">
-        <h3 className="text-sm font-semibold">3. Scan (read only)</h3>
+        <h3 className="text-sm font-semibold">Check the pages again</h3>
+        <p className="text-xs text-muted-foreground">Reads the pages and your Google Ads accounts. Nothing is changed. Takes about 10–15 minutes; you can leave this page.</p>
         <div className="flex flex-wrap items-center gap-2 text-sm">
           Pages created from <Input type="date" className="h-8 w-40" value={from} max={newest} onChange={(e) => setFrom(e.target.value)} />
           to <Input type="date" className="h-8 w-40" value={to ?? newest} max={newest} onChange={(e) => setTo(e.target.value)} />
           <Button size="sm" disabled={!k.connected || !data.sites.some((s) => s.website) || data.running || scan.isPending} onClick={() => scan.mutate()}>
-            {data.running ? <><Loader2 className="mr-1 h-3 w-3 animate-spin" />Scanning…</> : "Start scan"}
+            {data.running ? <><Loader2 className="mr-1 h-3 w-3 animate-spin" />Checking…</> : "Start check"}
           </Button>
         </div>
-        <p className="text-xs text-muted-foreground">Latest allowed date: {newest} (the last {data.skipDays} days are never touched). Up to {data.maxPages} pages per scan. The first scan reads where every active account's ads send traffic (a few minutes); later scans reuse it for 24 hours.</p>
+        <p className="text-xs text-muted-foreground">Pages made or changed in the last {data.skipDays} days are always left out (latest date: {newest}).</p>
       </section>
 
       {data.scans.length > 0 && <section className="space-y-2">
-        <h3 className="text-sm font-semibold">Scans</h3>
+        <h3 className="text-sm font-semibold">Past checks</h3>
         <div className="overflow-hidden rounded-xl border">
           {data.scans.map((s) => (
             <div key={s.id} className="flex flex-wrap items-center gap-3 border-t px-3 py-2 text-sm first:border-t-0">
-              <span className="min-w-0 flex-1">#{s.id} · pages created {s.rangeFrom?.slice(0, 10)} to {s.rangeTo?.slice(0, 10)} · by {s.createdBy} on {when(s.createdAt)}
+              <span className="min-w-0 flex-1">Check #{s.id} · pages made {s.rangeFrom?.slice(0, 10)} to {s.rangeTo?.slice(0, 10)} · by {s.createdBy} on {when(s.createdAt)}
                 {s.status === "running" && <span className="block text-xs text-muted-foreground"><Loader2 className="mr-1 inline h-3 w-3 animate-spin" />{s.progress}</span>}
                 {s.error && <span className={cn("block text-xs", s.status === "failed" ? "text-red-700 dark:text-red-300" : "text-amber-700 dark:text-amber-300")}>{s.error}</span>}
               </span>
               {s.counts && <span className="text-xs">{s.counts.total} pages: {s.counts.planned} would be tagged · {s.counts.already} already · {s.counts.skipped} skipped · {s.counts.failed} failed</span>}
-              {s.status === "ready" && <Button size="sm" variant="outline" className="h-7" onClick={() => setOpen(s.id)}>Open preview</Button>}
+              {s.status === "ready" && <Button size="sm" variant="outline" className="h-7" onClick={() => setOpen(s.id)}>See all pages</Button>}
             </div>
           ))}
         </div>
@@ -177,6 +208,60 @@ export function LandingTags() {
 
       {open !== null && <Preview id={open} onClose={() => setOpen(null)} />}
     </div>
+  );
+}
+
+/** The newest check in plain words: how many pages need what, and what to do. */
+function ResultCard({ data }: { data: Overview }) {
+  const { toast } = useToast();
+  const [busy, setBusy] = useState(false);
+  const id = data.summaryScan!;
+  const scan = data.scans.find((x) => x.id === id);
+  const grp = (g: string) => data.summary.find((r) => r.g === g) ?? { n: 0, sites: 0 };
+  const need = grp("need"), ok = grp("ok"), gtm = grp("gtm"), noConv = grp("noconv"), wa = grp("wa"), failed = grp("failed"), rest = grp("rest");
+  const total = data.summary.reduce((a, r) => a + r.n, 0);
+  const download = async (group: string, suffix: string) => {
+    setBusy(true);
+    try { const r = await call<{ pages: Page[] }>(`/landing-tags/scans/${id}/pages?group=${group}`); downloadCsv(id, r.pages, suffix); }
+    catch (e) { toast({ title: "Could not download", description: (e as Error).message, variant: "destructive" }); }
+    finally { setBusy(false); }
+  };
+  const Tile = ({ n, sites, title, text, tone, action }: { n: number; sites: number; title: string; text: string; tone: string; action?: React.ReactNode }) => (
+    <div className={cn("flex flex-col gap-1 rounded-xl border p-3", tone)}>
+      <div className="text-2xl font-semibold">{n.toLocaleString()}</div>
+      <div className="text-sm font-medium">{title}</div>
+      <div className="text-xs text-muted-foreground">{sites ? `${sites.toLocaleString()} website${sites === 1 ? "" : "s"} · ` : ""}{text}</div>
+      {action && <div className="mt-auto pt-1">{action}</div>}
+    </div>
+  );
+  return (
+    <section className="space-y-3 rounded-xl border bg-card p-4">
+      <div>
+        <h3 className="text-base font-semibold">Result of the last check</h3>
+        <p className="text-xs text-muted-foreground">Check #{id}{scan?.finishedAt ? ` · ${when(scan.finishedAt)}` : ""} · {total.toLocaleString()} pages on websites used in live Google Ads ads. Nothing was changed.</p>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Tile n={need.n} sites={need.sites} title="Need the lead tag" text="thank-you pages without the Google Ads lead tag" tone="border-blue-300 bg-blue-50/60 dark:border-blue-900 dark:bg-blue-950/30"
+          action={need.n > 0 && <Button size="sm" disabled={busy} onClick={() => download("need", "-need-tag")}>{busy ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <Download className="mr-1 h-3 w-3" />}Download list with code</Button>} />
+        <Tile n={ok.n} sites={ok.sites} title="Already fine" text="the lead tag is already on the page" tone="border-emerald-300 bg-emerald-50/60 dark:border-emerald-900 dark:bg-emerald-950/30" />
+        <Tile n={gtm.n} sites={gtm.sites} title="Use Tag Manager" text="add the tag inside Google Tag Manager, not on the page" tone=""
+          action={gtm.n > 0 && <Button size="sm" variant="outline" disabled={busy} onClick={() => download("gtm", "-tag-manager")}><Download className="mr-1 h-3 w-3" />List</Button>} />
+        <Tile n={noConv.n} sites={noConv.sites} title="Account has no lead conversion" text="create a lead conversion in that Google Ads account first" tone=""
+          action={noConv.n > 0 && <Button size="sm" variant="outline" disabled={busy} onClick={() => download("noconv", "-no-conversion")}><Download className="mr-1 h-3 w-3" />List</Button>} />
+      </div>
+      <p className="text-xs text-muted-foreground">Not needed: {rest.n.toLocaleString()} pages (disclaimer / privacy / submit pages, pages no live ad uses, or changed in the last {data.skipDays} days){wa.n ? ` · ${wa.n} WhatsApp / call only` : ""}{failed.n ? ` · ${failed.n} could not be read` : ""}.</p>
+      {need.n > 0 && (
+        <div className="rounded-lg bg-muted/40 p-3 text-sm">
+          <p className="font-medium">What to do for the {need.n.toLocaleString()} pages</p>
+          <ol className="mt-1 list-decimal space-y-1 pl-5">
+            <li>Click <b>Download list with code</b>. It opens in Excel / Google Sheets: one row per page.</li>
+            <li>In your page builder, open the website from the <b>Page</b> column and paste the last column (<b>Code for the page builder</b>) into its <b>Conversion</b> section. Then Publish.</li>
+            <li>After {data.skipDays} days, click <b>Start check</b> below: the fixed pages move to <b>Already fine</b>.</li>
+          </ol>
+          <p className="mt-2 text-xs text-muted-foreground">Why in the page builder: it uploads the pages again on every Publish, so a tag added anywhere else would be lost.</p>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -188,29 +273,12 @@ function Preview({ id, onClose }: { id: number; onClose: () => void }) {
   const pages = data?.pages ?? [];
   const cnt = (s: string) => pages.filter((p) => s === "all" || p.state === s).length;
   const shown = pages.filter((p) => (f === "all" || p.state === f) && (!q.trim() || `${p.url} ${p.reason} ${p.accounts.map((a) => a.id).join(" ")}`.toLowerCase().includes(q.trim().toLowerCase())));
-  const csv = () => {
-    const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-    // Code for the page builder's "Conversion" section, made from the account's real tag (Google Ads tag_snippets).
-    const code = (p: Page) => {
-      if (p.state !== "planned" || !p.plan) return "";
-      const tags = p.accounts.map((a) => a.tag).filter(Boolean) as string[];
-      const aws = [...new Set(tags.map((t) => t.split(/[/ ]/)[0]))];
-      const sendTos = p.plan.event;
-      if (!aws.length) return "";
-      const loader = p.plan.base.length && !p.plan.base.some((b) => b.includes("already on the page")) ? `<script async src="https://www.googletagmanager.com/gtag/js?id=${aws[0]}"></script>\n` : "";
-      return `<!-- Conversion Start -->\n${loader}<script>\nwindow.dataLayer = window.dataLayer || [];\nfunction gtag(){dataLayer.push(arguments);}\ngtag('js', new Date());\n${p.plan.base.length ? aws.map((x) => `gtag('config', '${x}');`).join("\n") + "\n" : ""}${sendTos.map((x) => `gtag('event', 'conversion', {'send_to': '${x}'});`).join("\n")}\n</script>\n<!-- Conversion End -->`;
-    };
-    const rows = [["State", "Page", "Bucket", "File", "Created", "Last changed", "Reason", "Accounts", "Tags", "Changes", "Flags", "Code for the page builder (Conversion section)"],
-      ...shown.map((p) => [STATE[p.state]?.[0] ?? p.state, p.url, p.bucket, p.name, p.created?.slice(0, 10), p.updated?.slice(0, 10), p.reason,
-        p.accounts.map((a) => `${fmtId(a.id)}${a.why ? ` (${a.why})` : ""}`).join("; "), p.accounts.filter((a) => a.tag).map((a) => a.tag).join("; "),
-        p.plan ? [...p.plan.base, ...p.plan.event.map((e) => `lead event ${e}`), `event: ${p.plan.where}`].join("; ") : "", p.flags.join("; "), code(p)])];
-    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([rows.map((r) => r.map(esc).join(",")).join("\n")], { type: "text/csv" })); a.download = `landing-tags-scan-${id}.csv`; a.click();
-  };
+  const csv = () => downloadCsv(id, shown);
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[92vh] max-w-5xl overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Preview of scan #{id}</DialogTitle>
+          <DialogTitle>All pages of check #{id}</DialogTitle>
           <DialogDescription>What would happen to each page, with the reason. Nothing has been changed.</DialogDescription>
         </DialogHeader>
         {!data ? <p className="text-sm">Loading…</p> : <>

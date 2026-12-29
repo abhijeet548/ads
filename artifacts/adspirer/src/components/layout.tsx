@@ -31,6 +31,7 @@ import {
   Sliders,
   Bell,
   Key,
+  Wrench,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
@@ -71,6 +72,16 @@ const NAV_GROUPS: NavGroup[] = [
       { name: "Performance", href: "/dashboard", info: "Spend, clicks and leads across your ad accounts" },
       { name: "Account status", href: "/account-status", info: "Active, suspended, cancelled Google Ads accounts per MCC, and a dated + timed log of every change (today, last 7 days, any dates)" },
       { name: "Library", href: "/library", info: "Photos, videos and files for ads, by project. Attach new ones right in the chat." },
+    ],
+  },
+  {
+    id: "tools",
+    name: "Tools",
+    icon: Wrench,
+    info: "Helpers for problems in your ad accounts: suspended accounts and landing pages that do not count leads",
+    items: [
+      { name: "Appeal helper", href: "/appeals", info: "Suspended Google Ads accounts: which to appeal first, and a ready appeal for each" },
+      { name: "Landing page tags", href: "/landing-pages", info: "Landing pages of live ads that miss the Google Ads lead tag, with the code to fix them" },
     ],
   },
   {
@@ -308,7 +319,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const perms = new Set(me?.perms ?? []);
   const PAGE_PERM: Record<string, string | null> = {
     "/chat": "chat", "/factory": "campaigns.view", "/dashboard": "performance.view", "/account-status": "accountStatus.view",
-    "/skills": "aiRules.edit", "/team": "team.manage", "/setup": "connector.use", "/library": null, "/prompts": null, "/settings": null, "/docs": null,
+    "/skills": "aiRules.edit", "/team": "team.manage", "/appeals": "accountStatus.view", "/landing-pages": "landingTags.use", "/setup": "connector.use", "/library": null, "/prompts": null, "/settings": null, "/docs": null,
   };
   const memberSees = (href: string) => href in PAGE_PERM && (PAGE_PERM[href] === null || perms.has(PAGE_PERM[href]!));
   const navGroups = NAV_GROUPS

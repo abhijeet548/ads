@@ -4,6 +4,7 @@ import {
   ArrowDown, ArrowRight, BarChart3, Bell, BookOpen, Bot, Brain, CheckCircle2, ClipboardCheck, Eye, FileSpreadsheet, Film,
   HelpCircle, KeyRound, Layers, Link2, ListChecks, Lock, MessageSquare, MousePointerClick, PauseCircle, Pencil,
   Plug, Power, Rocket, Search, Settings, Shield, ShieldCheck, Sparkles, Tag, Upload, UserPlus, Users, Wand2, X,
+  Download, Globe, LifeBuoy, Send, AlertTriangle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -20,6 +21,55 @@ export interface Guide { title: string; what: string; steps: Step[]; terms?: Ter
 const SAFE = "Safe: everything is built PAUSED. Nothing spends money until you switch it on yourself in your ad account.";
 
 export const GUIDES: Record<string, Guide> = {
+  "/account-status": {
+    title: "Account status",
+    what: "Every Google Ads account in your MCCs and what happened to it: active, suspended, cancelled or closed, with date and time. Checked every hour. It only reads.",
+    steps: [
+      { icon: Eye, title: "See today", text: "The top boxes: what was suspended, became active again, closed or new today." },
+      { icon: ListChecks, title: "Change log", text: "Every change with date and time; pick today, the last 7 days or any dates." },
+      { icon: Search, title: "All accounts", text: "Search any account and see its status now." },
+      { icon: LifeBuoy, title: "Suspended?", text: "The red box opens the Appeal helper, which prepares the appeal." },
+    ],
+    terms: [
+      { icon: Layers, term: "MCC", meaning: "The manager account the ad accounts sit under. Pick one at the top, or All MCCs." },
+      { icon: Power, term: "In use & health", meaning: "Accounts that ran ads recently, and problems to look at." },
+      { icon: Bell, term: "Check now", meaning: "Reads all accounts again now, instead of waiting for the hourly check." },
+    ],
+    safe: "Safe: this page only reads your accounts. Nothing is changed.",
+  },
+  "/appeals": {
+    title: "Appeal helper",
+    what: "Shows your suspended Google Ads accounts, which are worth appealing first (money spent, still in use), and prepares the appeal for each one.",
+    steps: [
+      { icon: ListChecks, title: "Pick an account", text: "The list is sorted: the most important suspended accounts are on top." },
+      { icon: Wand2, title: "Prepare appeal", text: "Paste Google's reason (the red bar in the account). The panel collects proof and writes the appeal." },
+      { icon: Pencil, title: "Fix and check", text: "Do the fixes it lists (for example on the website). Read the appeal text." },
+      { icon: Send, title: "Send it yourself", text: "Send the appeal in Google Ads, then mark it here as sent, won or rejected." },
+    ],
+    terms: [
+      { icon: FileSpreadsheet, term: "Proof", meaning: "Facts the panel read from the account and website. Only proven points go into the appeal." },
+      { icon: Globe, term: "Same-website group", meaning: "Accounts that share a website. Appeal the first (root) account of the group first." },
+      { icon: CheckCircle2, term: "Mark sent / won / rejected", meaning: "Keeps the count of appeals and results, so the team sees what works." },
+    ],
+    safe: "Safe: the panel never sends an appeal and never changes the account. You send it in Google Ads.",
+  },
+  "/landing-pages": {
+    title: "Landing page tags",
+    what: "Finds the landing pages your live Google Ads ads use that miss the Google Ads lead tag (so leads are not counted), and gives you the code to add.",
+    steps: [
+      { icon: Plug, title: "Setup (once)", text: "Google Cloud connected and websites added. Done already: it shows ✓." },
+      { icon: Eye, title: "Read the result", text: "The top box: how many pages need the tag, are fine, or use Tag Manager." },
+      { icon: Download, title: "Download the list", text: "One row per page, with the exact code to paste." },
+      { icon: Upload, title: "Paste in the page builder", text: "Paste the code into the page's Conversion section and Publish. Check again after 7 days." },
+    ],
+    terms: [
+      { icon: Tag, term: "Lead tag", meaning: "The small Google Ads code on the thank-you page that counts one lead when a form is sent." },
+      { icon: AlertTriangle, term: "Use Tag Manager", meaning: "The page uses Google Tag Manager: add the tag there, not on the page." },
+      { icon: KeyRound, term: "Account has no lead conversion", meaning: "Create a lead conversion in that Google Ads account first; then check again." },
+      { icon: Lock, term: "Last 7 days", meaning: "Pages made or changed in the last 7 days are always left out." },
+    ],
+    safe: "Safe: this only reads your pages and accounts. Nothing on any page or account is changed.",
+  },
   "/chat": {
     title: "Ads Assistant (chat)",
     what: "Talk to the AI like a team member. It reads your ad accounts, builds campaigns, explains results, and suggests improvements.",

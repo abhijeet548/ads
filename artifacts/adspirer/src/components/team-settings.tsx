@@ -9,6 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
+import { Link } from "wouter";
 import { RotateCcw, Save, ShieldCheck } from "lucide-react";
 
 interface Item {
@@ -99,7 +100,8 @@ export function TeamSettings() {
         <CardHeader className="pb-3">
           <CardTitle className="flex items-center gap-2 text-base"><ShieldCheck className="h-4 w-4" />Team settings</CardTitle>
           <CardDescription>
-            Everything the team can change for new campaigns: negative keywords, places, bids, budgets, audiences, buttons and the AI's rules. Today's settings are the tested best ones; <b>Reset everything to best</b> brings them back at any time.
+            Everything the team can change for new campaigns: negative keywords, places, bids, budgets, audiences, buttons and the process notes per campaign type (these are the campaign playbooks in simple form). Today's settings are the tested best ones; <b>Reset everything to best</b> brings them back at any time.
+            Business facts, brand voice and client preferences are not here: they live in <Link href="/skills" className="text-primary underline">AI rules &amp; memory</Link>.
             Saving or resetting asks for the admin password. {data.changedCount ? <>{data.changedCount} setting(s) changed from the best{data.updatedAt ? `, last on ${new Date(data.updatedAt).toLocaleString()}` : ""}.</> : "Nothing changed: all settings are the best ones."}
           </CardDescription>
         </CardHeader>

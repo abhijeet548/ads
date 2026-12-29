@@ -39,7 +39,7 @@ const G = {
   yt: "YouTube campaigns",
   pmax: "Performance Max campaigns",
   display: "Display campaigns",
-  rules: "Rules the AI follows (one per line)",
+  rules: "Campaign process notes (per campaign type)",
 };
 const AUD_TARGETS = (path: string) => ["google_demandgen", "google_video", "google_pmax"].map((k) => pb(k, `defaults.process.audienceTypes.${path}`));
 const CHANNELS: [string, string][] = [["youtubeInFeed", "YouTube in-feed"], ["youtubeInStream", "YouTube in-stream"], ["youtubeShorts", "YouTube Shorts"], ["discover", "Discover"], ["gmail", "Gmail"], ["maps", "Google Maps"], ["display", "Display Network"]];
@@ -111,7 +111,7 @@ export const SETTINGS: SettingDef[] = ([
   { id: "display.ios", group: G.display, kind: "number", min: 1, max: 30, targets: [pb("google_display", "defaults.display.minIosVersion")], label: "Lowest iOS version" },
 
   // Rules per campaign type
-  ...DEFAULT_PLAYBOOKS.map((p): SettingDef => ({ id: `rules.${p.key}`, group: G.rules, kind: "list", maxItems: 200, targets: [pb(p.key, "rules")], label: p.name, help: "What the AI is told when it writes this campaign type. The engine still enforces the settings above." })),
+  ...DEFAULT_PLAYBOOKS.map((p): SettingDef => ({ id: `rules.${p.key}`, group: G.rules, kind: "list", maxItems: 200, targets: [pb(p.key, "rules")], label: p.name, help: "Process notes the AI reads when it writes this campaign type (part of its playbook). Business facts, brand voice and client preferences go in AI rules & memory. The engine still enforces the settings above." })),
 ] as SettingDef[]).filter((s) => s.list || (s.targets ?? []).every((t) => getAt(defaultDef(t.playbook), t.path) !== undefined));
 
 // ───────────── paths ─────────────

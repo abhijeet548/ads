@@ -31,7 +31,8 @@ import {
   Sliders,
   Bell,
   Key,
-  Wrench,
+  LifeBuoy,
+  Tag,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
@@ -75,13 +76,27 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    id: "tools",
-    name: "Tools",
-    icon: Wrench,
-    info: "Helpers for problems in your ad accounts: suspended accounts and landing pages that do not count leads",
+    id: "appeals",
+    name: "Appeals",
+    icon: LifeBuoy,
+    info: "Suspended Google Ads accounts: which to appeal first, a ready appeal for each, and the results",
     items: [
-      { name: "Appeal helper", href: "/appeals", info: "Suspended Google Ads accounts: which to appeal first, and a ready appeal for each" },
-      { name: "Landing page tags", href: "/landing-pages", info: "Landing pages of live ads that miss the Google Ads lead tag, with the code to fix them" },
+      { name: "To appeal", href: "/appeals", info: "Suspended accounts with no appeal yet, the most important first" },
+      { name: "In progress", href: "/appeals/progress", info: "Appeals being prepared, ready, sent and waiting, or rejected" },
+      { name: "Report", href: "/appeals/report", info: "Prepared, sent, won and rejected, per MCC; CSV" },
+    ],
+  },
+  {
+    id: "landing-pages",
+    name: "Landing pages",
+    icon: Tag,
+    info: "Landing pages of live Google Ads ads that miss the lead tag, with the code to fix them",
+    items: [
+      { name: "Overview", href: "/landing-pages", info: "The result of the last check and what to do" },
+      { name: "Pages to fix", href: "/landing-pages/fix", info: "Pages that need the tag, by website, with the code to copy" },
+      { name: "Report", href: "/landing-pages/report", info: "Per Google Ads account and MCC, and what was fixed" },
+      { name: "All pages", href: "/landing-pages/all", info: "Every checked page with its result and reason" },
+      { name: "Setup", href: "/landing-pages/setup", info: "Google Cloud access, websites, start a new check" },
     ],
   },
   {
@@ -137,6 +152,9 @@ function getBreadcrumb(path: string, searchStr?: string): { section: string; tit
     return { section: "Administration", title: tabName };
   }
   const crumbs: [string, string, string][] = [
+    ["/appeals/progress", "Appeals", "In progress"], ["/appeals/report", "Appeals", "Report"], ["/appeals", "Appeals", "To appeal"],
+    ["/landing-pages/fix", "Landing pages", "Pages to fix"], ["/landing-pages/report", "Landing pages", "Report"], ["/landing-pages/all", "Landing pages", "All pages"],
+    ["/landing-pages/setup", "Landing pages", "Setup"], ["/landing-pages", "Landing pages", "Overview"],
     ["/dashboard", "Work", "Performance"], ["/factory", "Work", "Campaigns"], ["/chat", "Work", "Ads Assistant"], ["/library", "Work", "Library"],
     ["/connections", "Setup", "Ad accounts"], ["/account-status", "Work", "Account status"], ["/skills", "Setup", "AI rules & memory"], ["/team", "Setup", "Team"],
     ["/settings", "Account", "My account"], ["/docs", "Account", "Help"],
@@ -223,6 +241,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
     if (path.startsWith("/onboarding") || path.startsWith("/connections") || path.startsWith("/skills") || path.startsWith("/team")) return "ad-networks";
     if (path.startsWith("/prompts") || path.startsWith("/setup")) return "intelligence";
     if (path.startsWith("/settings") || path.startsWith("/docs")) return "workspace";
+    if (path.startsWith("/appeals")) return "appeals";
+    if (path.startsWith("/landing-pages")) return "landing-pages";
     return "start";
   };
 
@@ -319,7 +339,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const perms = new Set(me?.perms ?? []);
   const PAGE_PERM: Record<string, string | null> = {
     "/chat": "chat", "/factory": "campaigns.view", "/dashboard": "performance.view", "/account-status": "accountStatus.view",
-    "/skills": "aiRules.edit", "/team": "team.manage", "/appeals": "accountStatus.view", "/landing-pages": "landingTags.use", "/setup": "connector.use", "/library": null, "/prompts": null, "/settings": null, "/docs": null,
+    "/skills": "aiRules.edit", "/team": "team.manage", "/appeals": "accountStatus.view", "/appeals/progress": "accountStatus.view", "/appeals/report": "accountStatus.view",
+    "/landing-pages": "landingTags.use", "/landing-pages/fix": "landingTags.use", "/landing-pages/report": "landingTags.use", "/landing-pages/all": "landingTags.use", "/landing-pages/setup": "landingTags.use", "/setup": "connector.use", "/library": null, "/prompts": null, "/settings": null, "/docs": null,
   };
   const memberSees = (href: string) => href in PAGE_PERM && (PAGE_PERM[href] === null || perms.has(PAGE_PERM[href]!));
   const navGroups = NAV_GROUPS
@@ -327,6 +348,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
     .map((g) => (isMember ? { ...g, items: g.items?.filter((i) => memberSees(i.href)) } : g))
     .filter((g) => !isMember || (g.items && g.items.length > 0));
   const breadcrumb = getBreadcrumb(location, currentSearch);
+  // The one sidebar item for this page: the longest link that matches (so "/appeals/report" lights "Report", not "To appeal").
+  const bestHref = (items?: { href: string }[]) => (items ?? []).map((i) => i.href)
+    .filter((h) => location === h || (h !== "/dashboard" && location.startsWith(h))).sort((a, b) => b.length - a.length)[0];
 
   return (
     <TooltipProvider delayDuration={200}>
@@ -602,7 +626,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                           ? location.startsWith("/admin") && tabMatch === item.href.split("?tab=")[1]
                           : item.href === "/admin"
                           ? location === "/admin" && !tabMatch
-                          : location === item.href || (item.href !== "/dashboard" && location.startsWith(item.href));
+                          : bestHref(group.items) === item.href;
 
                         return (
                           <div

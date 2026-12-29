@@ -6,7 +6,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
-import { Copy, ExternalLink, Loader2 } from "lucide-react";
+import { Copy, Download, ExternalLink, Loader2 } from "lucide-react";
 
 type Appeal = { id: number; status: string; reasonType: string; createdBy: string | null; createdAt: string; sentBy: string | null; sentAt: string | null; outcomeAt: string | null };
 type Row = {
@@ -45,9 +45,9 @@ async function call<T = any>(url: string, init?: RequestInit): Promise<T> {
 }
 
 /** Account status → Appeals: priority list of suspended accounts, prepare (study + report + draft), track. */
-export function AccountAppeals({ mcc }: { mcc: string }) {
+export function AccountAppeals({ mcc, view = "todo" }: { mcc: string; view?: "todo" | "progress" }) {
   const [days, setDays] = useState(30);
-  const [f, setF] = useState<"todo" | "work" | "sent" | "all">("todo");
+  const [f, setF] = useState<"todo" | "work" | "sent" | "all">(view === "progress" ? "work" : "todo");
   const [q, setQ] = useState("");
   const [limit, setLimit] = useState(100);
   const [prep, setPrep] = useState<Row | null>(null);
@@ -63,31 +63,27 @@ export function AccountAppeals({ mcc }: { mcc: string }) {
 
   return (
     <div className="space-y-4">
-      <div className="rounded-xl border bg-muted/30 p-3 text-sm">
-        <b>How it works:</b> open the suspended account in Google Ads and copy the reason from the notice at the top → here click <b>Prepare appeal</b> and paste it →
-        the panel reads the account and its pages (only reads) and writes a report and an appeal text from what it found → fix the points → send the appeal in Google Ads (the notice → <b>Contact Us</b>) → click <b>Appeal sent</b>. The hourly check marks it <b>won</b> when Google re-activates the account.
-        <a className="ml-1 text-primary underline" href={data?.overview} target="_blank" rel="noreferrer">Google: account suspensions</a>
-      </div>
+      {view === "todo" && <div className="rounded-xl border bg-muted/30 p-3 text-sm">
+        <b>How it works, in 5 steps:</b>
+        <ol className="mt-1 list-decimal space-y-0.5 pl-5">
+          <li>Open the suspended account in Google Ads and copy the reason from the red notice at the top.</li>
+          <li>Here, click <b>Prepare appeal</b> next to the account and paste the reason.</li>
+          <li>The panel reads the account and its website (only reads) and writes a report with the fixes and the appeal text.</li>
+          <li>Do the fixes, then send the appeal in Google Ads (the red notice → <b>Contact us</b>).</li>
+          <li>Click <b>Appeal sent</b>. It moves to <b>In progress</b>; when Google switches the account on again, it is marked <b>won</b> by itself.</li>
+        </ol>
+        <a className="mt-1 inline-block text-primary underline" href={data?.overview} target="_blank" rel="noreferrer">Google: account suspensions</a>
+      </div>}
 
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm text-muted-foreground">Period</span>
-        {[7, 30, 90].map((d) => <Button key={d} size="sm" variant={days === d ? "default" : "outline"} onClick={() => setDays(d)}>Last {d} days</Button>)}
-      </div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-        {([["Reports prepared", data?.counts.prepared], ["Appeals sent", data?.counts.sent], ["Won (active again)", data?.counts.won], ["Rejected", data?.counts.rejected], ["Avg days sent → active", data?.counts.avgDaysToWin ?? "—"]] as const).map(([l, n]) => (
-          <div key={l} className="rounded-xl border bg-card p-3"><div className="text-2xl font-semibold">{n ?? "…"}</div><div className="text-xs text-muted-foreground">{l}</div></div>
-        ))}
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2">
-        {([["todo", "No appeal yet"], ["work", "Report ready / preparing"], ["sent", "Sent / rejected"], ["all", "All suspended"]] as const).map(([k, l]) => (
+        {(view === "todo" ? [["todo", "No appeal yet"], ["all", "All suspended"]] as const : [["work", "Report ready / preparing"], ["sent", "Sent / rejected"]] as const).map(([k, l]) => (
           <Button key={k} size="sm" variant={f === k ? "default" : "outline"} onClick={() => { setF(k); setLimit(100); }}>{l} ({cnt[k]})</Button>
         ))}
         <Input className="h-8 max-w-xs" placeholder="Search account, ID, MCC or website" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
       {(data?.factsPending ?? 0) > 0 && <p className="text-xs text-muted-foreground">Spend and websites are read for {data!.factsPending} more suspended account(s), a few each hour; their rows say "not read yet".</p>}
 
-      {isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : !shown.length ? <p className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">None.</p> : (
+      {isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : !shown.length ? <p className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">{view === "todo" ? (q ? "Nothing matches." : "No suspended account is waiting for an appeal.") : f === "work" ? "No report is being prepared or waiting. Start one on To appeal." : "No appeal is sent and waiting."}</p> : (
         <div className="overflow-hidden rounded-xl border">
           <div className="hidden grid-cols-[1fr_8.5rem_9rem_7rem_10rem_10rem] gap-3 bg-muted/50 px-3 py-2 text-xs font-medium text-muted-foreground lg:grid">
             <span>Account</span><span>MCC</span><span>Suspended</span><span>Spend 90 d</span><span>Same website</span><span>Appeal</span>
@@ -115,21 +111,6 @@ export function AccountAppeals({ mcc }: { mcc: string }) {
         </div>
       )}
       {shown.length > limit && <Button variant="ghost" size="sm" onClick={() => setLimit(limit + 200)}>Show more ({shown.length - limit} left)</Button>}
-
-      {(data?.history ?? []).filter((h) => mcc === "all" || h.managerId === mcc).length > 0 && (
-        <section className="space-y-2">
-          <h3 className="text-sm font-semibold">Earlier appeals (account no longer suspended)</h3>
-          <div className="overflow-hidden rounded-xl border">
-            {data!.history.filter((h) => mcc === "all" || h.managerId === mcc).map((h) => (
-              <div key={h.id} className="flex flex-wrap items-center gap-3 border-t px-3 py-2 text-sm first:border-t-0">
-                <span className="min-w-0 flex-1 truncate"><b>{name(h)}</b> <span className="font-mono text-xs text-muted-foreground">{fmtId(h.accountId)}</span></span>
-                <span className="text-xs text-muted-foreground">{h.sentAt ? `sent ${when(h.sentAt)}` : `prepared ${when(h.createdAt)}`}{h.outcomeAt ? ` · ${when(h.outcomeAt)}` : ""}</span>
-                <Pill s={h.status} /><Button size="sm" variant="ghost" className="h-7" onClick={() => setOpen(h.id)}>Open</Button>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
 
       {prep && <PrepareDialog row={prep} onClose={() => setPrep(null)} onStarted={(id) => { setPrep(null); setOpen(id); }} />}
       {open !== null && <AppealDialog id={open} onClose={() => setOpen(null)} />}
@@ -231,5 +212,76 @@ function AppealDialog({ id, onClose }: { id: number; onClose: () => void }) {
         </>}
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Appeals → Report: results in a period, per MCC, and every earlier appeal; CSV. */
+export function AppealsReport({ mcc }: { mcc: string }) {
+  const [days, setDays] = useState(30);
+  const [open, setOpen] = useState<number | null>(null);
+  const from = useMemo(() => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - (days - 1)); return d.toISOString(); }, [days]);
+  const { data, isLoading } = useQuery<ListData>({ queryKey: ["appeals", from], queryFn: () => call(`/account-status/appeals?from=${from}`), refetchInterval: 60_000 });
+  if (isLoading || !data) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  const rows = data.suspended.filter((r) => mcc === "all" || r.managerId === mcc);
+  const hist = data.history.filter((h) => mcc === "all" || h.managerId === mcc);
+  const by = new Map<string, { name: string; suspended: number; none: number; work: number; sent: number; rejected: number; spend: Record<string, number>; inUse: number }>();
+  for (const r of rows) {
+    const k = r.managerId ?? "-";
+    const x = by.get(k) ?? { name: r.managerName || (r.managerId ? fmtId(r.managerId) : "No MCC"), suspended: 0, none: 0, work: 0, sent: 0, rejected: 0, spend: {}, inUse: 0 };
+    const st = r.appeal?.status;
+    x.suspended++; if (r.inUse) x.inUse++;
+    if (!st || st === "cancelled") x.none++; else if (["preparing", "ready", "failed"].includes(st)) x.work++; else if (st === "sent") x.sent++; else if (st === "rejected") x.rejected++;
+    if (r.spend90) { const c = r.currency ?? "?"; x.spend[c] = (x.spend[c] ?? 0) + r.spend90; }
+    by.set(k, x);
+  }
+  const mccs = [...by.values()].sort((a, b) => b.suspended - a.suspended);
+  const csv = () => {
+    const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const lines = [["Account", "Account name", "MCC", "Suspended since", "Spend 90 days", "Currency", "In use", "Websites", "Appeal", "Prepared", "Sent", "Result date"],
+      ...rows.map((r) => [fmtId(r.accountId), name(r), r.managerName, r.suspendedAt?.slice(0, 10) ?? (r.suspendedBefore ? `before ${r.suspendedBefore.slice(0, 10)}` : ""), r.spend90 ?? "", r.currency, r.inUse ? "yes" : "no", r.domains.join(" "), r.appeal ? STATUS[r.appeal.status]?.[0] ?? r.appeal.status : "No appeal yet", r.appeal?.createdAt?.slice(0, 10), r.appeal?.sentAt?.slice(0, 10), r.appeal?.outcomeAt?.slice(0, 10)]),
+      ...hist.map((h) => [fmtId(h.accountId), name(h), "", "", "", "", "", "", STATUS[h.status]?.[0] ?? h.status, h.createdAt?.slice(0, 10), h.sentAt?.slice(0, 10), h.outcomeAt?.slice(0, 10)])];
+    const el = document.createElement("a"); el.href = URL.createObjectURL(new Blob([lines.map((r) => r.map(esc).join(",")).join("\n")], { type: "text/csv" })); el.download = `appeals-report.csv`; el.click();
+  };
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-sm text-muted-foreground">Period</span>
+        {[7, 30, 90, 365].map((d) => <Button key={d} size="sm" variant={days === d ? "default" : "outline"} onClick={() => setDays(d)}>Last {d} days</Button>)}
+        <Button size="sm" variant="ghost" className="ml-auto" onClick={csv}><Download className="mr-1 h-3 w-3" />CSV (all accounts and appeals)</Button>
+      </div>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+        {([["Reports prepared", data.counts.prepared], ["Appeals sent", data.counts.sent], ["Won (active again)", data.counts.won], ["Rejected", data.counts.rejected], ["Avg days sent → active", data.counts.avgDaysToWin ?? "—"]] as const).map(([l, n]) => (
+          <div key={l} className="rounded-xl border bg-card p-3"><div className="text-2xl font-semibold">{typeof n === "number" ? n.toLocaleString() : n}</div><div className="text-xs text-muted-foreground">{l} · last {days} days</div></div>
+        ))}
+      </div>
+      {mcc !== "all" && <p className="text-xs text-muted-foreground">The 5 numbers above are for all MCCs; the table and list below follow the MCC you picked.</p>}
+      <section className="space-y-2">
+        <h3 className="text-sm font-semibold">Suspended now, by MCC</h3>
+        <div className="overflow-x-auto rounded-xl border">
+          <table className="w-full text-sm">
+            <thead className="bg-muted/50 text-xs text-muted-foreground"><tr>{["MCC", "Suspended", "In use", "No appeal yet", "Preparing / ready", "Sent, waiting", "Rejected", "Spend 90 days"].map((h) => <th key={h} className="px-3 py-2 text-left font-medium">{h}</th>)}</tr></thead>
+            <tbody>{mccs.map((m) => (
+              <tr key={m.name} className="border-t"><td className="px-3 py-2 font-medium">{m.name}</td><td className="px-3 py-2">{m.suspended}</td><td className="px-3 py-2">{m.inUse}</td><td className="px-3 py-2">{m.none}</td><td className="px-3 py-2">{m.work}</td><td className="px-3 py-2">{m.sent}</td><td className="px-3 py-2">{m.rejected}</td><td className="px-3 py-2">{Object.keys(m.spend).length ? Object.entries(m.spend).sort((a, b) => b[1] - a[1]).map(([c, n]) => money(n, c)).join(" + ") : "—"}</td></tr>
+            ))}</tbody>
+          </table>
+        </div>
+        <p className="text-xs text-muted-foreground">Spend of the last 90 days, added up per currency (never mixed); accounts whose spend is not read yet are left out.</p>
+      </section>
+      <section className="space-y-2">
+        <h3 className="text-sm font-semibold">Earlier appeals (account no longer suspended)</h3>
+        {!hist.length ? <p className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">None yet.</p> : (
+          <div className="overflow-hidden rounded-xl border">
+            {hist.map((h) => (
+              <div key={h.id} className="flex flex-wrap items-center gap-3 border-t px-3 py-2 text-sm first:border-t-0">
+                <span className="min-w-0 flex-1 truncate"><b>{name(h)}</b> <span className="font-mono text-xs text-muted-foreground">{fmtId(h.accountId)}</span></span>
+                <span className="text-xs text-muted-foreground">{h.sentAt ? `sent ${when(h.sentAt)}` : `prepared ${when(h.createdAt)}`}{h.outcomeAt ? ` · ${when(h.outcomeAt)}` : ""}</span>
+                <Pill s={h.status} /><Button size="sm" variant="ghost" className="h-7" onClick={() => setOpen(h.id)}>Open</Button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+      {open !== null && <AppealDialog id={open} onClose={() => setOpen(null)} />}
+    </div>
   );
 }

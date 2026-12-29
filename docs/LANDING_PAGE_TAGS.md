@@ -39,3 +39,12 @@ Account status → Landing page tags → 1. Google Cloud access:
 ## Where it lives (29 Dec)
 Sidebar → Tools → **Landing page tags** (`/landing-pages`, permission "Landing page tags"). Top: "Result of the last check" in plain words (need the tag / already fine / use Tag Manager / account has no lead conversion; each website counted once), with "Download list with code" (only that group's rows) and 3 steps to fix in the page builder. Setup (Google Cloud + websites) folds away once done. "Check the pages again", "Past checks", "See all pages". Picture guide on the "?" button.
 Sidebar → Tools → **Appeal helper** (`/appeals`) holds the appeals; Account status links to it when accounts are suspended (no tabs for these two any more).
+
+## Pages (29 Dec, second layout)
+Sidebar section **Landing pages** (permission "Landing page tags"), each page with its own picture guide and the same tabs on top:
+- Overview `/landing-pages`: result of the last check (need the tag / already fine / Tag Manager / no lead conversion, each website counted once), what to do.
+- Pages to fix `/landing-pages/fix`: by website, Copy code per page, tick when done (kept in the browser), download per group.
+- Report `/landing-pages/report`: by Google Ads account and by MCC (CSV); "Since the check before" = fixed / still missing / new, only against a check with the same rules (`counts.rules`, RULES_VERSION in landingTags.ts; bump it when decide() changes).
+- All pages `/landing-pages/all?check=N`: every page with result and reason.
+- Setup `/landing-pages/setup`: Google Cloud key, websites, start a check, past checks.
+Sidebar section **Appeals**: To appeal `/appeals`, In progress `/appeals/progress`, Report `/appeals/report` (period, per MCC with spend per currency never mixed, earlier appeals, CSV).

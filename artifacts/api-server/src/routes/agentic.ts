@@ -10,7 +10,7 @@ import { ccIdentity, runBrainWork } from "../agentic/chat/claudeCode.js";
 import { autoBrainRuns, autoBrainStatus } from "../agentic/autoBrain.js";
 import { accountLogFor, accountStatusFor, checkWorkspace } from "../agentic/accountHealth.js";
 import { appealDetail, appealsFor, markAppeal, startAppeal } from "../agentic/appeals.js";
-import { importBuckets, removeKey, saveKey, saveSites, scanPages, scansFor, startScan, testBuckets } from "../agentic/landingTags.js";
+import { importBuckets, removeKey, saveKey, saveSites, scanPages, scanReport, scansFor, startScan, testBuckets } from "../agentic/landingTags.js";
 import { deniedText, type Perm } from "../lib/permissions.js";
 import { accountSeries, periodSummary, watchItems, watchedAccounts, WATCH_LIMIT } from "../agentic/perfWatch.js";
 import { callTool } from "../agentic/toolBridge.js";
@@ -641,6 +641,12 @@ router.post("/landing-tags/sites/import", async (req, res) => {
 router.post("/landing-tags/test", async (req, res) => {
   const user = await landingAdmin(req, res); if (!user) return;
   try { res.json({ results: await testBuckets(user.id) }); } catch (e) { res.status(400).json({ error: (e as Error).message }); }
+});
+router.get("/landing-tags/scans/:id/report", async (req, res) => {
+  const user = await landingAdmin(req, res); if (!user) return;
+  const r = await scanReport(user.id, Number(req.params.id));
+  if (!r) { res.status(404).json({ error: "Check not found (or not finished)." }); return; }
+  res.json(r);
 });
 router.get("/landing-tags/scans/:id/pages", async (req, res) => {
   const user = await landingAdmin(req, res); if (!user) return;

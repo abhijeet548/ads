@@ -131,6 +131,12 @@ function AppRoutes() {
       <Route path="/landing-pages">
         {() => <ProtectedRoute component={LandingPagesPage} />}
       </Route>
+      <Route path="/appeals/:section">
+        {() => <ProtectedRoute component={AppealsPage} />}
+      </Route>
+      <Route path="/landing-pages/:section">
+        {() => <ProtectedRoute component={LandingPagesPage} />}
+      </Route>
       <Route path="/connections">
         {() => <ProtectedRoute component={ConnectionsPage} ownerOnly />}
       </Route>

@@ -5,7 +5,8 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
-import { Copy, Download, Loader2, Plus, Trash2, Upload } from "lucide-react";
+import { CheckCircle2, ChevronDown, Copy, Download, Loader2, Plus, Trash2, Upload } from "lucide-react";
+import { Link, useSearch } from "wouter";
 import { askConfirm, askText } from "@/components/ask";
 
 type Site = { bucket: string; folder: string; website: string };
@@ -15,10 +16,10 @@ type Page = { id: number; bucket: string; name: string; url: string; created: st
   plan: null | { base: string[]; event: string[]; where: string }; found: any; accounts: { id: string; tag?: string; why?: string }[]; flags: string[] };
 
 const STATE: Record<string, [string, string]> = {
-  planned: ["Would be tagged", "bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300"],
-  already: ["Already tagged", "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"],
-  skipped: ["Skipped", "bg-muted text-muted-foreground"],
-  failed: ["Failed", "bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300"],
+  planned: ["Needs the tag", "bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300"],
+  already: ["Already fine", "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"],
+  skipped: ["Not needed / left alone", "bg-muted text-muted-foreground"],
+  failed: ["Could not read", "bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300"],
 };
 const fmtId = (id: string) => id.replace(/^(\d{3})(\d{3})(\d{4})$/, "$1-$2-$3");
 const ymd = (d: Date) => d.toISOString().slice(0, 10);
@@ -30,11 +31,8 @@ async function call<T = any>(url: string, init?: RequestInit): Promise<T> {
   return j as T;
 }
 
-/** CSV of pages (with the code to paste into the page builder's Conversion section for pages that need the tag). */
-export function downloadCsv(id: number, pages: Page[], suffix = "") {
-    const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-    // Code for the page builder's "Conversion" section, made from the account's real tag (Google Ads tag_snippets).
-    const code = (p: Page) => {
+/** The code to paste into the page builder's Conversion section (from the account's real Google Ads tag). */
+export function codeFor(p: Page): string {
       if (p.state !== "planned" || !p.plan) return "";
       const tags = p.accounts.map((a) => a.tag).filter(Boolean) as string[];
       const aws = [...new Set(tags.map((t) => t.split(/[/ ]/)[0]))];
@@ -42,7 +40,13 @@ export function downloadCsv(id: number, pages: Page[], suffix = "") {
       if (!aws.length) return "";
       const loader = p.plan.base.length && !p.plan.base.some((b) => b.includes("already on the page")) ? `<script async src="https://www.googletagmanager.com/gtag/js?id=${aws[0]}"></script>\n` : "";
       return `<!-- Conversion Start -->\n${loader}<script>\nwindow.dataLayer = window.dataLayer || [];\nfunction gtag(){dataLayer.push(arguments);}\ngtag('js', new Date());\n${p.plan.base.length ? aws.map((x) => `gtag('config', '${x}');`).join("\n") + "\n" : ""}${sendTos.map((x) => `gtag('event', 'conversion', {'send_to': '${x}'});`).join("\n")}\n</script>\n<!-- Conversion End -->`;
-    };
+}
+
+/** CSV of pages (with the code to paste into the page builder's Conversion section for pages that need the tag). */
+export function downloadCsv(id: number, pages: Page[], suffix = "") {
+    const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    // Code for the page builder's "Conversion" section, made from the account's real tag (Google Ads tag_snippets).
+    const code = codeFor;
     const rows = [["State", "Page", "Bucket", "File", "Created", "Last changed", "Reason", "Accounts", "Tags", "Changes", "Flags", "Code for the page builder (Conversion section)"],
       ...pages.map((p) => [STATE[p.state]?.[0] ?? p.state, p.url, p.bucket, p.name, p.created?.slice(0, 10), p.updated?.slice(0, 10), p.reason,
         p.accounts.map((a) => `${fmtId(a.id)}${a.why ? ` (${a.why})` : ""}`).join("; "), p.accounts.filter((a) => a.tag).map((a) => a.tag).join("; "),
@@ -50,8 +54,8 @@ export function downloadCsv(id: number, pages: Page[], suffix = "") {
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([rows.map((r) => r.map(esc).join(",")).join("\n")], { type: "text/csv" })); a.download = `landing-tags-check-${id}${suffix}.csv`; a.click();
 }
 
-/** Account status → Landing page tags (admin only). Phase 1: read-only scan + preview; nothing is written. */
-export function LandingTags() {
+/** Landing pages → Setup: Google Cloud access, websites, run a check, past checks. Read only. */
+export function LandingSetup() {
   const { toast } = useToast(); const qc = useQueryClient();
   const { data, isLoading, refetch } = useQuery<Overview>({ queryKey: ["landing-tags"], queryFn: () => call("/landing-tags"),
     refetchInterval: (q) => ((q.state.data as Overview | undefined)?.running ? 4000 : false) });
@@ -66,7 +70,6 @@ export function LandingTags() {
   const newest = useMemo(() => { const d = new Date(); d.setDate(d.getDate() - (data?.skipDays ?? 7)); return ymd(d); }, [data?.skipDays]);
   const [from, setFrom] = useState(() => { const d = new Date(); d.setMonth(d.getMonth() - 3); return ymd(d); });
   const [to, setTo] = useState<string | null>(null);
-  const [open, setOpen] = useState<number | null>(null);
   const save = useMutation({
     mutationFn: () => call("/landing-tags/sites", { method: "PUT", body: JSON.stringify({ sites: list }) }),
     onSuccess: () => { setSites(null); qc.invalidateQueries({ queryKey: ["landing-tags"] }); toast({ title: "Saved" }); },
@@ -109,9 +112,7 @@ export function LandingTags() {
 
   return (
     <div className="space-y-4">
-      {data.summaryScan && <ResultCard data={data} />}
-
-      <details open={!setupDone} className="group rounded-xl border">
+      <details open className="group rounded-xl border">
         <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 p-3 text-sm font-semibold">
           Setup
           <span className={cn("rounded-full px-2 py-0.5 text-xs font-normal", k.connected ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300" : "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300")}>{k.connected ? "✓ Google Cloud connected" : "1. Connect Google Cloud"}</span>
@@ -200,19 +201,18 @@ export function LandingTags() {
                 {s.error && <span className={cn("block text-xs", s.status === "failed" ? "text-red-700 dark:text-red-300" : "text-amber-700 dark:text-amber-300")}>{s.error}</span>}
               </span>
               {s.counts && <span className="text-xs">{s.counts.total} pages: {s.counts.planned} would be tagged · {s.counts.already} already · {s.counts.skipped} skipped · {s.counts.failed} failed</span>}
-              {s.status === "ready" && <Button size="sm" variant="outline" className="h-7" onClick={() => setOpen(s.id)}>See all pages</Button>}
+              {s.status === "ready" && <Link href={`/landing-pages/all?check=${s.id}`} className="text-xs font-medium text-primary underline">See all pages</Link>}
             </div>
           ))}
         </div>
       </section>}
 
-      {open !== null && <Preview id={open} onClose={() => setOpen(null)} />}
     </div>
   );
 }
 
 /** The newest check in plain words: how many pages need what, and what to do. */
-function ResultCard({ data }: { data: Overview }) {
+export function ResultCard({ data }: { data: Overview }) {
   const { toast } = useToast();
   const [busy, setBusy] = useState(false);
   const id = data.summaryScan!;
@@ -254,9 +254,9 @@ function ResultCard({ data }: { data: Overview }) {
         <div className="rounded-lg bg-muted/40 p-3 text-sm">
           <p className="font-medium">What to do for the {need.n.toLocaleString()} pages</p>
           <ol className="mt-1 list-decimal space-y-1 pl-5">
-            <li>Click <b>Download list with code</b>. It opens in Excel / Google Sheets: one row per page.</li>
+            <li>Open <Link href="/landing-pages/fix" className="text-primary underline">Pages to fix</Link> (copy the code page by page), or click <b>Download list with code</b> for Excel / Google Sheets.</li>
             <li>In your page builder, open the website from the <b>Page</b> column and paste the last column (<b>Code for the page builder</b>) into its <b>Conversion</b> section. Then Publish.</li>
-            <li>After {data.skipDays} days, click <b>Start check</b> below: the fixed pages move to <b>Already fine</b>.</li>
+            <li>After {data.skipDays} days, run a new check (<Link href="/landing-pages/setup" className="text-primary underline">Setup → Start check</Link>): the fixed pages move to <b>Already fine</b>, and <Link href="/landing-pages/report" className="text-primary underline">Report</Link> shows what was fixed.</li>
           </ol>
           <p className="mt-2 text-xs text-muted-foreground">Why in the page builder: it uploads the pages again on every Publish, so a tag added anywhere else would be lost.</p>
         </div>
@@ -265,8 +265,14 @@ function ResultCard({ data }: { data: Overview }) {
   );
 }
 
-function Preview({ id, onClose }: { id: number; onClose: () => void }) {
-  const { data } = useQuery<{ pages: Page[] }>({ queryKey: ["landing-tags-pages", id], queryFn: () => call(`/landing-tags/scans/${id}/pages`) });
+/** Landing pages → All pages: every page of a check with its result and reason. */
+export function LandingAll() {
+  const ov = useLanding();
+  const search = useSearch();
+  const want = Number(new URLSearchParams(search).get("check")) || null;
+  const ready = (ov.data?.scans ?? []).filter((x) => x.status === "ready");
+  const id = want && ready.some((x) => x.id === want) ? want : ready[0]?.id ?? null;
+  const { data } = useQuery<{ pages: Page[] }>({ queryKey: ["landing-tags-pages", id], queryFn: () => call(`/landing-tags/scans/${id}/pages`), enabled: !!id });
   const [f, setF] = useState<string>("all");
   const [q, setQ] = useState("");
   const [limit, setLimit] = useState(200);
@@ -274,16 +280,14 @@ function Preview({ id, onClose }: { id: number; onClose: () => void }) {
   const cnt = (s: string) => pages.filter((p) => s === "all" || p.state === s).length;
   const shown = pages.filter((p) => (f === "all" || p.state === f) && (!q.trim() || `${p.url} ${p.reason} ${p.accounts.map((a) => a.id).join(" ")}`.toLowerCase().includes(q.trim().toLowerCase())));
   const csv = () => downloadCsv(id, shown);
+  if (ov.isLoading) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (!id) return <NoCheck />;
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[92vh] max-w-5xl overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>All pages of check #{id}</DialogTitle>
-          <DialogDescription>What would happen to each page, with the reason. Nothing has been changed.</DialogDescription>
-        </DialogHeader>
-        {!data ? <p className="text-sm">Loading…</p> : <>
+    <div className="space-y-3">
+        <CheckPicker ready={ready} id={id} path="/landing-pages/all" />
+        {!data ? <p className="text-sm text-muted-foreground">Loading {ov.data?.scans.find((x) => x.id === id)?.counts?.total?.toLocaleString() ?? ""} pages…</p> : <>
           <div className="flex flex-wrap items-center gap-2">
-            {(["all", "planned", "already", "skipped", "failed"] as const).map((s) => <Button key={s} size="sm" variant={f === s ? "default" : "outline"} onClick={() => { setF(s); setLimit(200); }}>{s === "all" ? "All" : STATE[s][0]} ({cnt(s)})</Button>)}
+            {(["all", "planned", "already", "skipped", "failed"] as const).map((s) => <Button key={s} size="sm" variant={f === s ? "default" : "outline"} onClick={() => { setF(s); setLimit(200); }}>{s === "all" ? "All" : STATE[s][0]} ({cnt(s).toLocaleString()})</Button>)}
             <Input className="h-8 max-w-xs" placeholder="Search page, reason or account" value={q} onChange={(e) => setQ(e.target.value)} />
             <Button size="sm" variant="ghost" onClick={csv}><Download className="mr-1 h-3 w-3" />CSV</Button>
           </div>
@@ -298,7 +302,7 @@ function Preview({ id, onClose }: { id: number; onClose: () => void }) {
                 <div className="mt-2 space-y-1 pl-2 text-xs">
                   <p>File: {p.bucket}/{p.name} · created {p.created?.slice(0, 10)} · last changed {p.updated?.slice(0, 10)}</p>
                   {p.accounts.length > 0 && <p>Accounts: {p.accounts.map((a) => <span key={a.id} className="mr-2">{fmtId(a.id)} {a.tag ? `→ ${a.tag}` : `(${a.why})`}</span>)}</p>}
-                  {p.plan && <p>Would add: {[...p.plan.base, ...p.plan.event.map((e) => `lead event ${e}`)].join(" · ") || "nothing"} · lead event: {p.plan.where}</p>}
+                  {p.plan && <p>To add: {[...p.plan.base, ...p.plan.event.map((e) => `lead event ${e}`)].join(" · ") || "nothing"} · lead event: {p.plan.where}</p>}
                   {p.found && <p className="text-muted-foreground">Found on the page: {p.found.gtagIds?.length ? `Google tag ${p.found.gtagIds.join(", ")}` : "no Google tag"}{p.found.gtm ? " · Tag Manager" : ""} · {p.found.forms} form(s){p.found.whatsapp ? " · WhatsApp" : ""}{p.found.call ? " · call" : ""}</p>}
                   {p.flags.length > 0 && <ul className="list-disc pl-4 text-amber-700 dark:text-amber-300">{p.flags.map((x, i) => <li key={i}>{x}</li>)}</ul>}
                 </div>
@@ -307,7 +311,240 @@ function Preview({ id, onClose }: { id: number; onClose: () => void }) {
           </div>
           {shown.length > limit && <Button size="sm" variant="ghost" onClick={() => setLimit(limit + 300)}>Show more ({shown.length - limit} left)</Button>}
         </>}
-      </DialogContent>
-    </Dialog>
+    </div>
+  );
+}
+
+/** Shared: the overview data (key, websites, checks, plain-words summary). */
+export function useLanding() {
+  return useQuery<Overview>({ queryKey: ["landing-tags"], queryFn: () => call("/landing-tags"),
+    refetchInterval: (q) => ((q.state.data as Overview | undefined)?.running ? 4000 : false) });
+}
+
+function NoCheck() {
+  return (
+    <div className="rounded-xl border border-dashed p-6 text-center text-sm">
+      <p className="font-medium">No finished check yet.</p>
+      <p className="mt-1 text-muted-foreground">Go to <Link href="/landing-pages/setup" className="text-primary underline">Setup</Link>, connect Google Cloud, add the websites and click <b>Start check</b>.</p>
+    </div>
+  );
+}
+
+function CheckPicker({ ready, id, path }: { ready: Scan[]; id: number; path: string }) {
+  if (ready.length < 2) return <p className="text-xs text-muted-foreground">Check #{id}{ready[0]?.finishedAt ? ` · finished ${when(ready[0].finishedAt)}` : ""}</p>;
+  return (
+    <label className="flex items-center gap-2 text-xs text-muted-foreground">Check
+      <select className="h-8 rounded-md border bg-background px-2 text-sm text-foreground" value={id} onChange={(e) => { window.history.pushState(null, "", `${path}?check=${e.target.value}`); window.dispatchEvent(new PopStateEvent("popstate")); }}>
+        {ready.map((x) => <option key={x.id} value={x.id}>#{x.id} · {when(x.finishedAt)}{x.counts ? ` · ${x.counts.total.toLocaleString()} pages` : ""}</option>)}
+      </select>
+    </label>
+  );
+}
+
+/** Running check, in plain words (shown on every Landing pages page while it runs). */
+export function RunningBanner({ data }: { data: Overview }) {
+  const r = data.scans.find((x) => x.status === "running");
+  if (!r) return null;
+  return (
+    <div className="flex items-center gap-2 rounded-xl border border-blue-300 bg-blue-50/60 p-3 text-sm dark:border-blue-900 dark:bg-blue-950/30">
+      <Loader2 className="h-4 w-4 animate-spin" /><span><b>A check is running</b> (started {when(r.createdAt)} by {r.createdBy}). {r.progress ?? ""} You can leave this page; the result appears here when it is done.</span>
+    </div>
+  );
+}
+
+/** Landing pages → Overview. */
+export function LandingOverview() {
+  const { data, isLoading } = useLanding();
+  if (isLoading || !data) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  const setupDone = data.key.connected && data.sites.length > 0;
+  return (
+    <div className="space-y-4">
+      <RunningBanner data={data} />
+      {!setupDone && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50/60 p-4 text-sm dark:border-amber-900 dark:bg-amber-950/30">
+          <p className="font-medium">Setup is not finished</p>
+          <p className="mt-1">{!data.key.connected ? "Google Cloud is not connected." : "No websites are added yet."} <Link href="/landing-pages/setup" className="font-medium text-primary underline">Open Setup →</Link></p>
+        </div>
+      )}
+      {data.summaryScan ? <ResultCard data={data} /> : setupDone && <NoCheck />}
+      {(data.scans.find((x) => x.status === "failed" && x.id > (data.summaryScan ?? 0))) && (
+        <p className="rounded-xl border border-red-300 p-3 text-sm text-red-800 dark:border-red-900 dark:text-red-300">The newest check did not finish: {data.scans.find((x) => x.status === "failed")?.error}. Start it again on <Link href="/landing-pages/setup" className="underline">Setup</Link>.</p>
+      )}
+      <div className="grid gap-3 sm:grid-cols-3">
+        {[["/landing-pages/fix", "Pages to fix", "The pages that need the tag, by website, with the code to copy."],
+          ["/landing-pages/report", "Report", "Per Google Ads account and MCC, and what changed since the last check."],
+          ["/landing-pages/all", "All pages", "Every page that was checked, with the reason for each."]].map(([h, t, d]) => (
+          <Link key={h} href={h} className="rounded-xl border p-3 text-sm hover:bg-muted/40"><span className="font-medium">{t} →</span><span className="mt-1 block text-xs text-muted-foreground">{d}</span></Link>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Landing pages → Pages to fix: the pages that need the tag, grouped by website, with the code to copy. */
+export function LandingFix() {
+  const ov = useLanding();
+  const { toast } = useToast();
+  const search = useSearch();
+  const want = Number(new URLSearchParams(search).get("check")) || null;
+  const ready = (ov.data?.scans ?? []).filter((x) => x.status === "ready");
+  const id = want && ready.some((x) => x.id === want) ? want : ready[0]?.id ?? null;
+  const [group, setGroup] = useState<"need" | "gtm" | "noconv">("need");
+  const [q, setQ] = useState("");
+  const [limit, setLimit] = useState(50);
+  const [done, setDone] = useState<Set<string>>(() => { try { return new Set(JSON.parse(localStorage.getItem(`lt-done-${id}`) ?? "[]")); } catch { return new Set(); } });
+  const { data } = useQuery<{ pages: Page[] }>({ queryKey: ["landing-tags-pages", id, group], queryFn: () => call(`/landing-tags/scans/${id}/pages?group=${group}`), enabled: !!id });
+  const sites = useMemo(() => {
+    const m = new Map<string, Page[]>();
+    for (const p of data?.pages ?? []) { const k = p.url.replace(/^https?:\/\//, "").split("/")[0]; m.set(k, [...(m.get(k) ?? []), p]); }
+    return [...m.entries()].filter(([k, ps]) => !q.trim() || `${k} ${ps.map((p) => p.accounts.map((a) => a.id).join(" ")).join(" ")}`.includes(q.trim().toLowerCase().replace(/-/g, "")))
+      .sort((a, b) => b[1].length - a[1].length);
+  }, [data, q]);
+  if (ov.isLoading) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (!id) return <NoCheck />;
+  const toggle = (k: string) => { const n = new Set(done); if (n.has(k)) n.delete(k); else n.add(k); setDone(n); try { localStorage.setItem(`lt-done-${id}`, JSON.stringify([...n])); } catch { /* private mode */ } };
+  const grp = (g: string) => ov.data?.summary.find((r) => r.g === g)?.n ?? 0;
+  const TEXT = {
+    need: "Paste the code into the page builder's Conversion section of that page, then Publish. Tick a website when it is done (only for you, to keep track).",
+    gtm: "These pages use Google Tag Manager. Add the Google Ads conversion tag inside Tag Manager for that website, not on the page.",
+    noconv: "The Google Ads account behind these pages has no lead conversion. Create one in Google Ads (Goals → Conversions → New → Website), then run a new check.",
+  } as const;
+  return (
+    <div className="space-y-3">
+      {ov.data && <RunningBanner data={ov.data} />}
+      <CheckPicker ready={ready} id={id} path="/landing-pages/fix" />
+      <div className="flex flex-wrap items-center gap-2">
+        {([["need", "Need the tag"], ["gtm", "Use Tag Manager"], ["noconv", "No lead conversion"]] as const).map(([g, l]) => (
+          <Button key={g} size="sm" variant={group === g ? "default" : "outline"} onClick={() => { setGroup(g); setLimit(50); }}>{l} ({(id === ov.data?.summaryScan ? grp(g) : "…").toLocaleString()})</Button>
+        ))}
+        <Input className="h-8 max-w-xs" placeholder="Find a website or account" value={q} onChange={(e) => setQ(e.target.value)} />
+        {data && <Button size="sm" variant="ghost" onClick={() => downloadCsv(id, data.pages, `-${group}`)}><Download className="mr-1 h-3 w-3" />Download all ({data.pages.length})</Button>}
+      </div>
+      <p className="rounded-lg bg-muted/40 p-3 text-sm">{TEXT[group]}</p>
+      {!data ? <p className="text-sm text-muted-foreground">Loading…</p> : !sites.length ? <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">{q ? "Nothing matches." : "Nothing here: well done."}</p> : <>
+        <p className="text-xs text-muted-foreground">{sites.length.toLocaleString()} website(s) · {done.size ? `${[...done].filter((k) => sites.some(([s]) => s === k)).length} ticked as done` : "none ticked yet"}</p>
+        <div className="space-y-2">
+          {sites.slice(0, limit).map(([site, ps]) => (
+            <details key={site} className={cn("group rounded-xl border", done.has(site) && "opacity-60")}>
+              <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 p-3 text-sm">
+                <input type="checkbox" className="h-4 w-4" checked={done.has(site)} onChange={() => toggle(site)} onClick={(e) => e.stopPropagation()} aria-label={`Done: ${site}`} />
+                <span className="font-medium">{site}</span>
+                <span className="text-xs text-muted-foreground">{ps.length} page{ps.length === 1 ? "" : "s"} · account {[...new Set(ps.flatMap((p) => p.accounts.map((a) => fmtId(a.id))))].join(", ")}</span>
+                <ChevronDown className="ml-auto h-4 w-4 transition group-open:rotate-180" />
+              </summary>
+              <div className="space-y-3 border-t p-3">
+                {ps.map((p) => {
+                  const code = group === "need" ? codeFor(p) : "";
+                  return (
+                    <div key={p.id} className="space-y-1 text-sm">
+                      <a href={p.url} target="_blank" rel="noreferrer" className="break-all font-mono text-xs text-primary underline">{p.url}</a>
+                      {group !== "need" && <p className="text-xs text-muted-foreground">{p.accounts.map((a) => `${fmtId(a.id)}${a.why ? `: ${a.why}` : ""}`).join(" · ")}</p>}
+                      {code && <>
+                        <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded bg-muted/50 p-2 font-mono text-[11px] [overflow-wrap:anywhere]">{code}</pre>
+                        <Button size="sm" variant="outline" className="h-7" onClick={() => { void navigator.clipboard.writeText(code); toast({ title: "Code copied", description: "Paste it into the Conversion section of this page in the page builder." }); }}><Copy className="mr-1 h-3 w-3" />Copy code</Button>
+                      </>}
+                      {p.flags.length > 0 && <ul className="list-disc pl-4 text-xs text-amber-700 dark:text-amber-300">{p.flags.map((x, i) => <li key={i}>{x}</li>)}</ul>}
+                    </div>
+                  );
+                })}
+              </div>
+            </details>
+          ))}
+        </div>
+        {sites.length > limit && <Button size="sm" variant="ghost" onClick={() => setLimit(limit + 100)}>Show more ({sites.length - limit} websites left)</Button>}
+      </>}
+    </div>
+  );
+}
+
+type Report = { id: number; finishedAt: string; byAccount: { accountId: string; name: string | null; managerId: string | null; managerName: string | null; need: number; ok: number; gtm: number; noconv: number; sites: number; needSites: number; why: string | null }[];
+  compare: null | { previousId: number; previousAt: string; fixed: number; stillMissing: number; newMissing: number; fixedPages: string[]; newPages: string[] } };
+
+/** Landing pages → Report: by account, by MCC, and what changed since the previous check. */
+export function LandingReport() {
+  const ov = useLanding();
+  const search = useSearch();
+  const want = Number(new URLSearchParams(search).get("check")) || null;
+  const ready = (ov.data?.scans ?? []).filter((x) => x.status === "ready");
+  const id = want && ready.some((x) => x.id === want) ? want : ready[0]?.id ?? null;
+  const [view, setView] = useState<"account" | "mcc">("account");
+  const [q, setQ] = useState("");
+  const [onlyNeed, setOnlyNeed] = useState(true);
+  const { data } = useQuery<Report>({ queryKey: ["landing-tags-report", id], queryFn: () => call(`/landing-tags/scans/${id}/report`), enabled: !!id });
+  if (ov.isLoading) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (!id) return <NoCheck />;
+  const acc = (data?.byAccount ?? []).filter((a) => (!onlyNeed || a.need || a.noconv || a.gtm) && (!q.trim() || `${a.name ?? ""} ${a.accountId} ${a.managerName ?? ""}`.toLowerCase().includes(q.trim().toLowerCase().replace(/-/g, ""))));
+  const mccs = [...(data?.byAccount ?? []).reduce((m, a) => {
+    const k = a.managerId ?? "-"; const x = m.get(k) ?? { id: k, name: a.managerName || (a.managerId ? fmtId(a.managerId) : "No MCC"), accounts: 0, need: 0, ok: 0, gtm: 0, noconv: 0, needAccounts: 0 };
+    x.accounts++; x.need += a.need; x.ok += a.ok; x.gtm += a.gtm; x.noconv += a.noconv; if (a.need) x.needAccounts++; m.set(k, x); return m;
+  }, new Map<string, { id: string; name: string; accounts: number; need: number; ok: number; gtm: number; noconv: number; needAccounts: number }>()).values()].sort((a, b) => b.need - a.need);
+  const csv = () => {
+    const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const rows = view === "account"
+      ? [["Account", "Account name", "MCC", "Pages need the tag", "Websites need the tag", "Already fine", "Use Tag Manager", "No lead conversion", "Why"], ...acc.map((a) => [fmtId(a.accountId), a.name, a.managerName, a.need, a.needSites, a.ok, a.gtm, a.noconv, a.why])]
+      : [["MCC", "Accounts", "Accounts with pages to fix", "Pages need the tag", "Already fine", "Use Tag Manager", "No lead conversion"], ...mccs.map((m) => [m.name, m.accounts, m.needAccounts, m.need, m.ok, m.gtm, m.noconv])];
+    const el = document.createElement("a"); el.href = URL.createObjectURL(new Blob([rows.map((r) => r.map(esc).join(",")).join("\n")], { type: "text/csv" })); el.download = `landing-pages-report-${id}-by-${view}.csv`; el.click();
+  };
+  return (
+    <div className="space-y-4">
+      {ov.data && <RunningBanner data={ov.data} />}
+      <CheckPicker ready={ready} id={id} path="/landing-pages/report" />
+      <section className="space-y-2 rounded-xl border p-4">
+        <h3 className="text-base font-semibold">Since the check before</h3>
+        {!data ? <p className="text-sm text-muted-foreground">Loading…</p> : !data.compare ? (
+          <p className="text-sm text-muted-foreground">No earlier check made the same way to compare with. After the next check this shows how many pages were fixed, are still missing the tag, and are new.</p>
+        ) : <>
+          <p className="text-xs text-muted-foreground">Compared with check #{data.compare.previousId} ({when(data.compare.previousAt)}).</p>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="rounded-xl border border-emerald-300 bg-emerald-50/60 p-3 dark:border-emerald-900 dark:bg-emerald-950/30"><div className="text-2xl font-semibold">{data.compare.fixed.toLocaleString()}</div><div className="text-sm">Fixed (now have the tag)</div></div>
+            <div className="rounded-xl border p-3"><div className="text-2xl font-semibold">{data.compare.stillMissing.toLocaleString()}</div><div className="text-sm">Still missing the tag</div></div>
+            <div className="rounded-xl border border-blue-300 bg-blue-50/60 p-3 dark:border-blue-900 dark:bg-blue-950/30"><div className="text-2xl font-semibold">{data.compare.newMissing.toLocaleString()}</div><div className="text-sm">New pages missing the tag</div></div>
+          </div>
+          {(data.compare.fixedPages.length > 0 || data.compare.newPages.length > 0) && (
+            <details className="text-xs"><summary className="cursor-pointer text-primary">Show the pages</summary>
+              <div className="mt-2 grid gap-3 sm:grid-cols-2">
+                <div><p className="font-medium">Fixed</p><ul className="max-h-60 overflow-auto font-mono">{data.compare.fixedPages.map((u) => <li key={u} className="break-all">{u}</li>)}</ul></div>
+                <div><p className="font-medium">New</p><ul className="max-h-60 overflow-auto font-mono">{data.compare.newPages.map((u) => <li key={u} className="break-all">{u}</li>)}</ul></div>
+              </div>
+            </details>
+          )}
+        </>}
+      </section>
+      <section className="space-y-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant={view === "account" ? "default" : "outline"} onClick={() => setView("account")}>By Google Ads account</Button>
+          <Button size="sm" variant={view === "mcc" ? "default" : "outline"} onClick={() => setView("mcc")}>By MCC</Button>
+          {view === "account" && <>
+            <Input className="h-8 max-w-xs" placeholder="Find an account or MCC" value={q} onChange={(e) => setQ(e.target.value)} />
+            <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={onlyNeed} onChange={(e) => setOnlyNeed(e.target.checked)} />Only accounts with something to do</label>
+          </>}
+          <Button size="sm" variant="ghost" className="ml-auto" disabled={!data} onClick={csv}><Download className="mr-1 h-3 w-3" />CSV</Button>
+        </div>
+        <p className="text-xs text-muted-foreground">A page used by two accounts counts for both. Numbers are pages of websites used in live Google Ads ads.</p>
+        {!data ? <p className="text-sm text-muted-foreground">Loading…</p> : (
+          <div className="overflow-x-auto rounded-xl border">
+            <table className="w-full text-sm">
+              <thead className="bg-muted/50 text-xs text-muted-foreground"><tr>
+                {(view === "account" ? ["Account", "MCC", "Need the tag", "Already fine", "Tag Manager", "No lead conversion"] : ["MCC", "Accounts", "Accounts to fix", "Need the tag", "Already fine", "Tag Manager", "No lead conversion"]).map((h) => <th key={h} className="px-3 py-2 text-left font-medium">{h}</th>)}
+              </tr></thead>
+              <tbody>
+                {view === "account" ? acc.slice(0, 500).map((a) => (
+                  <tr key={a.accountId} className="border-t">
+                    <td className="px-3 py-2"><span className="font-mono text-xs">{fmtId(a.accountId)}</span>{a.name && a.name.replace(/-/g, "") !== a.accountId && <span className="block text-xs text-muted-foreground">{a.name}</span>}</td>
+                    <td className="px-3 py-2 text-xs">{a.managerName ?? "—"}</td>
+                    <td className="px-3 py-2">{a.need ? <Link href={`/landing-pages/fix?check=${id}`} className="font-semibold text-blue-700 underline dark:text-blue-300">{a.need} ({a.needSites} site{a.needSites === 1 ? "" : "s"})</Link> : "0"}</td>
+                    <td className="px-3 py-2">{a.ok}</td><td className="px-3 py-2">{a.gtm}</td>
+                    <td className="px-3 py-2">{a.noconv ? <span className="text-amber-700 dark:text-amber-300" title={a.why ?? ""}>{a.noconv}</span> : 0}</td>
+                  </tr>
+                )) : mccs.map((m) => (
+                  <tr key={m.id} className="border-t"><td className="px-3 py-2 font-medium">{m.name}</td><td className="px-3 py-2">{m.accounts}</td><td className="px-3 py-2">{m.needAccounts}</td><td className="px-3 py-2 font-semibold">{m.need}</td><td className="px-3 py-2">{m.ok}</td><td className="px-3 py-2">{m.gtm}</td><td className="px-3 py-2">{m.noconv}</td></tr>
+                ))}
+              </tbody>
+            </table>
+            {view === "account" && acc.length > 500 && <p className="p-2 text-xs text-muted-foreground">First 500 of {acc.length} shown; the CSV has all.</p>}
+          </div>
+        )}
+      </section>
+    </div>
   );
 }

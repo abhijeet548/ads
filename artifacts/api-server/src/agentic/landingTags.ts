@@ -21,6 +21,8 @@ export const KEY_FILE = process.env.LANDING_TAGS_KEY_FILE ?? "/root/.config/drx/
 const ADS_API = `https://googleads.googleapis.com/${process.env.GOOGLE_ADS_API_VERSION ?? "v26"}`;
 const GCS = "https://storage.googleapis.com/storage/v1";
 const SKIP_DAYS = 7;                 // owner rule: never touch pages created or changed in the last 7 days
+// Bump when decide() / matching changes, so a report never compares checks made with different rules.
+const RULES_VERSION = 2;
 const MAX_PAGES = 15000;             // pages read per scan (more → the scan says so; pick a shorter range)
 const ACCOUNT_CACHE_MS = 24 * 3600_000;
 const LEAD_CATEGORIES = new Set(["SUBMIT_LEAD_FORM", "CONTACT", "BOOK_APPOINTMENT", "REQUEST_QUOTE", "SIGNUP"]);
@@ -462,7 +464,7 @@ async function runScan(ws: string, id: number, sites: Site[], from: Date, to: Da
     ...(unreadAccounts ? [`${unreadAccounts} active account(s) could not be read; pages used only by them show as "not used in active ads".`] : []),
   ];
   await pool.query(`UPDATE landing_tag_scans SET status='ready', counts=$2, progress=NULL, error=$3, finished_at=NOW() WHERE id=$1`,
-    [id, JSON.stringify({ ...counts, total: objects.length, accountsRead: accts.length - unreadAccounts, accounts: accts.length }), notes.join(" · ") || null]);
+    [id, JSON.stringify({ ...counts, total: objects.length, accountsRead: accts.length - unreadAccounts, accounts: accts.length, rules: RULES_VERSION }), notes.join(" · ") || null]);
 }
 
 type Decision = { state: "planned" | "already" | "skipped" | "failed"; reason: string; plan?: { base: string[]; event: string[]; where: string } | null; found?: Found; accounts: { id: string; tag?: string; why?: string }[]; flags: string[] };
@@ -550,6 +552,39 @@ export async function scanPages(ws: string, id: number, group?: string) {
       CASE WHEN state = 'skipped' AND found IS NULL THEN NULL ELSE found END AS found, accounts, flags
     FROM landing_tag_pages WHERE scan_id=$1 AND ($2::text IS NULL OR ${GROUP_SQL} = $2) ORDER BY (state = 'planned') DESC, state, url LIMIT 20000`, [id, group && GROUPS.has(group) ? group : null]);
   return rows;
+}
+
+/** Report for one check: per Google Ads account and MCC, and what changed since the check before it. Read only. */
+export async function scanReport(ws: string, id: number) {
+  const { rows: sc } = await pool.query(`SELECT id, finished_at AS "finishedAt", counts->>'rules' AS rules FROM landing_tag_scans WHERE id=$1 AND workspace_id=$2 AND status='ready'`, [id, ws]);
+  if (!sc[0]) return null;
+  const { rows: byAccount } = await pool.query(`
+    SELECT a->>'id' AS "accountId", s.name, s.manager_id AS "managerId", s.manager_name AS "managerName",
+      COUNT(*) FILTER (WHERE g='need')::int AS need, COUNT(*) FILTER (WHERE g='ok')::int AS ok, COUNT(*) FILTER (WHERE g='gtm')::int AS gtm,
+      COUNT(*) FILTER (WHERE g='noconv')::int AS noconv, COUNT(DISTINCT bucket)::int AS sites,
+      COUNT(DISTINCT bucket) FILTER (WHERE g='need')::int AS "needSites",
+      MAX(a->>'why') FILTER (WHERE g='noconv') AS why
+    FROM (SELECT bucket, accounts, ${GROUP_SQL} AS g FROM landing_tag_pages WHERE scan_id=$1 AND jsonb_array_length(accounts) > 0) p
+    CROSS JOIN LATERAL jsonb_array_elements(p.accounts) a
+    LEFT JOIN ad_account_status s ON s.workspace_id=$2 AND s.platform='google_ads' AND s.account_id = a->>'id'
+    WHERE g IN ('need','ok','gtm','noconv')
+    GROUP BY 1,2,3,4 ORDER BY need DESC, noconv DESC, gtm DESC, ok DESC`, [id, ws]);
+  // Only a check made with the same rules (else "fixed" would count rule changes, not real fixes).
+  const { rows: prev } = sc[0].rules ? await pool.query(`SELECT id, finished_at AS "finishedAt" FROM landing_tag_scans WHERE workspace_id=$1 AND status='ready' AND id < $2 AND counts->>'rules' = $3 ORDER BY id DESC LIMIT 1`, [ws, id, sc[0].rules]) : { rows: [] as any[] };
+  let compare: null | { previousId: number; previousAt: string; fixed: number; stillMissing: number; newMissing: number; fixedPages: string[]; newPages: string[] } = null;
+  if (prev[0]) {
+    const { rows: c } = await pool.query(`
+      WITH n AS (SELECT bucket||'/'||object_name AS k, url, state FROM landing_tag_pages WHERE scan_id=$1),
+           o AS (SELECT bucket||'/'||object_name AS k, state FROM landing_tag_pages WHERE scan_id=$2)
+      SELECT
+        (SELECT COUNT(*) FROM o JOIN n USING (k) WHERE o.state='planned' AND n.state='already')::int AS fixed,
+        (SELECT COUNT(*) FROM o JOIN n USING (k) WHERE o.state='planned' AND n.state='planned')::int AS still,
+        (SELECT COUNT(*) FROM n LEFT JOIN o USING (k) WHERE n.state='planned' AND (o.state IS NULL OR o.state <> 'planned'))::int AS fresh,
+        (SELECT COALESCE(json_agg(url), '[]') FROM (SELECT n.url FROM o JOIN n USING (k) WHERE o.state='planned' AND n.state='already' ORDER BY 1 LIMIT 500) x) AS "fixedPages",
+        (SELECT COALESCE(json_agg(url), '[]') FROM (SELECT n.url FROM n LEFT JOIN o USING (k) WHERE n.state='planned' AND (o.state IS NULL OR o.state <> 'planned') ORDER BY 1 LIMIT 500) x) AS "newPages"`, [id, prev[0].id]);
+    compare = { previousId: prev[0].id, previousAt: prev[0].finishedAt, fixed: c[0].fixed, stillMissing: c[0].still, newMissing: c[0].fresh, fixedPages: c[0].fixedPages, newPages: c[0].newPages };
+  }
+  return { id, finishedAt: sc[0].finishedAt, byAccount, compare };
 }
 
 /** A failed / stuck scan after a restart: mark it so the page does not wait for ever. */

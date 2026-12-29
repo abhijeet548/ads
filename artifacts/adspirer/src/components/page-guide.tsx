@@ -38,37 +38,107 @@ export const GUIDES: Record<string, Guide> = {
     safe: "Safe: this page only reads your accounts. Nothing is changed.",
   },
   "/appeals": {
-    title: "Appeal helper",
-    what: "Shows your suspended Google Ads accounts, which are worth appealing first (money spent, still in use), and prepares the appeal for each one.",
+    title: "Appeals → To appeal",
+    what: "Your suspended Google Ads accounts that have no appeal yet, the most important first (money spent, still in use, first account of a same-website group).",
     steps: [
-      { icon: ListChecks, title: "Pick an account", text: "The list is sorted: the most important suspended accounts are on top." },
-      { icon: Wand2, title: "Prepare appeal", text: "Paste Google's reason (the red bar in the account). The panel collects proof and writes the appeal." },
-      { icon: Pencil, title: "Fix and check", text: "Do the fixes it lists (for example on the website). Read the appeal text." },
-      { icon: Send, title: "Send it yourself", text: "Send the appeal in Google Ads, then mark it here as sent, won or rejected." },
+      { icon: Search, title: "Copy Google's reason", text: "Open the account in Google Ads and copy the reason from the red notice at the top." },
+      { icon: Wand2, title: "Prepare appeal", text: "Click Prepare appeal next to the account and paste the reason. The panel collects proof and writes the appeal." },
+      { icon: Pencil, title: "Fix the points", text: "Do the fixes in the report (for example on the website), then read the appeal text." },
+      { icon: Send, title: "Send in Google Ads", text: "Send the appeal yourself (red notice → Contact us), then click Appeal sent. It moves to In progress." },
     ],
     terms: [
-      { icon: FileSpreadsheet, term: "Proof", meaning: "Facts the panel read from the account and website. Only proven points go into the appeal." },
-      { icon: Globe, term: "Same-website group", meaning: "Accounts that share a website. Appeal the first (root) account of the group first." },
-      { icon: CheckCircle2, term: "Mark sent / won / rejected", meaning: "Keeps the count of appeals and results, so the team sees what works." },
+      { icon: Power, term: "in use", meaning: "The account ran ads recently: usually worth appealing first." },
+      { icon: Globe, term: "Same website", meaning: "Other suspended accounts with the same website. Appeal the one marked 'Appeal this one first'." },
+      { icon: FileSpreadsheet, term: "Spend 90 d", meaning: "Money spent in the last 90 days, in the account's own currency." },
+      { icon: Layers, term: "MCC", meaning: "Pick one manager account at the top right, or All MCCs." },
     ],
     safe: "Safe: the panel never sends an appeal and never changes the account. You send it in Google Ads.",
   },
-  "/landing-pages": {
-    title: "Landing page tags",
-    what: "Finds the landing pages your live Google Ads ads use that miss the Google Ads lead tag (so leads are not counted), and gives you the code to add.",
+  "/appeals/progress": {
+    title: "Appeals → In progress",
+    what: "Every appeal that was started: reports being prepared, ready to send, sent and waiting for Google, and rejected ones.",
     steps: [
-      { icon: Plug, title: "Setup (once)", text: "Google Cloud connected and websites added. Done already: it shows ✓." },
-      { icon: Eye, title: "Read the result", text: "The top box: how many pages need the tag, are fine, or use Tag Manager." },
-      { icon: Download, title: "Download the list", text: "One row per page, with the exact code to paste." },
-      { icon: Upload, title: "Paste in the page builder", text: "Paste the code into the page's Conversion section and Publish. Check again after 7 days." },
+      { icon: Eye, title: "Report ready", text: "Open it: the fixes, the documents to keep ready and the appeal text (Copy)." },
+      { icon: Send, title: "Appeal sent", text: "After you send it in Google Ads, click Appeal sent so the team knows." },
+      { icon: CheckCircle2, title: "Won by itself", text: "The hourly check marks it won when Google switches the account on again." },
+      { icon: Pencil, title: "Rejected?", text: "Mark it rejected, then Prepare again with Google's new answer." },
+    ],
+    safe: "Safe: nothing is sent to Google from the panel.",
+  },
+  "/appeals/report": {
+    title: "Appeals → Report",
+    what: "How appeals are going: prepared, sent, won and rejected in a period, suspended accounts per MCC, and every earlier appeal.",
+    steps: [
+      { icon: BarChart3, title: "Pick a period", text: "7, 30, 90 or 365 days for the 5 numbers at the top." },
+      { icon: Layers, title: "Per MCC", text: "How many accounts are suspended, waiting, sent or rejected in each MCC." },
+      { icon: ListChecks, title: "Earlier appeals", text: "Accounts that are active again, with the appeal that was sent." },
+      { icon: Download, title: "CSV", text: "Every suspended account and appeal, for Excel / Google Sheets." },
+    ],
+    safe: "Safe: only reads.",
+  },
+  "/landing-pages": {
+    title: "Landing pages → Overview",
+    what: "The result of the last check: how many landing pages of your live Google Ads ads miss the lead tag (so leads are not counted), and what to do.",
+    steps: [
+      { icon: Eye, title: "Read the 4 boxes", text: "Need the tag · Already fine · Use Tag Manager · Account has no lead conversion." },
+      { icon: Tag, title: "Open Pages to fix", text: "The pages that need the tag, by website, with the code to copy." },
+      { icon: Upload, title: "Paste and Publish", text: "In the page builder, paste the code into the page's Conversion section and Publish." },
+      { icon: BarChart3, title: "Check again", text: "After 7 days run a new check (Setup). Report shows what was fixed." },
     ],
     terms: [
-      { icon: Tag, term: "Lead tag", meaning: "The small Google Ads code on the thank-you page that counts one lead when a form is sent." },
-      { icon: AlertTriangle, term: "Use Tag Manager", meaning: "The page uses Google Tag Manager: add the tag there, not on the page." },
-      { icon: KeyRound, term: "Account has no lead conversion", meaning: "Create a lead conversion in that Google Ads account first; then check again." },
+      { icon: Tag, term: "Lead tag", meaning: "A small Google Ads code on the thank-you page that counts one lead when someone sends the form." },
       { icon: Lock, term: "Last 7 days", meaning: "Pages made or changed in the last 7 days are always left out." },
     ],
     safe: "Safe: this only reads your pages and accounts. Nothing on any page or account is changed.",
+  },
+  "/landing-pages/fix": {
+    title: "Landing pages → Pages to fix",
+    what: "Every page that needs the tag, grouped by website, with the exact code for that page (from its Google Ads account).",
+    steps: [
+      { icon: Search, title: "Find a website", text: "Search by website or account. Biggest websites are on top." },
+      { icon: Eye, title: "Open it", text: "Click the website to see its pages and the code." },
+      { icon: Upload, title: "Copy code → page builder", text: "Copy code, paste it into that page's Conversion section in the page builder, Publish." },
+      { icon: CheckCircle2, title: "Tick it", text: "Tick the website when done (only for you, to keep track)." },
+    ],
+    terms: [
+      { icon: AlertTriangle, term: "Use Tag Manager", meaning: "Those pages use Google Tag Manager: add the conversion tag in Tag Manager instead." },
+      { icon: KeyRound, term: "No lead conversion", meaning: "The account has no lead conversion yet: create one in Google Ads (Goals → Conversions), then check again." },
+      { icon: Download, term: "Download all", meaning: "The same list as a CSV, with the code in the last column." },
+    ],
+    safe: "Safe: the panel never changes the pages. You paste the code yourself.",
+  },
+  "/landing-pages/report": {
+    title: "Landing pages → Report",
+    what: "Per Google Ads account and per MCC: how many pages need the tag, are fine or use Tag Manager; and what changed since the check before.",
+    steps: [
+      { icon: CheckCircle2, title: "Since the check before", text: "Fixed, still missing and new pages (only compared with a check made the same way)." },
+      { icon: Users, title: "By account", text: "Which Google Ads accounts have pages to fix, biggest first." },
+      { icon: Layers, title: "By MCC", text: "The same per manager account, for the person who runs it." },
+      { icon: Download, title: "CSV", text: "Download the table for Excel / Google Sheets." },
+    ],
+    safe: "Safe: only reads.",
+  },
+  "/landing-pages/all": {
+    title: "Landing pages → All pages",
+    what: "Every page that was checked, with its result and the reason in plain words. Use it to look up one page.",
+    steps: [
+      { icon: Search, title: "Search", text: "Type part of the page address, a reason or an account number." },
+      { icon: ListChecks, title: "Filter", text: "Needs the tag · Already fine · Not needed / left alone · Could not read." },
+      { icon: Eye, title: "Open a page", text: "See which accounts use it, what was found on it and what to add." },
+      { icon: Download, title: "CSV", text: "Download what you see." },
+    ],
+    safe: "Safe: only reads.",
+  },
+  "/landing-pages/setup": {
+    title: "Landing pages → Setup",
+    what: "Done once: give the panel read-only access to the Google Cloud buckets with your pages, and add the websites. Then start a check whenever you want.",
+    steps: [
+      { icon: Plug, title: "1. Google Cloud", text: "Choose the key file (read only). It stays on the server and is never shown again." },
+      { icon: Globe, title: "2. Websites", text: "Add all buckets from Google Cloud with one click. Each bucket named after a website serves that website." },
+      { icon: BarChart3, title: "3. Start check", text: "About 10–15 minutes. You can leave the page; the result appears in Overview." },
+      { icon: ListChecks, title: "Past checks", text: "Every check with its numbers; open one to see all its pages." },
+    ],
+    safe: "Safe: read-only access. Nothing on the pages is changed.",
   },
   "/chat": {
     title: "Ads Assistant (chat)",
@@ -235,7 +305,7 @@ const DISMISS_KEY = "drx_guides_seen";
 const seen = (): string[] => { try { return JSON.parse(localStorage.getItem(DISMISS_KEY) ?? "[]"); } catch { return []; } };
 
 export function guideFor(path: string): { key: string; guide: Guide } | null {
-  const key = Object.keys(GUIDES).find((k) => path === k || path.startsWith(`${k}/`));
+  const key = Object.keys(GUIDES).filter((k) => path === k || path.startsWith(`${k}/`)).sort((a, b) => b.length - a.length)[0];
   return key ? { key, guide: GUIDES[key] } : null;
 }
 

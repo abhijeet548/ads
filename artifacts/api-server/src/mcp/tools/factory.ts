@@ -6,7 +6,7 @@ import { db, pool, agentRuns, agentRunEvents, knowledgeItems, users, chatFiles }
 import { and, asc, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import type { AuthContext } from "../server.js";
 import { BrainParkedError, countBrainTasks, getBrainTask, nextBrainTasks, submitBrainResult } from "../../agentic/llm/brain.js";
-import { processJob, FatalRunError } from "../../agentic/pipeline.js";
+import { processJob } from "../../agentic/pipeline.js";
 import { submitOperations, review, type Operation } from "../../agentic/service.js";
 import { decideKnowledge, proposeKnowledge } from "../../agentic/knowledge/store.js";
 import { ProposalSchema as LearnerProposalSchema } from "../../agentic/knowledge/learner.js";
@@ -133,9 +133,9 @@ export function registerFactoryTools(server: McpServer, auth: AuthContext) {
           return text({ status: "accepted", next: `Run needs another brain task (#${e.taskId}); fetch it with factory_next_brain_tasks.` });
         }
         const message = (e as Error).message;
-        if (e instanceof FatalRunError) {
-          await db.update(agentRuns).set({ status: "failed", error: message.slice(0, 2000), updatedAt: new Date() }).where(eq(agentRuns.id, task.run_id));
-        }
+        // Any other error ends this step (same as the worker with no attempts left): mark the run failed with the
+        // reason, so it never stays "running" with nothing happening (e.g. the AI gave up after 3 tries).
+        await db.update(agentRuns).set({ status: "failed", error: message.slice(0, 2000), updatedAt: new Date() }).where(eq(agentRuns.id, task.run_id));
         await logEvent(task.run_id, task.stage, "error", message).catch(() => {});
         return err(`Stage failed after your result was accepted: ${message}`);
       }

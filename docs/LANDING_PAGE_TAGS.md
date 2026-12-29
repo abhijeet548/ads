@@ -18,3 +18,10 @@ Google Cloud service-account JSON key at `/root/.config/drx/gcp-landing-pages.js
 5. The page itself: Google tag ids, send_to events, Tag Manager, our marker, forms, iframe forms, thank-you page, redirect to a thank-you page, script submit, WhatsApp / call links. Unknown form types are skipped, never guessed.
 
 Tables: `landing_tag_scans`, `landing_tag_pages`, `landing_tag_accounts` (raw SQL at start + Drizzle `lib/db/src/schema/landing_tags.ts`).
+
+## Setup from the panel (29 Dec)
+Account status → Landing page tags → 1. Google Cloud access:
+- Option A: copy-paste commands for Google Cloud Shell (bucket names filled in from step 2): creates service account `panel-landing-pages`, gives it `roles/storage.objectViewer` on each bucket only, creates and downloads a key file.
+- Option B: the same steps by clicking in the console.
+- "Choose key file (.json)" + password → `POST /agentic/landing-tags/key`. Checked: JSON, type service_account, private key present, and Google must give a token for it (bad keys are refused, nothing written). Saved to the key file with chmod 600; never sent back or logged.
+- "Test the buckets" lists up to 5 files per bucket/folder (read only). "Remove key" (password) deletes the file. All three are in the activity log.

@@ -10,7 +10,8 @@
  *
  * Access: a Google Cloud service-account key file on the server (KEY_FILE, chmod 600), never in chat or git.
  */
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { GoogleAuth } from "google-auth-library";
 import { pool } from "@workspace/db";
 import { getFreshGoogleAccessToken } from "../lib/googleToken.js";
@@ -95,6 +96,68 @@ export function keyStatus(): { connected: boolean; serviceAccount?: string; proj
     if (j.type !== "service_account" || !j.client_email || !j.private_key) return { connected: false, problem: "The key file is not a service-account JSON key.", steps };
     return { connected: true, serviceAccount: j.client_email, project: j.project_id, problem: mode ? `The key file can be read by other users of the server: run chmod 600 ${KEY_FILE}` : undefined, steps };
   } catch { return { connected: false, problem: "The key file could not be read as JSON.", steps }; }
+}
+
+/** Setup from the panel: the admin picks the downloaded JSON key file; it is checked, then written to KEY_FILE (chmod 600).
+ *  The private key is never sent back, logged or shown. */
+export async function saveKey(text: unknown): Promise<{ serviceAccount?: string; project?: string; error?: string }> {
+  if (typeof text !== "string" || text.length > 20_000) return { error: "Choose the JSON key file downloaded from Google Cloud." };
+  let j: any;
+  try { j = JSON.parse(text); } catch { return { error: "This file is not JSON. Choose the .json key file from Service account → Keys." }; }
+  if (j?.type !== "service_account" || !j.client_email || !j.private_key || !String(j.private_key).includes("PRIVATE KEY")) return { error: "This is not a service-account key (it needs type service_account, client_email and private_key)." };
+  // Prove the key works before saving it (Google gives a token only for a valid, enabled key).
+  try {
+    const auth = new GoogleAuth({ credentials: { client_email: j.client_email, private_key: j.private_key }, scopes: ["https://www.googleapis.com/auth/devstorage.read_only"] });
+    const t = await (await auth.getClient()).getAccessToken();
+    if (!t.token) throw new Error("no token");
+  } catch (e) { return { error: `Google did not accept this key: ${String((e as Error).message).slice(0, 160)}` }; }
+  mkdirSync(dirname(KEY_FILE), { recursive: true, mode: 0o700 });
+  const tmp = `${KEY_FILE}.tmp`;
+  writeFileSync(tmp, JSON.stringify(j), { mode: 0o600 });
+  chmodSync(tmp, 0o600);
+  renameSync(tmp, KEY_FILE);
+  return { serviceAccount: j.client_email, project: j.project_id };
+}
+
+export function removeKey(): { removed: boolean } {
+  if (!existsSync(KEY_FILE)) return { removed: false };
+  unlinkSync(KEY_FILE); return { removed: true };
+}
+
+/** Read-only check per saved bucket: can the key list its files? (1 file, no content read). */
+export async function testBuckets(ws: string): Promise<{ bucket: string; folder: string; ok: boolean; text: string }[]> {
+  if (!keyStatus().connected) return [];
+  const token = await gcsToken();
+  const out: { bucket: string; folder: string; ok: boolean; text: string }[] = [];
+  for (const s of await readSites(ws)) {
+    try {
+      const u = new URL(`${GCS}/b/${encodeURIComponent(s.bucket)}/o`);
+      u.searchParams.set("maxResults", "5"); if (s.folder) u.searchParams.set("prefix", `${s.folder}/`);
+      u.searchParams.set("fields", "items(name),nextPageToken");
+      const j = await gcsJson(token, u.toString());
+      const n = (j.items ?? []).length;
+      out.push({ ...s, ok: true, text: n ? `Readable (${n}${j.nextPageToken ? "+" : ""} files seen)` : "Readable, but no files there" });
+    } catch (e) { out.push({ ...s, ok: false, text: (e as Error).message }); }
+  }
+  return out;
+}
+
+/** Copy-paste commands for Google Cloud Shell: a read-only service account on the listed buckets + its key. */
+export async function setupCommands(ws: string): Promise<string> {
+  const buckets = (await readSites(ws)).map((s) => s.bucket);
+  const list = [...new Set(buckets)];
+  return [
+    "# 1. Open https://console.cloud.google.com → choose the project that holds the landing-page buckets → click the Cloud Shell icon (>_) at the top right.",
+    "# 2. Paste these lines (they create a READ-ONLY account; nothing is deleted or changed):",
+    'PROJECT=$(gcloud config get-value project)',
+    'gcloud iam service-accounts create panel-landing-pages --display-name="Panel landing pages (read only)"',
+    'SA="panel-landing-pages@${PROJECT}.iam.gserviceaccount.com"',
+    ...(list.length ? list : ["YOUR-BUCKET-NAME"]).map((b) => `gcloud storage buckets add-iam-policy-binding gs://${b} --member="serviceAccount:$SA" --role="roles/storage.objectViewer"`),
+    'gcloud iam service-accounts keys create panel-landing-pages-key.json --iam-account="$SA"',
+    "cloudshell download panel-landing-pages-key.json",
+    "# 3. In the panel: Landing page tags → 'Choose key file' → pick the downloaded panel-landing-pages-key.json → type your password.",
+    "# 4. Delete the file from your computer and from Cloud Shell afterwards:  rm panel-landing-pages-key.json",
+  ].join("\n");
 }
 
 async function gcsToken(): Promise<string> {
@@ -413,7 +476,7 @@ export async function decide(o: GcsObject, url: string, k: string, accountIds: s
 export async function scansFor(ws: string) {
   const { rows } = await pool.query(`SELECT id, status, range_from AS "rangeFrom", range_to AS "rangeTo", progress, counts, error, created_by AS "createdBy", created_at AS "createdAt", finished_at AS "finishedAt"
     FROM landing_tag_scans WHERE workspace_id=$1 ORDER BY id DESC LIMIT 20`, [ws]);
-  return { key: keyStatus(), sites: await readSites(ws), scans: rows, running: running.has(ws), skipDays: SKIP_DAYS, maxPages: MAX_PAGES, writeEnabled: false };
+  return { key: keyStatus(), sites: await readSites(ws), scans: rows, running: running.has(ws), skipDays: SKIP_DAYS, maxPages: MAX_PAGES, writeEnabled: false, commands: await setupCommands(ws) };
 }
 
 export async function scanPages(ws: string, id: number) {

@@ -10,7 +10,7 @@ import { ccIdentity, runBrainWork } from "../agentic/chat/claudeCode.js";
 import { autoBrainRuns, autoBrainStatus } from "../agentic/autoBrain.js";
 import { accountLogFor, accountStatusFor, checkWorkspace } from "../agentic/accountHealth.js";
 import { appealDetail, appealsFor, markAppeal, startAppeal } from "../agentic/appeals.js";
-import { saveSites, scanPages, scansFor, startScan } from "../agentic/landingTags.js";
+import { removeKey, saveKey, saveSites, scanPages, scansFor, startScan, testBuckets } from "../agentic/landingTags.js";
 import { deniedText, type Perm } from "../lib/permissions.js";
 import { accountSeries, periodSummary, watchItems, watchedAccounts, WATCH_LIMIT } from "../agentic/perfWatch.js";
 import { callTool } from "../agentic/toolBridge.js";
@@ -122,9 +122,9 @@ router.delete("/playbooks/:key", async (req, res) => {
 // ─────────────── Team settings (plain-words editor over playbooks + team lists) ───────────────
 
 /** Saving / resetting team settings: only the owner or an admin, with their own password typed again. */
-async function adminWithPassword(req: Request, res: Response) {
+async function adminWithPassword(req: Request, res: Response, perm: Perm = "teamSettings.edit") {
   const user = await userOr401(req, res); if (!user) return null;
-  if (!user.perms.has("teamSettings.edit")) { res.status(403).json({ error: deniedText("teamSettings.edit") }); return null; }
+  if (!user.perms.has(perm)) { res.status(403).json({ error: deniedText(perm) }); return null; }
   const password = typeof req.body?.password === "string" ? req.body.password : "";
   if (!password) { res.status(400).json({ error: "Type your admin password to confirm." }); return null; }
   const [me] = await db.select({ passwordHash: users.passwordHash, email: users.email }).from(users).where(eq(users.id, user.actorId)).limit(1);
@@ -620,6 +620,21 @@ router.post("/landing-tags/scans", async (req, res) => {
   const r = await startScan(user.id, me?.email ?? user.actorId, req.body?.from, req.body?.to);
   if (r.error) { res.status(400).json({ error: r.error }); return; }
   res.json(r);
+});
+// Google Cloud key from the panel (password asked again); never sent back.
+router.post("/landing-tags/key", async (req, res) => {
+  const user = await adminWithPassword(req, res, "landingTags.use"); if (!user) return;
+  const r = await saveKey(req.body?.key);
+  if (r.error) { res.status(400).json({ error: r.error }); return; }
+  res.json(r);
+});
+router.delete("/landing-tags/key", async (req, res) => {
+  const user = await adminWithPassword(req, res, "landingTags.use"); if (!user) return;
+  res.json(removeKey());
+});
+router.post("/landing-tags/test", async (req, res) => {
+  const user = await landingAdmin(req, res); if (!user) return;
+  try { res.json({ results: await testBuckets(user.id) }); } catch (e) { res.status(400).json({ error: (e as Error).message }); }
 });
 router.get("/landing-tags/scans/:id/pages", async (req, res) => {
   const user = await landingAdmin(req, res); if (!user) return;

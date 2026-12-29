@@ -5,11 +5,12 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
-import { Download, Loader2, Plus, Trash2 } from "lucide-react";
+import { Copy, Download, Loader2, Plus, Trash2, Upload } from "lucide-react";
+import { askConfirm, askText } from "@/components/ask";
 
 type Site = { bucket: string; folder: string; website: string };
 type Scan = { id: number; status: string; rangeFrom: string; rangeTo: string; progress: string | null; counts: null | Record<string, number>; error: string | null; createdBy: string | null; createdAt: string; finishedAt: string | null };
-type Overview = { key: { connected: boolean; serviceAccount?: string; project?: string; problem?: string; steps: string[] }; sites: Site[]; scans: Scan[]; running: boolean; skipDays: number; maxPages: number; writeEnabled: boolean };
+type Overview = { key: { connected: boolean; serviceAccount?: string; project?: string; problem?: string; steps: string[] }; sites: Site[]; scans: Scan[]; running: boolean; skipDays: number; maxPages: number; writeEnabled: boolean; commands: string };
 type Page = { id: number; bucket: string; name: string; url: string; created: string; updated: string; state: string; reason: string;
   plan: null | { base: string[]; event: string[]; where: string }; found: any; accounts: { id: string; tag?: string; why?: string }[]; flags: string[] };
 
@@ -50,6 +51,29 @@ export function LandingTags() {
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["landing-tags"] }); toast({ title: "Scan started", description: "Read only: nothing on the pages is changed." }); },
     onError: (e: Error) => toast({ title: "Not started", description: e.message, variant: "destructive" }),
   });
+  const test = useMutation({ mutationFn: () => call<{ results: { bucket: string; folder: string; ok: boolean; text: string }[] }>("/landing-tags/test", { method: "POST" }),
+    onError: (e: Error) => toast({ title: "Test failed", description: e.message, variant: "destructive" }) });
+  const pickKey = () => {
+    const input = document.createElement("input"); input.type = "file"; input.accept = ".json,application/json";
+    input.onchange = async () => {
+      const f = input.files?.[0]; if (!f) return;
+      if (f.size > 20000) { toast({ title: "Not a key file", description: "The file is too big for a service-account key.", variant: "destructive" }); return; }
+      const key = await f.text();
+      const password = await askText({ title: "Confirm with your password", description: `Saving the Google Cloud key from "${f.name}" on the server.`, secret: true, confirmLabel: "Save key" });
+      if (!password) return;
+      try { const r = await call<{ serviceAccount: string }>("/landing-tags/key", { method: "POST", body: JSON.stringify({ key, password }) });
+        toast({ title: "Google Cloud connected", description: r.serviceAccount }); qc.invalidateQueries({ queryKey: ["landing-tags"] }); }
+      catch (e) { toast({ title: "Key not saved", description: (e as Error).message, variant: "destructive" }); }
+    };
+    input.click();
+  };
+  const removeKey = async () => {
+    if (!(await askConfirm({ title: "Remove the Google Cloud key?", description: "The panel can no longer read the buckets until a key is chosen again. Also delete the key in Google Cloud (Service account → Keys) if it is no longer needed.", confirmLabel: "Remove", tone: "danger" }))) return;
+    const password = await askText({ title: "Confirm with your password", secret: true, confirmLabel: "Remove key" });
+    if (!password) return;
+    try { await call("/landing-tags/key", { method: "DELETE", body: JSON.stringify({ password }) }); toast({ title: "Key removed" }); qc.invalidateQueries({ queryKey: ["landing-tags"] }); }
+    catch (e) { toast({ title: "Not removed", description: (e as Error).message, variant: "destructive" }); }
+  };
   if (isLoading || !data) return <p className="text-sm text-muted-foreground">Loading…</p>;
   const k = data.key;
   const edit = (i: number, f: keyof Site, v: string) => setSites(list.map((s, j) => (j === i ? { ...s, [f]: v } : s)));
@@ -61,13 +85,35 @@ export function LandingTags() {
         <b> This first version only reads:</b> nothing on any page is changed. Pages created or changed in the last {data.skipDays} days are never touched. Adding tags comes after the preview is checked and sample pages are tested.
       </div>
 
-      <section className="space-y-2 rounded-xl border p-3">
-        <h3 className="text-sm font-semibold">1. Google Cloud access</h3>
-        {k.connected ? <p className="text-sm">Connected with <b>{k.serviceAccount}</b>{k.project ? ` (project ${k.project})` : ""}.{k.problem && <span className="block text-amber-700 dark:text-amber-300">{k.problem}</span>}</p> : <>
-          <p className="text-sm">{k.problem ?? "Not connected yet."} Steps (no key or password is ever typed in this panel or in chat):</p>
-          <ol className="list-decimal space-y-1 pl-5 text-sm">{k.steps.map((s, i) => <li key={i} className="font-mono text-xs leading-relaxed [overflow-wrap:anywhere]">{s}</li>)}</ol>
-        </>}
-        <Button size="sm" variant="outline" onClick={() => refetch()}>Check again</Button>
+      <section className="space-y-3 rounded-xl border p-3">
+        <h3 className="text-sm font-semibold">1. Google Cloud access (read only)</h3>
+        {k.connected ? <div className="space-y-2 text-sm">
+          <p>Connected with <b>{k.serviceAccount}</b>{k.project ? ` (project ${k.project})` : ""}. The key is kept on the server only (never shown again).{k.problem && <span className="block text-amber-700 dark:text-amber-300">{k.problem}</span>}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="outline" disabled={test.isPending || !data.sites.length} onClick={() => test.mutate()}>{test.isPending ? "Testing…" : "Test the buckets"}</Button>
+            <Button size="sm" variant="outline" onClick={pickKey}><Upload className="mr-1 h-3 w-3" />Replace key</Button>
+            <Button size="sm" variant="ghost" className="text-red-600 dark:text-red-300" onClick={removeKey}>Remove key</Button>
+          </div>
+          {!data.sites.length && <p className="text-xs text-muted-foreground">Add the buckets below, then test them.</p>}
+          {test.data && <ul className="space-y-1 text-xs">{test.data.results.map((r) => <li key={r.bucket + r.folder} className={r.ok ? "text-emerald-700 dark:text-emerald-300" : "text-red-700 dark:text-red-300"}>{r.ok ? "✓" : "✗"} {r.bucket}{r.folder ? `/${r.folder}` : ""}: {r.text}</li>)}</ul>}
+        </div> : <div className="space-y-3 text-sm">
+          <p>{k.problem ?? "Not connected yet."} Two ways to give the panel <b>read-only</b> access (it can list and read pages, never change or delete them):</p>
+          <div className="rounded-lg border p-3">
+            <p className="font-medium">Option A (easiest): Google Cloud Shell</p>
+            <p className="text-xs text-muted-foreground">Add your buckets in step 2 first, so the commands name them. Then copy these lines into Cloud Shell; it downloads a key file to your computer.</p>
+            <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap rounded bg-muted/50 p-2 font-mono text-[11px] leading-relaxed [overflow-wrap:anywhere]">{data.commands}</pre>
+            <Button size="sm" variant="outline" className="mt-2" onClick={() => { void navigator.clipboard.writeText(data.commands); toast({ title: "Copied" }); }}><Copy className="mr-1 h-3 w-3" />Copy commands</Button>
+          </div>
+          <div className="rounded-lg border p-3">
+            <p className="font-medium">Option B: by clicking in Google Cloud console</p>
+            <ol className="mt-1 list-decimal space-y-1 pl-5 text-xs">{k.steps.slice(0, 3).map((x, i) => <li key={i}>{x}</li>)}</ol>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" onClick={pickKey}><Upload className="mr-1 h-3 w-3" />Choose key file (.json)</Button>
+            <span className="text-xs text-muted-foreground">The file goes straight to the server (stored readable only by the server, never shown again). Your password is asked. Never paste the key in a chat.</span>
+          </div>
+          <Button size="sm" variant="ghost" onClick={() => refetch()}>Check again</Button>
+        </div>}
       </section>
 
       <section className="space-y-2 rounded-xl border p-3">

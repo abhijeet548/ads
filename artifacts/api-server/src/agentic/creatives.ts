@@ -1,6 +1,6 @@
 import sharp from "sharp";
 import { SHAPES, type Shape } from "./landingMedia.js";
-import { prepareLogo, type PreparedLogo } from "./logoPrep.js";
+import { logoInkContrast, prepareLogo, type PreparedLogo } from "./logoPrep.js";
 import type { Brief } from "./types.js";
 
 /**
@@ -315,12 +315,14 @@ async function meanRgb(img: Buffer, left: number, top: number, width: number, he
 const LOGO_CONTRAST = 0.3;
 /** …and a calm enough spot (grey-level spread): on a busy patch (buildings, trees) a plain logo gets lost. */
 const LOGO_BUSY = 42;
+/** The logo reads plainly when nearly all of its ink (not just its average) differs enough from the background. */
+const logoReads = (L: PreparedLogo, bgLum: number) => logoInkContrast(L, bgLum, LOGO_CONTRAST) >= 0.8;
 
-async function logoLayer(L: PreparedLogo, x: number, y: number, maxW: number, maxH: number, bgLum: number, bgSd = 0): Promise<{ input: Buffer; left: number; top: number; w: number; h: number }> {
+async function logoLayer(L: PreparedLogo, x: number, y: number, maxW: number, maxH: number, bgLum: number, bgSd = 0, gold = "#b0843a"): Promise<{ input: Buffer; left: number; top: number; w: number; h: number }> {
   // Team (24 Dec 2026): the logo sits plainly on the picture, no plate and no shadow, in the corner where it stands out.
   // Only when it would not read there (too little contrast, or a logo whose own background could not be removed) it
   // goes on a clean white box: the last resort.
-  const plain = L.transparent && Math.abs(L.lum - bgLum) >= LOGO_CONTRAST && bgSd <= LOGO_BUSY;
+  const plain = L.transparent && logoReads(L, bgLum) && bgSd <= LOGO_BUSY;
   if (plain) {
     const k = Math.min(maxW / L.w, maxH / L.h);
     const w = Math.max(1, Math.round(L.w * k)), h = Math.max(1, Math.round(L.h * k));
@@ -331,8 +333,11 @@ async function logoLayer(L: PreparedLogo, x: number, y: number, maxW: number, ma
   const w = Math.max(1, Math.round(L.w * k)), h = Math.max(1, Math.round(L.h * k));
   const W = w + pad * 2, H = h + pad * 2;
   // A logo with its own dark background keeps that colour (a white box around it would look pasted).
-  const fill = !L.transparent && L.bg && lum(L.bg) < 0.5 ? L.bg : "#ffffff";
-  const box = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect width="${W}" height="${H}" rx="${Math.round(pad * 0.8)}" fill="${fill}"/></svg>`);
+  // Otherwise a soft ivory card with a fine gold edge (as the references' logo plates), not a plain white box.
+  const own = !L.transparent && L.bg && lum(L.bg) < 0.5;
+  const fill = own ? L.bg! : "#fbf6ec";
+  const edge = own ? "" : ` stroke="${gold}" stroke-opacity="0.7" stroke-width="1.5"`;
+  const box = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect x="1" y="1" width="${W - 2}" height="${H - 2}" rx="${Math.round(pad * 0.8)}" fill="${fill}"${edge}/></svg>`);
   const img = await sharp(box).composite([{ input: await sharp(L.png).resize(w, h).png().toBuffer(), left: pad, top: pad }]).png().toBuffer();
   return { input: img, left: Math.round(x), top: Math.round(y), w: W, h: H };
 }
@@ -493,12 +498,12 @@ async function renderOne(photo: Buffer, shape: Shape, f: CreativeFacts, L: Prepa
     const scored = await Promise.all(cands.filter(clear).map(async (c) => ({ ...c, ...(await busy(under, c.x, c.y, logoMaxW, c.mh ?? logoMaxH)) })));
     // Most contrast wins (the spot above the text gets a small bonus: it is the designed place); a spot where the logo
     // reads plainly always beats one that would need the white box.
-    const score = (c: { lum: number; sd: number; slot?: boolean }) => { const ct = Math.abs(L.lum - c.lum) + (c.slot ? 0.08 : 0); return (L.transparent && Math.abs(L.lum - c.lum) >= LOGO_CONTRAST && c.sd <= LOGO_BUSY ? 10 : 0) + ct * 10 - c.sd * 0.03; };
+    const score = (c: { lum: number; sd: number; slot?: boolean }) => { const ct = Math.abs(L.lum - c.lum) + (c.slot ? 0.08 : 0); return (L.transparent && logoReads(L, c.lum) && c.sd <= LOGO_BUSY ? 10 : 0) + ct * 10 - c.sd * 0.03; };
     scored.sort((a, b) => score(b) - score(a));
     const best = scored[0];
     if (best) {
-      const lay = await logoLayer(L, best.x, best.y, logoMaxW, best.mh ?? logoMaxH, best.lum, best.sd);
-      logoState = L.transparent && Math.abs(L.lum - best.lum) >= LOGO_CONTRAST && best.sd <= LOGO_BUSY ? "plain" : "box";
+      const lay = await logoLayer(L, best.x, best.y, logoMaxW, best.mh ?? logoMaxH, best.lum, best.sd, gold);
+      logoState = L.transparent && logoReads(L, best.lum) && best.sd <= LOGO_BUSY ? "plain" : "box";
       if (best.slot) {
         // Above the text: centred in bands, on the text's left edge in columns; bottom edge just above the text.
         if (!column) lay.left = Math.round(w / 2 - lay.w / 2);

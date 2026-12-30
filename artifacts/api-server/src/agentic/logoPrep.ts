@@ -13,6 +13,9 @@ export interface PreparedLogo {
   transparent: boolean;
   /** Average brightness of the logo's own pixels, 0-1 (decides light or dark surroundings / glow). */
   lum: number;
+  /** Share of the logo's ink in 10 brightness steps (0-0.1 … 0.9-1): a logo of dark text + gold is "mid" on average
+   *  but its dark text still vanishes on a dark background. */
+  lumHist?: number[];
   /** Background colour of a logo that could not be cut out. */
   bg?: string;
 }
@@ -80,20 +83,27 @@ export async function prepareLogo(bytes: Buffer): Promise<PreparedLogo | null> {
 
   // Trim to the visible logo (with a small margin) and measure its brightness.
   let x0 = W, y0 = H, x1 = 0, y1 = 0, lw = 0, ls = 0;
+  const hist = new Array(10).fill(0);
   for (let i = 0; i < N; i++) {
     const a = px[i * 4 + 3];
     if (a <= 16) continue;
     const x = i % W, y = (i - x) / W;
     if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
     const l = (0.2126 * px[i * 4] + 0.7152 * px[i * 4 + 1] + 0.0722 * px[i * 4 + 2]) / 255;
-    lw += a; ls += l * a;
+    lw += a; ls += l * a; hist[Math.min(9, Math.floor(l * 10))] += a;
   }
   if (x1 <= x0 || y1 <= y0) return null;
   const m = Math.round(Math.max(x1 - x0, y1 - y0) * 0.02);
   const left = Math.max(0, x0 - m), top = Math.max(0, y0 - m);
   const width = Math.min(W - left, x1 - x0 + 1 + 2 * m), height = Math.min(H - top, y1 - y0 + 1 + 2 * m);
   const png = await sharp(px, { raw: { width: W, height: H, channels: 4 } }).extract({ left, top, width, height }).png().toBuffer();
-  return { png, w: width, h: height, transparent, lum: lw ? ls / lw : 0.5, bg: transparent ? undefined : bg };
+  return { png, w: width, h: height, transparent, lum: lw ? ls / lw : 0.5, lumHist: lw ? hist.map((v) => v / lw) : undefined, bg: transparent ? undefined : bg };
+}
+
+/** Share of the logo's ink that stands out from a background of brightness `bgLum` (0-1). */
+export function logoInkContrast(L: PreparedLogo, bgLum: number, min = 0.3): number {
+  if (!L.lumHist) return Math.abs(L.lum - bgLum) >= min ? 1 : 0;
+  return L.lumHist.reduce((a, share, i) => a + (Math.abs((i + 0.5) / 10 - bgLum) >= min ? share : 0), 0);
 }
 
 /** The logo with a soft glow of `colour` around its shape, so it reads on any background (no box). */

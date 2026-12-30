@@ -5,7 +5,7 @@ import { logger } from "./lib/logger.js";
 import { runMigrations } from "./lib/migrations.js";
 import { seedAdminUsers, seedDemoData } from "./lib/seed.js";
 import { seedDefaultPlaybooks } from "./agentic/playbooks/store.js";
-import { closeStaleScans, ensureLandingTagTables } from "./agentic/landingTags.js";
+import { closeStaleScans, ensureLandingTagTables, startAutoScans } from "./agentic/landingTags.js";
 import { syncTeamSettings } from "./agentic/settings.js";
 import { seedKnowledge } from "./agentic/knowledge/store.js";
 import { startWorkers } from "./agentic/worker.js";
@@ -37,7 +37,7 @@ async function main() {
       process.exit(1);
     }
     logger.info({ port, host }, "Server listening");
-    if (process.env.AGENTIC_WORKERS_IN_API !== "false") { startWorkers(); startLandingKeeper(); }
+    if (process.env.AGENTIC_WORKERS_IN_API !== "false") { startWorkers(); startLandingKeeper(); startAutoScans(); }
   });
 }
 

@@ -3,7 +3,7 @@
 Account status → **Landing page tags** (owner / admin only). Code: `artifacts/api-server/src/agentic/landingTags.ts`, UI `artifacts/adspirer/src/components/landing-tags.tsx`. Full approved plan (cases, bug scenarios, tests): the shared doc "Landing page conversion tagging: final plan".
 
 ## Rules
-- Pages created or changed in the last 7 days are never touched. A scan runs only when a person starts it, for the date range they pick (the end date is capped at today − 7 days).
+- (30 Dec, owner) A check runs by itself every 6 hours (all pages, all dates; startAutoScans, restart-safe: it starts when the newest check is 6 h old) and can still be started by hand for a date range. The check only reads, so it reports every page, also ones changed lately (the old 7-day gap made tagged and re-uploaded pages show as "changed recently"). Pages of checks older than 7 days are deleted (newest 3 always kept). Tag Manager pages: the public container is read, as in Apply automatically.
 - Every page ends in one state with its reason: would be tagged · already tagged · skipped · failed.
 - The scan (phase 1) only reads. Writing is the separate "Apply automatically" module (below, 30 Dec): only for websites an admin turned on, with backup, generation check, read-back, live check and Undo.
 

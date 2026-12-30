@@ -20,7 +20,11 @@ import { logger } from "../lib/logger.js";
 export const KEY_FILE = process.env.LANDING_TAGS_KEY_FILE ?? "/root/.config/drx/gcp-landing-pages.json";
 const ADS_API = `https://googleads.googleapis.com/${process.env.GOOGLE_ADS_API_VERSION ?? "v26"}`;
 const GCS = "https://storage.googleapis.com/storage/v1";
-const SKIP_DAYS = 7;                 // owner rule: never touch pages created or changed in the last 7 days
+// The check only reads, so it reports every page, also ones changed lately (30 Dec: the page builder re-uploads pages
+// daily and Apply automatically changes them; a 7-day gap made the report wrong). Writing has its own wait (landingApply).
+const SKIP_DAYS = 0;
+const AUTO_SCAN_EVERY_MS = 6 * 3600_000;   // owner, 30 Dec: a fresh check every 6 hours, so the report is current when opened
+const KEEP_SCAN_DAYS = 7;
 // Bump when decide() / matching changes, so a report never compares checks made with different rules.
 const RULES_VERSION = 2;
 const MAX_PAGES = 15000;             // pages read per scan (more → the scan says so; pick a shorter range)
@@ -360,9 +364,9 @@ export async function startScan(ws: string, actor: string, fromIso: unknown, toI
   if (!sites.length) return { error: "Add at least one bucket with its website first." };
   const from = new Date(String(fromIso ?? "")), to = new Date(String(toIso ?? ""));
   if (isNaN(+from) || isNaN(+to) || from > to) return { error: "Pick a valid date range." };
-  const newest = new Date(Date.now() - SKIP_DAYS * 86400_000);
+  const newest = new Date();
   const until = to > newest ? newest : to;
-  if (from > until) return { error: `Pages from the last ${SKIP_DAYS} days are never touched: pick dates before ${newest.toDateString()}.` };
+  if (from > until) return { error: "Pick a start date that is not in the future." };
   if (running.has(ws)) return { error: "A scan is already running." };
   const { rows } = await pool.query(`INSERT INTO landing_tag_scans (workspace_id, range_from, range_to, sites, created_by, progress) VALUES ($1,$2,$3,$4,$5,'Starting') RETURNING id`,
     [ws, from, until, JSON.stringify(sites), actor]);
@@ -473,8 +477,6 @@ type Decision = { state: "planned" | "already" | "skipped" | "failed"; reason: s
 
 export async function decide(o: GcsObject, url: string, k: string, accountIds: string[], inherited: boolean, conv: Map<string, any>, token: string): Promise<Decision> {
   const flags: string[] = [];
-  const recent = Date.now() - SKIP_DAYS * 86400_000;
-  if (+new Date(o.updated) > recent) return { state: "skipped", reason: `Changed in the last ${SKIP_DAYS} days (never touched)`, accounts: [], flags };
   if (!accountIds.length) return { state: "skipped", reason: "Not used in any active Google Ads ad", accounts: [], flags };
   if (inherited && !THANK_NAME.test(o.name.split("/").pop() ?? "")) return { state: "skipped", reason: "Not an ad page and not a thank-you page (policy / submit pages need no tag)", accounts: [], flags };
   const accounts: Decision["accounts"] = [];
@@ -496,8 +498,15 @@ export async function decide(o: GcsObject, url: string, k: string, accountIds: s
   try { html = await gcsText(token, o.bucket, o.name); } catch (e) { return { state: "failed", reason: `Could not read the file: ${(e as Error).message}`, accounts, flags }; }
   const f = readPage(o.name, html);
   if (!f.head) return { state: "skipped", reason: "Not a full HTML page (no <html>, <head> or <body>): nothing is guessed", found: f, accounts, flags };
-  if (f.gtm) return { state: "skipped", reason: "Google Tag Manager is on this page: add the tag inside Tag Manager", found: f, accounts, flags };
   const awIds = [...new Set(usable.map((t: any) => t.awId))];
+  if (f.gtm) {
+    // Same rule as Apply automatically: read the public container; it sends the account already → fine; it does not →
+    // our tag can go beside it; not readable → by hand in Tag Manager.
+    const sends = await gtmSends(html, awIds);
+    if (sends === undefined) return { state: "skipped", reason: "Google Tag Manager is on this page and its container could not be read: add the tag inside Tag Manager", found: f, accounts, flags };
+    if (sends) return { state: "already", reason: "Google Tag Manager on this page already sends this account's tag", found: f, accounts, flags };
+    flags.push("Tag Manager is on this page without this account's tag: Apply automatically puts our tag beside it");
+  }
   const sendTos = [...new Set(usable.filter((t: any) => !t.codeless && t.sendTo).map((t: any) => t.sendTo as string))];
   const baseMissing = awIds.filter((x) => !f.gtagIds.includes(x));
   const eventPage = f.thankYou && !f.forms;
@@ -590,6 +599,44 @@ export async function scanReport(ws: string, id: number) {
 }
 
 /** A failed / stuck scan after a restart: mark it so the page does not wait for ever. */
+/** Does a Tag Manager container on the page already send one of these Google Ads ids? undefined = not readable. */
+const gtmCache = new Map<string, { at: number; text: Promise<string | null> }>();
+export async function gtmSends(html: string, awIds: string[]): Promise<boolean | undefined> {
+  const ids = [...new Set(html.match(/GTM-[A-Z0-9]{4,10}/g) ?? [])];
+  if (!ids.length) return undefined;
+  const texts = await Promise.all(ids.map((id) => {
+    const c = gtmCache.get(id);
+    if (c && Date.now() - c.at < 3600_000) return c.text;
+    const text = fetch(`https://www.googletagmanager.com/gtm.js?id=${id}`, { signal: AbortSignal.timeout(15_000) }).then(async (r) => (r.ok ? r.text() : null)).catch(() => null);
+    gtmCache.set(id, { at: Date.now(), text });
+    return text;
+  }));
+  if (texts.some((t) => t === null)) return undefined;
+  return texts.some((t) => awIds.some((aw) => t!.includes(aw.replace(/^AW-/, ""))));
+}
+
+/** Every 6 hours a check runs by itself for each workspace with Google Cloud connected and websites added (all pages,
+ *  all dates), so Landing pages shows the current state when opened. Old checks: pages kept 7 days (newest 3 always). */
+export function startAutoScans(): void {
+  const tick = async () => {
+    if (!keyStatus().connected) return;
+    const { rows } = await pool.query<{ key: string }>(`SELECT key FROM platform_settings WHERE key LIKE 'landing_tags:%'`);
+    for (const r of rows) {
+      const ws = r.key.slice("landing_tags:".length);
+      try {
+        const { rows: last } = await pool.query(`SELECT created_at, status FROM landing_tag_scans WHERE workspace_id=$1 ORDER BY id DESC LIMIT 1`, [ws]);
+        if (last[0] && (last[0].status === "running" || Date.now() - +new Date(last[0].created_at) < AUTO_SCAN_EVERY_MS)) continue;
+        const res = await startScan(ws, "automatic (every 6 hours)", "2015-01-01", new Date().toISOString());
+        if (res.error) logger.info({ ws, why: res.error }, "landing tags: automatic check not started");
+        await pool.query(`DELETE FROM landing_tag_pages WHERE scan_id IN (SELECT id FROM landing_tag_scans WHERE workspace_id=$1 AND created_at < NOW() - make_interval(days => $2)
+          AND id NOT IN (SELECT id FROM landing_tag_scans WHERE workspace_id=$1 ORDER BY id DESC LIMIT 3))`, [ws, KEEP_SCAN_DAYS]);
+      } catch (e) { logger.warn({ ws, err: (e as Error).message }, "landing tags: automatic check failed to start"); }
+    }
+  };
+  setTimeout(() => void tick(), 5 * 60_000).unref();
+  setInterval(() => void tick(), 30 * 60_000).unref();
+}
+
 export async function closeStaleScans(): Promise<void> {
   await pool.query(`UPDATE landing_tag_scans SET status='failed', error='The server restarted during the scan: start it again.', finished_at=NOW() WHERE status='running'`).catch(() => {});
 }

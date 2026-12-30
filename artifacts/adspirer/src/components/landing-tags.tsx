@@ -292,7 +292,7 @@ export function LandingSetup() {
             {data.running ? <><Loader2 className="mr-1 h-3 w-3 animate-spin" />Checking…</> : "Start check"}
           </Button>
         </div>
-        <p className="text-xs text-muted-foreground">Pages made or changed in the last {data.skipDays} days are always left out (latest date: {newest}).</p>
+        <p className="text-xs text-muted-foreground">A check also runs by itself every 6 hours (all pages, all dates), so Overview and Report are current when you open them.</p>
       </section>
 
       {data.scans.length > 0 && <section className="space-y-2">
@@ -358,11 +358,11 @@ export function ResultCard({ data }: { data: Overview }) {
         <div className="rounded-lg bg-muted/40 p-3 text-sm">
           <p className="font-medium">What to do for the {need.n.toLocaleString()} pages</p>
           <ol className="mt-1 list-decimal space-y-1 pl-5">
-            <li>Open <Link href="/landing-pages/fix" className="text-primary underline">Pages to fix</Link> (copy the code page by page), or click <b>Download list with code</b> for Excel / Google Sheets.</li>
-            <li>In your page builder, open the website from the <b>Page</b> column and paste the last column (<b>Code for the page builder</b>) into its <b>Conversion</b> section. Then Publish.</li>
-            <li>After {data.skipDays} days, run a new check (<Link href="/landing-pages/setup" className="text-primary underline">Setup → Start check</Link>): the fixed pages move to <b>Already fine</b>, and <Link href="/landing-pages/report" className="text-primary underline">Report</Link> shows what was fixed.</li>
+            <li>Open <Link href="/landing-pages/fix" className="text-primary underline">Pages to fix</Link>, tick the websites (or <b>Select all</b>) and press <b>Apply on selected</b>: the panel puts the tag on their pages and checks it live.</li>
+            <li>The panel keeps it there: every 2 hours it puts the tag back when the page builder uploaded a page again. <b>Undo</b> is on every website.</li>
+            <li>A new check runs by itself every 6 hours: tagged pages move to <b>Already fine</b>, and <Link href="/landing-pages/report" className="text-primary underline">Report</Link> shows what changed.</li>
           </ol>
-          <p className="mt-2 text-xs text-muted-foreground">Why in the page builder: it uploads the pages again on every Publish, so a tag added anywhere else would be lost.</p>
+          <p className="mt-2 text-xs text-muted-foreground">Prefer the page builder? Open a website in Pages to fix and copy its code into the builder's Conversion section instead.</p>
         </div>
       )}
     </section>

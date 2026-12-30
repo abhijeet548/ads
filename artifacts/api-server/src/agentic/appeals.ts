@@ -250,6 +250,7 @@ Rules:
 - If the proof does not show the cause, say so (confidence "unclear") and say what the team should check in Google Ads.
 - Fixes: concrete, small steps the team can do before appealing (page text, ad text, account users, billing).
 - documents: only those that fit this reason.
+- FIXES MADE lists what the panel already changed on the landing pages (real changes, checked): the draft may say these were done. Do not list them again under fixes.
 - draft: the appeal text for Google's form, in simple professional English, 120-250 words, first person plural ("we"), polite, honest, no promises Google will not believe, no blame. Write it as if the fixes listed are done (the team sends it only after doing them). Use placeholders in square brackets for facts not in the proof (e.g. [RERA number], [builder name]).
 Reply with ONE JSON object: {"summary": string, "likelyCause": {"text": string, "confidence": "likely"|"possible"|"unclear", "evidence": [ids]}, "findings": [{"text": string, "severity": "high"|"medium"|"low", "evidence": [ids]}], "fixes": [{"text": string, "evidence": [ids]}], "documents": [string], "draft": string}`;
 
@@ -272,7 +273,8 @@ Google policy: ${reason.label}. Checklist for this policy:\n- ${reason.check.joi
 Documents usually asked for this policy:\n- ${reason.documents.join("\n- ")}
 Account: ${a.account_id}${a.name ? ` (${a.name})` : ""}.
 PROOF:\n${evidence.map((e) => `${e.id} [${e.kind}] ${e.source}${e.url ? ` <${e.url}>` : ""}: ${e.text}`).join("\n")}
-${problems.length ? `Not readable: ${problems.join("; ")}` : ""}`;
+${problems.length ? `Not readable: ${problems.join("; ")}` : ""}${a.fix?.state === "done" && a.fix.done?.length ? `
+FIXES MADE on the landing pages by the panel (done and checked):\n- ${a.fix.done.join("\n- ")}${a.fix.human?.length ? `\nStill to do by a person (not done yet):\n- ${a.fix.human.join("\n- ")}` : ""}` : ""}`;
     let last: string[] = [];
     for (let attempt = 0; attempt < 3; attempt++) {
       const { text, via } = await askAi(people, workspaceId, prompt);
@@ -296,6 +298,27 @@ ${problems.length ? `Not readable: ${problems.join("; ")}` : ""}`;
   }
 }
 
+/** After the one-click page fix: the proof is read again and the report + appeal text are written again. */
+export async function rewriteReport(appealId: number) {
+  const { rows } = await pool.query(`SELECT a.workspace_id, a.created_by, u.email AS owner_email FROM account_appeals a LEFT JOIN users u ON u.id = a.workspace_id WHERE a.id = $1`, [appealId]);
+  const a = rows[0]; if (!a) return;
+  await pool.query(`UPDATE account_appeals SET status = 'preparing', updated_at = NOW() WHERE id = $1 AND status IN ('ready','failed')`, [appealId]);
+  const people = [{ actorId: a.workspace_id, email: a.owner_email ?? a.created_by ?? "" }];
+  running.add(appealId);
+  await writeReport(appealId, a.workspace_id, people).finally(() => running.delete(appealId));
+}
+
+/** Google (help page): too many appeals for the same suspension may not be processed for 7 days → one appeal at a time,
+ *  and a new one only 7 days after the last one was sent. */
+const RESEND_DAYS = 7;
+async function sendLock(workspaceId: string, accountId: string): Promise<{ lastSentAt: Date | null; nextSendAt: Date | null; waitingId: number | null }> {
+  const { rows } = await pool.query(`SELECT MAX(sent_at) AS last, MAX(id) FILTER (WHERE status = 'sent') AS waiting FROM account_appeals WHERE workspace_id = $1 AND account_id = $2`, [workspaceId, accountId]);
+  const last = rows[0]?.last ? new Date(rows[0].last) : null;
+  const next = last ? new Date(+last + RESEND_DAYS * 86400_000) : null;
+  return { lastSentAt: last, nextSendAt: next && +next > Date.now() ? next : null, waitingId: rows[0]?.waiting ?? null };
+}
+const dayText = (d: Date) => d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
+
 // ───────────── API ─────────────
 const running = new Set<number>();
 async function canSee(actorId: string, accountId: string) {
@@ -313,6 +336,8 @@ export async function startAppeal(workspaceId: string, actor: { actorId: string;
   if (s[0].status !== "SUSPENDED") return { error: `This account is not suspended (now: ${String(s[0].status).toLowerCase()}).` };
   const { rows: open } = await pool.query(`SELECT id FROM account_appeals WHERE workspace_id = $1 AND account_id = $2 AND status = 'preparing'`, [workspaceId, id]);
   if (open[0]) return { id: open[0].id };
+  const lock = await sendLock(workspaceId, id);
+  if (lock.waitingId) return { error: `An appeal for this account was sent on ${dayText(lock.lastSentAt!)} and is waiting for Google's answer. One appeal at a time: wait for the answer (or mark it "Google rejected it" first).` };
   const { rows: busy } = await pool.query(`SELECT COUNT(*)::int AS n FROM account_appeals WHERE workspace_id = $1 AND status = 'preparing'`, [workspaceId]);
   if ((busy[0]?.n ?? 0) >= 3) return { error: "3 reports are being prepared already. Try again in a minute." };
   const { rows } = await pool.query<{ id: number }>(`INSERT INTO account_appeals (workspace_id, account_id, name, manager_id, reason_text, reason_type, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
@@ -332,6 +357,10 @@ export async function markAppeal(workspaceId: string, actor: { actorId: string; 
   if (status === "note") { await pool.query(`UPDATE account_appeals SET notes = $2, updated_at = NOW() WHERE id = $1`, [appealId, String(note ?? "").slice(0, 2000)]); return {}; }
   const allowed: Record<string, string[]> = { sent: ["ready", "failed", "rejected"], rejected: ["sent"], cancelled: ["preparing", "ready", "failed", "sent"] };
   if (!allowed[status]?.includes(rows[0].status)) return { error: `Cannot mark "${status}" now (it is ${rows[0].status}).` };
+  if (status === "sent") {
+    const lock = await sendLock(workspaceId, rows[0].account_id);
+    if (lock.nextSendAt) return { error: `An appeal for this account was already sent on ${dayText(lock.lastSentAt!)}. Google may not look at another one for 7 days: send it on or after ${dayText(lock.nextSendAt)}.` };
+  }
   if (status === "sent") await pool.query(`UPDATE account_appeals SET status = 'sent', sent_by = $2, sent_at = NOW(), outcome_at = NULL, updated_at = NOW() WHERE id = $1`, [appealId, actor.email]);
   else await pool.query(`UPDATE account_appeals SET status = $2, outcome_at = CASE WHEN $2 = 'rejected' THEN NOW() ELSE outcome_at END, updated_at = NOW() WHERE id = $1`, [appealId, status]);
   return {};
@@ -352,7 +381,9 @@ export async function appealsFor(workspaceId: string, actorId: string, fromIso?:
   const to = toIso && !isNaN(Date.parse(toIso)) ? new Date(toIso) : new Date();
   const [{ rows: susp }, { rows: appeals }, used] = await Promise.all([
     pool.query(`SELECT account_id, name, manager_id, manager_name, changed_at, since_first_check, spend90, currency, domains, facts_at, facts_error FROM ad_account_status WHERE workspace_id = $1 AND platform = 'google_ads' AND status = 'SUSPENDED'`, [workspaceId]),
-    pool.query(`SELECT DISTINCT ON (account_id) id, account_id, name, manager_id, status, reason_type, created_by, created_at, sent_by, sent_at, outcome_at FROM account_appeals WHERE workspace_id = $1 ORDER BY account_id, id DESC`, [workspaceId]),
+    pool.query(`SELECT DISTINCT ON (account_id) id, account_id, name, manager_id, status, reason_type, created_by, created_at, sent_by, sent_at, outcome_at, fix->>'state' AS fix_state,
+      (SELECT MAX(sent_at) FROM account_appeals b WHERE b.workspace_id = account_appeals.workspace_id AND b.account_id = account_appeals.account_id) AS last_sent
+      FROM account_appeals WHERE workspace_id = $1 ORDER BY account_id, id DESC`, [workspaceId]),
     pool.query<{ a: string }>(`SELECT DISTINCT regexp_replace(ad_account_id, '-', '', 'g') AS a FROM agent_runs WHERE user_id = $1 AND platform = 'google_ads' AND ad_account_id IS NOT NULL AND status <> 'discarded'`, [workspaceId]).then((r) => new Set(r.rows.map((x) => x.a))),
   ]);
   const latest = new Map(appeals.map((a: any) => [a.account_id, a]));
@@ -371,7 +402,8 @@ export async function appealsFor(workspaceId: string, actorId: string, fromIso?:
       suspendedAt: s.since_first_check ? null : s.changed_at.toISOString(), suspendedBefore: s.since_first_check ? s.changed_at.toISOString() : null,
       spend90: s.facts_at && !s.facts_error ? s.spend90 : null, currency: s.currency, factsRead: !!s.facts_at, factsError: s.facts_error ?? null, domains: s.domains ?? [],
       sameSite: group.size, sameSiteIds: [...group.keys()].slice(0, 20), root, rootUnknown: group.size > 0 && !root, inUse: used.has(s.account_id),
-      appeal: a ? { id: a.id, status: a.status, reasonType: a.reason_type, createdBy: a.created_by, createdAt: a.created_at, sentBy: a.sent_by, sentAt: a.sent_at, outcomeAt: a.outcome_at } : null,
+      appeal: a ? { id: a.id, status: a.status, reasonType: a.reason_type, createdBy: a.created_by, createdAt: a.created_at, sentBy: a.sent_by, sentAt: a.sent_at, outcomeAt: a.outcome_at,
+        fixState: a.fix_state ?? null, nextSendAt: a.last_sent && +new Date(a.last_sent) + RESEND_DAYS * 86400_000 > Date.now() ? new Date(+new Date(a.last_sent) + RESEND_DAYS * 86400_000).toISOString() : null } : null,
     };
   });
   // In use first, then accounts with spend; amounts compared only within one currency (no made-up exchange rate),
@@ -403,7 +435,9 @@ export async function appealDetail(workspaceId: string, actorId: string, appealI
   const a = rows[0];
   if (!a || !(await canSee(actorId, a.account_id))) return null;
   const reason = REASONS[a.reason_type] ?? REASONS.other;
+  const lock = await sendLock(workspaceId, a.account_id);
   return {
+    fix: a.fix ?? null, nextSendAt: lock.nextSendAt?.toISOString() ?? null, lastSentAt: lock.lastSentAt?.toISOString() ?? null,
     id: a.id, accountId: a.account_id, name: a.name, status: a.status, reasonText: a.reason_text, reasonType: a.reason_type, reasonLabel: reason.label,
     help: reason.help, overview: OVERVIEW, checklist: reason.check, rules: APPEAL_RULES,
     evidence: a.evidence?.items ?? [], unreadable: a.evidence?.problems ?? [], report: a.report, draft: a.draft, error: a.error, notes: a.notes,

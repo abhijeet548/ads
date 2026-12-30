@@ -8,7 +8,9 @@ import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { Copy, Download, ExternalLink, Loader2 } from "lucide-react";
 
-type Appeal = { id: number; status: string; reasonType: string; createdBy: string | null; createdAt: string; sentBy: string | null; sentAt: string | null; outcomeAt: string | null };
+type Appeal = { id: number; status: string; reasonType: string; createdBy: string | null; createdAt: string; sentBy: string | null; sentAt: string | null; outcomeAt: string | null; fixState?: string | null; nextSendAt?: string | null };
+type Fix = { state: "running" | "done" | "failed" | "undone"; at: string; by: string; auto: boolean; sites: { website: string; pages: number; fixed: number; fine: number; failed: number; live: number }[]; done: string[]; human: string[]; error?: string; refixedAt?: string; refixed?: number };
+type FixPage = { objectName: string; url: string; state: string; done: string[]; human: string[]; live: string | null; times: number };
 type Row = {
   accountId: string; name: string | null; managerId: string | null; managerName: string | null; suspendedAt: string | null; suspendedBefore: string | null;
   spend90: number | null; currency: string | null; factsRead: boolean; factsError: string | null; domains: string[]; sameSite: number; sameSiteIds: string[];
@@ -23,6 +25,7 @@ type Detail = {
   report: null | { summary: string; likelyCause: { text: string; confidence: string; evidence: string[] }; findings: { text: string; severity: string; evidence: string[] }[];
     fixes: { text: string; evidence: string[] }[]; documents: string[]; draft: string; droppedFindings?: number; via?: string };
   createdBy: string | null; createdAt: string; preparedAt: string | null; sentBy: string | null; sentAt: string | null; outcomeAt: string | null;
+  fix: Fix | null; nextSendAt: string | null; lastSentAt: string | null;
 };
 
 const fmtId = (id: string) => id.replace(/^(\d{3})(\d{3})(\d{4})$/, "$1-$2-$3");
@@ -102,7 +105,9 @@ export function AccountAppeals({ mcc, view = "todo" }: { mcc: string; view?: "to
                 {r.sameSite ? <>{r.sameSite} other suspended{r.root === r.accountId ? <b className="block text-emerald-700 dark:text-emerald-300">Appeal this one first</b> : r.root ? <span className="block text-muted-foreground">First: {fmtId(r.root)}</span> : <span className="block text-muted-foreground">First one unknown (suspended before checks began)</span>}</> : r.factsRead ? "None" : "—"}
               </span>
               <span className="flex flex-wrap items-center gap-2">
-                {r.appeal && r.appeal.status !== "cancelled" ? <><Pill s={r.appeal.status} /><Button size="sm" variant="outline" className="h-7" onClick={() => setOpen(r.appeal!.id)}>Open</Button>
+                {r.appeal && r.appeal.status !== "cancelled" ? <><Pill s={r.appeal.status} />
+                    {r.appeal.nextSendAt && <span className="text-[11px] text-amber-700 dark:text-amber-300" title="Google may not look at a second appeal within 7 days">Next appeal from {dayOf(r.appeal.nextSendAt)}</span>}
+                    {r.appeal.fixState === "done" && <span className="text-[11px] text-emerald-700 dark:text-emerald-300">Pages fixed</span>}<Button size="sm" variant="outline" className="h-7" onClick={() => setOpen(r.appeal!.id)}>Open</Button>
                     {["rejected", "failed"].includes(r.appeal.status) && <Button size="sm" variant="ghost" className="h-7" onClick={() => setPrep(r)}>Prepare again</Button>}</>
                   : <Button size="sm" className="h-7" onClick={() => setPrep(r)}>Prepare appeal</Button>}
               </span>
@@ -146,9 +151,52 @@ function PrepareDialog({ row, onClose, onStarted }: { row: Row; onClose: () => v
   );
 }
 
+/** Step 1 of an appeal: the panel fixes the landing pages itself (one click); what it cannot do is listed for a person. */
+function FixSection({ d }: { d: Detail }) {
+  const { toast } = useToast(); const qc = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [show, setShow] = useState(false);
+  const pages = useQuery<{ pages: FixPage[] }>({ queryKey: ["appeal-fix-pages", d.id], queryFn: () => call(`/account-status/appeals/${d.id}/fix/pages`), enabled: show });
+  const f = d.fix;
+  async function run(undo: boolean) {
+    if (undo && !window.confirm("Put the pages back as they were before the panel fixed them?")) return;
+    setBusy(true);
+    try {
+      await call(`/account-status/appeals/${d.id}/fix${undo ? "/undo" : ""}`, { method: "POST", body: "{}" });
+      toast({ title: undo ? "Pages put back" : "Fixing the pages…", description: undo ? undefined : "About a minute. Then the appeal text is written again from the fixed pages." });
+      void qc.invalidateQueries({ queryKey: ["appeal", d.id] }); void qc.invalidateQueries({ queryKey: ["appeal-fix-pages", d.id] });
+    } catch (e) { toast({ title: "Not done", description: (e as Error).message, variant: "destructive" }); }
+    finally { setBusy(false); }
+  }
+  const fixed = f?.sites.reduce((n, x) => n + x.fixed, 0) ?? 0, fine = f?.sites.reduce((n, x) => n + x.fine, 0) ?? 0, live = f?.sites.reduce((n, x) => n + x.live, 0) ?? 0;
+  return (
+    <section className="space-y-2 rounded-xl border p-3 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <h4 className="font-semibold">Step 1 · Fix the landing pages</h4>
+        {f?.state === "running" ? <span className="inline-flex items-center gap-1 text-xs"><Loader2 className="h-3 w-3 animate-spin" />Fixing now…</span>
+          : <Button size="sm" className="h-7" disabled={busy} onClick={() => void run(false)}>{f?.state === "done" ? "Check and fix again" : "Fix landing pages (one click)"}</Button>}
+        {f?.state === "done" && fixed > 0 && <Button size="sm" variant="ghost" className="h-7" disabled={busy} onClick={() => void run(true)}>Undo</Button>}
+      </div>
+      {!f && <p className="text-xs text-muted-foreground">The panel opens the pages this account's ads use and fixes what Google checks: it removes "official website" claims, adds a disclaimer, the privacy policy link and the RERA number (only when the website itself shows it). Every page is backed up first; Undo puts it back. What it cannot do safely, it lists below for you.</p>}
+      {f?.state === "failed" && <p className="text-xs text-red-700 dark:text-red-300">Could not finish: {f.error}</p>}
+      {f?.state === "undone" && <p className="text-xs text-muted-foreground">The pages were put back as they were.</p>}
+      {f?.state === "done" && <>
+        <p className="text-xs">{f.sites.length ? f.sites.map((x) => `${x.website}: ${x.fixed} page(s) fixed${x.fine ? `, ${x.fine} already fine` : ""}${x.failed ? `, ${x.failed} could not be changed` : ""}`).join(" · ") : "No page of this account is in the panel's websites."}{fixed ? ` · ${live} of ${fixed} seen on the live site` : ""}{fine && !fixed ? " · nothing needed changing" : ""}. Checked again every 2 hours while the appeal is open{f.refixed ? ` (fixed again ${f.refixed} time(s) after new uploads)` : ""}.</p>
+        {f.done.length > 0 && <div><p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">Done by the panel</p><ul className="list-disc pl-5 text-xs">{f.done.map((x, i) => <li key={i}>{x}</li>)}</ul></div>}
+        {f.human.length > 0 && <div><p className="text-xs font-semibold text-amber-700 dark:text-amber-300">Needs a person (the panel does not guess these)</p><ul className="list-disc pl-5 text-xs">{f.human.map((x, i) => <li key={i}>{x}</li>)}</ul></div>}
+        <p className="text-xs text-muted-foreground">In the account itself (billing, verification, users, documents) only a person can act: Google lets no tool change a suspended account. Those steps are in the report below.</p>
+        <button type="button" className="text-xs text-primary underline" onClick={() => setShow(!show)}>{show ? "Hide" : "Show"} every page</button>
+        {show && <ul className="max-h-60 space-y-1 overflow-auto text-xs">{(pages.data?.pages ?? []).map((p) => (
+          <li key={p.objectName} className="rounded bg-muted/30 p-1.5"><a href={p.url} target="_blank" rel="noreferrer" className="break-all text-primary underline">{p.url}</a> · {p.state === "fixed" ? "fixed" : p.state === "ok" ? "fine" : p.state}{p.live ? ` · live: ${p.live === "ok" ? "seen" : p.live === "old" ? "not visible yet" : "not reachable"}` : ""}
+            {p.done.length > 0 && <span className="block text-muted-foreground">{p.done.join(" · ")}</span>}</li>))}</ul>}
+      </>}
+    </section>
+  );
+}
+
 function AppealDialog({ id, onClose }: { id: number; onClose: () => void }) {
   const { toast } = useToast(); const qc = useQueryClient();
-  const { data: d } = useQuery<Detail>({ queryKey: ["appeal", id], queryFn: () => call(`/account-status/appeals/${id}`), refetchInterval: (q) => ((q.state.data as Detail | undefined)?.status === "preparing" ? 4000 : false) });
+  const { data: d } = useQuery<Detail>({ queryKey: ["appeal", id], queryFn: () => call(`/account-status/appeals/${id}`), refetchInterval: (q) => { const x = q.state.data as Detail | undefined; return x?.status === "preparing" || x?.fix?.state === "running" ? 4000 : false; } });
   const [note, setNote] = useState<string | null>(null);
   const mark = useMutation({
     mutationFn: (status: string) => call(`/account-status/appeals/${id}/mark`, { method: "POST", body: JSON.stringify({ status, note: note ?? d?.notes ?? "" }) }),
@@ -171,6 +219,9 @@ function AppealDialog({ id, onClose }: { id: number; onClose: () => void }) {
 
           {d.status === "preparing" && <p className="flex items-center gap-2 rounded-xl border p-3 text-sm"><Loader2 className="h-4 w-4 animate-spin" /> Reading the account and its pages, then writing the report (about 1–2 minutes)…</p>}
           {d.status === "failed" && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">The report could not be made: {d.error}</p>}
+          {d.nextSendAt && <p className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+            An appeal for this account was sent on <b>{dayOf(d.lastSentAt!)}</b>. Do not send another one before <b>{dayOf(d.nextSendAt)}</b>: Google may stop looking at appeals for 7 days if you send too many.</p>}
+          {!["won", "cancelled", "active_again"].includes(d.status) && <FixSection d={d} />}
           {d.unreadable.length > 0 && <p className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">Google did not let the panel read: {d.unreadable.join(" · ")}. The report uses only what could be read.</p>}
 
           {d.report && <div className="space-y-4 text-sm">
@@ -183,7 +234,7 @@ function AppealDialog({ id, onClose }: { id: number; onClose: () => void }) {
             {d.report.fixes.length > 0 && <section><h4 className="font-semibold">Fix before appealing</h4><ol className="list-decimal space-y-1 pl-5">{d.report.fixes.map((x, i) => <li key={i}>{x.text}<Proof ids={x.evidence} /></li>)}</ol></section>}
             {d.report.documents.length > 0 && <section><h4 className="font-semibold">Keep these documents ready</h4><ul className="list-disc pl-5">{d.report.documents.map((x, i) => <li key={i}>{x}</li>)}</ul></section>}
             <section>
-              <div className="flex items-center justify-between"><h4 className="font-semibold">Appeal text (send only after the fixes; fill the [brackets])</h4><Button size="sm" variant="outline" onClick={() => copy(d.draft ?? d.report!.draft)}><Copy className="mr-1 h-3 w-3" />Copy</Button></div>
+              <div className="flex items-center justify-between"><h4 className="font-semibold">Appeal text: copy it into Google's appeal form (fill any [brackets] first)</h4><Button size="sm" variant="outline" onClick={() => copy(d.draft ?? d.report!.draft)}><Copy className="mr-1 h-3 w-3" />Copy</Button></div>
               <pre className="mt-1 whitespace-pre-wrap rounded-xl border bg-muted/30 p-3 font-sans text-sm">{d.draft ?? d.report.draft}</pre>
             </section>
           </div>}
@@ -197,7 +248,7 @@ function AppealDialog({ id, onClose }: { id: number; onClose: () => void }) {
             <Textarea placeholder="Notes (what was fixed, documents sent, Google's reply)" value={note ?? d.notes ?? ""} onChange={(e) => setNote(e.target.value)} />
             <div className="flex flex-wrap gap-2">
               <Button size="sm" variant="outline" onClick={() => mark.mutate("note")} disabled={mark.isPending}>Save note</Button>
-              {["ready", "failed", "rejected"].includes(d.status) && <Button size="sm" onClick={() => mark.mutate("sent")} disabled={mark.isPending}>I sent the appeal in Google Ads</Button>}
+              {["ready", "failed", "rejected"].includes(d.status) && <Button size="sm" onClick={() => mark.mutate("sent")} disabled={mark.isPending || !!d.nextSendAt} title={d.nextSendAt ? `Wait until ${dayOf(d.nextSendAt)}` : undefined}>I sent the appeal in Google Ads</Button>}
               {d.status === "sent" && <Button size="sm" variant="outline" onClick={() => mark.mutate("rejected")} disabled={mark.isPending}>Google rejected it</Button>}
               {["preparing", "ready", "failed", "sent"].includes(d.status) && <Button size="sm" variant="ghost" onClick={() => mark.mutate("cancelled")} disabled={mark.isPending}>Cancel this appeal</Button>}
             </div>

@@ -10,7 +10,8 @@ import { processJob } from "../agentic/pipeline.js";
 import { ccIdentity, runBrainWork } from "../agentic/chat/claudeCode.js";
 import { autoBrainRuns, autoBrainStatus } from "../agentic/autoBrain.js";
 import { accountLogFor, accountStatusFor, checkWorkspace } from "../agentic/accountHealth.js";
-import { appealDetail, appealsFor, markAppeal, startAppeal } from "../agentic/appeals.js";
+import { appealDetail, appealsFor, markAppeal, rewriteReport, startAppeal } from "../agentic/appeals.js";
+import { fixPages, startFix, undoFix } from "../agentic/appealFix.js";
 import { createLeadConversion, importBuckets, removeKey, saveKey, saveSites, scanPages, scanReport, scansFor, startScan, testBuckets } from "../agentic/landingTags.js";
 import { deniedText, type Perm } from "../lib/permissions.js";
 import { accountSeries, periodSummary, watchItems, watchedAccounts, WATCH_LIMIT } from "../agentic/perfWatch.js";
@@ -598,6 +599,35 @@ router.post("/account-status/appeals/:id/mark", async (req, res) => {
   const r = await markAppeal(user.id, { actorId: user.actorId, email: me?.email ?? "" }, Number(req.params.id), String(req.body?.status ?? ""), req.body?.note);
   if (r.error) { res.status(400).json({ error: r.error }); return; }
   res.json({ ok: true, ...(await appealDetail(user.id, user.actorId, Number(req.params.id))) });
+});
+// Owner (30 Dec 2026): one-click landing page fix for an appeal (appealFix.ts). It changes live pages (backup + Undo), so it
+// needs Appeals + (Landing pages permission or admin), and access to the account.
+async function appealFixUser(req: Request, res: Response) {
+  const user = await userOr401(req, res); if (!user) return null;
+  if (!need(user, "appeals.use", res)) return null;
+  if (!user.perms.has("landingTags.use") && user.role !== "admin" && user.role !== "owner") { res.status(403).json({ error: "Changing landing pages needs an admin or the Landing pages permission (Team page)." }); return null; }
+  const d = await appealDetail(user.id, user.actorId, Number(req.params.id));
+  if (!d) { res.status(404).json({ error: "Appeal not found" }); return null; }
+  return user;
+}
+router.post("/account-status/appeals/:id/fix", async (req, res) => {
+  const user = await appealFixUser(req, res); if (!user) return;
+  const [me] = await db.select({ email: users.email }).from(users).where(eq(users.id, user.actorId)).limit(1);
+  const actor = { actorId: user.actorId, email: me?.email ?? "" };
+  const r = await startFix(user.id, actor, Number(req.params.id), [actor], (id) => rewriteReport(id));
+  if (r.error) { res.status(400).json(r); return; }
+  res.json({ ok: true, ...(await appealDetail(user.id, user.actorId, Number(req.params.id))) });
+});
+router.post("/account-status/appeals/:id/fix/undo", async (req, res) => {
+  const user = await appealFixUser(req, res); if (!user) return;
+  try { const r = await undoFix(user.id, Number(req.params.id)); res.json({ ok: true, ...r }); } catch (e) { res.status(400).json({ error: (e as Error).message }); }
+});
+router.get("/account-status/appeals/:id/fix/pages", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  if (!need(user, "accountStatus.view", res)) return;
+  const d = await appealDetail(user.id, user.actorId, Number(req.params.id));
+  if (!d) { res.status(404).json({ error: "Appeal not found" }); return; }
+  res.json({ pages: await fixPages(user.id, Number(req.params.id)) });
 });
 // Landing page tags (admin only). The scan only reads; the one write is the team lead conversion (button, below).
 async function landingAdmin(req: Request, res: Response) {

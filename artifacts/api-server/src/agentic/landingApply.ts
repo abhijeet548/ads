@@ -75,7 +75,7 @@ async function rwToken(): Promise<string> {
   return t;
 }
 
-class SlowDown extends Error { slow = true; }
+export class SlowDown extends Error { slow = true; }
 async function gcs(url: string, init: RequestInit = {}, okStatus: number[] = []): Promise<Response> {
   for (let attempt = 0; ; attempt++) {
     const r = await fetch(url, { ...init, headers: { Authorization: `Bearer ${await rwToken()}`, ...(init.headers ?? {}) } });
@@ -88,8 +88,8 @@ async function gcs(url: string, init: RequestInit = {}, okStatus: number[] = [])
   }
 }
 
-interface Obj { name: string; generation: string; updated: string; size: number; contentType?: string; contentEncoding?: string; cacheControl?: string; contentDisposition?: string; contentLanguage?: string; metadata?: Record<string, string> }
-async function listObjects(bucket: string, folder: string): Promise<Obj[]> {
+export interface Obj { name: string; generation: string; updated: string; size: number; contentType?: string; contentEncoding?: string; cacheControl?: string; contentDisposition?: string; contentLanguage?: string; metadata?: Record<string, string> }
+export async function listObjects(bucket: string, folder: string): Promise<Obj[]> {
   const out: Obj[] = []; let pageToken = "";
   do {
     const u = new URL(`${GCS}/b/${encodeURIComponent(bucket)}/o`);
@@ -103,19 +103,19 @@ async function listObjects(bucket: string, folder: string): Promise<Obj[]> {
   } while (pageToken);
   return out;
 }
-async function readObj(bucket: string, name: string, generation: string): Promise<string> {
+export async function readObj(bucket: string, name: string, generation: string): Promise<string> {
   const r = await gcs(`${GCS}/b/${encodeURIComponent(bucket)}/o/${encodeURIComponent(name)}?alt=media&generation=${generation}`);
   const buf = Buffer.from(await r.arrayBuffer());
   if (buf.length > 3_000_000) throw new Error("Page file is over 3 MB");
   return buf.toString("utf8");
 }
 /** Anyone can open the file straight from Google Cloud (how these sites are served). */
-async function isPublic(bucket: string, name: string): Promise<boolean> {
+export async function isPublic(bucket: string, name: string): Promise<boolean> {
   const r = await fetch(`https://storage.googleapis.com/${encodeURIComponent(bucket)}/${name.split("/").map(encodeURIComponent).join("/")}`, { method: "HEAD", cache: "no-store" }).catch(() => null);
   return !!r && r.status === 200;
 }
 /** Writes the page only if it is still the version we read; keeps its type, caching, headers and public access. */
-async function writeObj(bucket: string, o: Obj, html: string, publicRead: boolean): Promise<string> {
+export async function writeObj(bucket: string, o: Obj, html: string, publicRead: boolean): Promise<string> {
   const meta: Record<string, unknown> = { name: o.name, contentType: o.contentType || "text/html; charset=utf-8" };
   for (const k of ["cacheControl", "contentDisposition", "contentLanguage", "metadata"] as const) if (o[k]) meta[k] = o[k];
   const boundary = `drx${createHash("md5").update(String(Math.random())).digest("hex")}`;

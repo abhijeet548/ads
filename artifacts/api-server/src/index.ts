@@ -1,5 +1,6 @@
 import "./lib/loadEnv.js";
 import { ensureApplyTables, startLandingKeeper } from "./agentic/landingApply.js";
+import { startAppealFixKeeper } from "./agentic/appealFix.js";
 import { loadCredentials } from "./lib/loadCredentials.js";
 import { logger } from "./lib/logger.js";
 import { runMigrations } from "./lib/migrations.js";
@@ -37,7 +38,7 @@ async function main() {
       process.exit(1);
     }
     logger.info({ port, host }, "Server listening");
-    if (process.env.AGENTIC_WORKERS_IN_API !== "false") { startWorkers(); startLandingKeeper(); startAutoScans(); }
+    if (process.env.AGENTIC_WORKERS_IN_API !== "false") { startWorkers(); startLandingKeeper(); startAutoScans(); startAppealFixKeeper(); }
   });
 }
 

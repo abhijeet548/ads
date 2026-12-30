@@ -7,6 +7,7 @@ import { emailPerson } from "./emailAlerts.js";
 import { panelUrl } from "../lib/mailer.js";
 import { callTool } from "./toolBridge.js";
 import { appealOutcomes, ensureAppealTables, refreshSuspendedFacts } from "./appeals.js";
+import { ensureAppealFixTables } from "./appealFix.js";
 
 /**
  * Ad account status (suspended / cancelled / closed), for every account the workspace's Google login can reach.
@@ -49,6 +50,7 @@ export async function ensureAccountStatusTable() {
     ALTER TABLE ad_account_status_log ADD COLUMN IF NOT EXISTS manager_name VARCHAR(300);
   `);
   await ensureAppealTables();
+  await ensureAppealFixTables();
 }
 
 export function startAccountHealth() {

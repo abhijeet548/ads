@@ -1,4 +1,4 @@
-import { pgTable, varchar, timestamp, primaryKey, boolean, serial, index, jsonb, text, doublePrecision } from "drizzle-orm/pg-core";
+import { pgTable, varchar, timestamp, primaryKey, boolean, serial, index, jsonb, text, doublePrecision, integer, unique } from "drizzle-orm/pg-core";
 
 /** Ad account status per workspace (active / suspended / cancelled / closed / no longer seen in its MCC), refreshed every hour (agentic/accountHealth.ts). */
 export const adAccountStatus = pgTable("ad_account_status", {
@@ -50,7 +50,28 @@ export const accountAppeals = pgTable("account_appeals", {
   sentAt: timestamp("sent_at"),
   outcomeAt: timestamp("outcome_at"),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  fix: jsonb("fix"),
 }, (t) => [index("account_appeals_ws_idx").on(t.workspaceId, t.accountId, t.id.desc())]);
+
+/** One-click landing page fix for an appeal (agentic/appealFix.ts, 30 Dec 2026): one row per page file. */
+export const appealFixPages = pgTable("appeal_fix_pages", {
+  id: serial("id").primaryKey(),
+  workspaceId: varchar("workspace_id", { length: 36 }).notNull(),
+  appealId: integer("appeal_id").notNull(),
+  bucket: varchar("bucket", { length: 222 }).notNull(),
+  objectName: text("object_name").notNull(),
+  url: text("url"),
+  state: varchar("state", { length: 20 }).notNull(),
+  done: jsonb("done"),
+  human: jsonb("human"),
+  genSeen: varchar("gen_seen", { length: 40 }),
+  genWritten: varchar("gen_written", { length: 40 }),
+  backup: text("backup"),
+  live: varchar("live", { length: 20 }),
+  times: integer("times").notNull().default(0),
+  fixedAt: timestamp("fixed_at"),
+  checkedAt: timestamp("checked_at"),
+}, (t) => [unique("appeal_fix_pages_obj").on(t.workspaceId, t.appealId, t.bucket, t.objectName), index("appeal_fix_pages_appeal_idx").on(t.appealId)]);
 
 /** Every status change seen between two checks (suspended, active again, closed, NEW in an MCC, REMOVED = no longer seen in its MCC). */
 export const adAccountStatusLog = pgTable("ad_account_status_log", {

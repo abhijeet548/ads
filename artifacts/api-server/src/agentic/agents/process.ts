@@ -258,9 +258,14 @@ export function applyProcess(config: ProcessConfig | undefined, brief: Brief, sp
     const brandUser = type.brandKeywords || (type.onlyUserKeywords && !own.length) ? [...(brief.adGroupPlan ?? []).flatMap((g) => g.keywords), ...(brief.extraKeywords ?? [])].map(norm) : [];
     const city = (brief.sublocation ?? "").split(",").map((x) => x.trim()).filter(Boolean).pop()
       ?? (brief.locations ?? []).find((x) => !/^\d{6}$/.test(x.trim()) && !/radius/i.test(x)) ?? "";
-    const fill = (t: string) => t.replace(/\{project\}/g, brief.projectName ?? brief.product ?? "").replace(/\{builder\}/g, brief.builderName ?? brief.businessName ?? "")
-      .replace(/\{city\}/g, city).replace(/\{typology\}/g, (brief.typology ?? "").split(/[,&]/)[0].trim());
-    const templ = type.onlyUserKeywords ? [] : (type.termTemplates ?? []).filter((t) => !/\{city\}/.test(t) || city).map(fill).map(norm);
+    // {location1} = the project's area (first part of the sublocation), {location2} = the city.
+    const area = (brief.sublocation ?? "").split(",").map((x) => x.trim()).filter(Boolean)[0] ?? "";
+    // {typology}: "2 & 3 BHK Apartments" → "2 BHK" (the size only, the team's terms add "flats" / "apartments").
+    const typ = (() => { const t = (brief.typology ?? "").trim(); const m = t.match(/(\d+(?:\.\d)?)\s*(?:&|,|and|\/|-)?[^a-z]*bhk/i); return m ? `${m[1]} BHK` : t.split(/[,&]/)[0].trim(); })();
+    const vals: Record<string, string> = { project: brief.projectName ?? brief.product ?? "", builder: brief.builderName ?? brief.businessName ?? "", city, location1: area, location2: city, typology: typ };
+    const fill = (t: string) => t.replace(/\{(\w+)\}/g, (_, k: string) => vals[k] ?? "");
+    // A term is left out when one of its parts is unknown (no area, no typology …), never half-filled.
+    const templ = type.onlyUserKeywords ? [] : (type.termTemplates ?? []).filter((t) => [...t.matchAll(/\{(\w+)\}/g)].every((m) => (vals[m[1]] ?? "").trim())).map(fill).map(norm);
     const re = type.aiTermsMatch ? new RegExp(type.aiTermsMatch, "i") : null;
     const ai = !type.onlyUserKeywords && (type.brandKeywords || re) ? ((spec.audienceSearchTerms as string[]) ?? []).map(norm).filter((t) => !re || re.test(t)) : [];
     const user = [...own, ...brandUser].filter((t) => t.length >= 2 && t.length <= 80);

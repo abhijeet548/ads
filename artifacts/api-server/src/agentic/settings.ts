@@ -85,7 +85,7 @@ export const SETTINGS: SettingDef[] = ([
   { id: "aud.brokers.ae", group: G.aud, kind: "list", maxItems: 100, targets: AUD_TARGETS("brokers.apps.AE"), label: "Type 2: broker / property apps (Dubai)" },
   { id: "aud.brokers.inMarket", group: G.aud, kind: "list", maxItems: 5, targets: AUD_TARGETS("brokers.inMarket"), label: "Type 2: in-market segments (residential)", help: "Google's segment names, e.g. Apartments (For Sale)." },
   { id: "aud.brokers.inMarketCommercial", group: G.aud, kind: "list", maxItems: 5, targets: AUD_TARGETS("brokers.inMarketCommercial"), label: "Type 2: in-market segments (commercial projects)", help: "Used instead of the residential ones when the project is shops / offices / SCO. Google's segment names, e.g. Commercial Properties (For Sale)." },
-  { id: "aud.nri.terms", group: G.aud, kind: "list", maxItems: 50, targets: AUD_TARGETS("nri.termTemplates"), label: "Type 3: NRI search terms", help: "{project}, {builder}, {city} and {typology} are filled in." },
+  { id: "aud.nri.terms", group: G.aud, kind: "list", maxItems: 50, targets: AUD_TARGETS("nri.termTemplates"), label: "Type 3: NRI search terms", help: "Used after your own NRI keywords. {project}, {builder}, {typology} (e.g. 3 BHK), {location1} (the project's area, e.g. Kokapet) and {location2} or {city} (the city) are filled in; a term with an unknown part is left out." },
 
   // YouTube
   { id: "yt.cpv", group: G.yt, kind: "number", unit: "₹", min: 0.1, max: 100, targets: [pb("google_video", "defaults.videoTypes.views.targetCpv")], label: "Video views (combined): target cost per view" },

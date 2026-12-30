@@ -457,11 +457,25 @@ const googleDemandGen: PlaybookDefinition = {
           },
         },
         nri: {
-          // Team doc 24 Dec: keywords only as the user gives them, URLs found by the engine, no interests / in-market.
-          label: "Type 3: your NRI keywords + project URLs", urls: true, onlyUserKeywords: true,
-          aiTermsMatch: "\\bnri\\b|non resident|overseas|abroad|from (usa|uk|us|canada|dubai|uae|singapore|australia)",
-          termTemplates: ["{project} nri", "{builder} {project} nri", "{project} for nri", "nri property in {city}", "nri investment in {city}",
-            "property in {city} for nri", "{typology} in {city} for nri", "nri real estate {city}", "buy property in {city} from abroad", "nri home loan {city}"],
+          // Team sheet "nri.csv" (30 Dec 2026): your NRI keywords first, then these terms filled with the project
+          // ({location1} = the project's area, {location2} = the city); no AI terms, no interests / in-market. URLs by the engine.
+          label: "Type 3: your NRI keywords + the team's NRI terms + project URLs", urls: true,
+          termTemplates: [
+            "{project} {location2}", "{project} {location1}", "{location2} {builder} apartments", "{location1} {builder} apartments",
+            "{builder} {typology} flats {location2}", "{builder} {typology} flats {location1}", "{builder} apartments for sale {location2}",
+            "{builder} apartments for sale {location1}", "{builder} {project} apartments for sale", "{builder} {location1}", "{builder} {location2}",
+            "{builder} group {location2}", "{builder} group {location1}", "{builder} homes {location2}", "{builder} homes {location1}",
+            "{builder} {location2} project", "{builder} {location1} project", "{builder} new apartments {location2}",
+            "{builder} new apartments {location1}", "{builder} new project {location2}", "{builder} new project {location1}",
+            "{builder} project {location2}", "{builder} project {location1}", "{builder} properties {location2}", "{builder} properties {location1}",
+            "{builder} property {location2}", "{builder} property {location1}", "{builder} residential apartments {location1}",
+            "{builder} residential apartments {location2}", "{builder} residential for sale {location1}",
+            "{builder} residential for sale {location2}", "{builder} upcoming launch project {location2}",
+            "{builder} upcoming launch project {location1}", "{builder} residential projects in {location2}",
+            "{builder} residential projects in {location1}", "{builder} {location1} new launch {location2}", "{builder} new launch {location1}",
+            "upcoming {builder} flats {location2}", "upcoming {builder} flats {location1}", "{builder} housing projects {location2}",
+            "{builder} housing projects {location1}",
+          ],
         },
       },
     },

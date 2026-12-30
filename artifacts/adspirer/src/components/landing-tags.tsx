@@ -89,6 +89,24 @@ function AppliedPages({ bucket }: { bucket: string }) {
   );
 }
 
+/** All websites that need the tag, in one go (same safe path, one website after another, slowed down when Google asks). */
+function ApplyAllButton({ count }: { count: number }) {
+  const { toast } = useToast(); const qc = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  async function go() {
+    if (!(await askConfirm({
+      title: `Apply the tag on all ${count.toLocaleString()} website(s) that need it?`,
+      description: "Every website from the newest check that has a page needing the tag is turned on: each page is backed up, written only if unchanged, read back and checked live; Tag Manager pages that already send the account's tag, iframe forms and pages without a thank-you page are left alone. It runs in the background (about an hour for a few hundred websites) and keeps them up to date afterwards. Undo works per website. Spends nothing, changes no campaign.",
+      confirmLabel: "Apply on all",
+    }))) return;
+    setBusy(true);
+    try { const r = await call<{ queued: number }>("/landing-tags/apply", { method: "POST", body: JSON.stringify({ all: true }) }); toast({ title: "Started", description: `${r.queued} website(s) queued. Progress: Overview → Automatic tagging.` }); void qc.invalidateQueries({ queryKey: ["landing-apply"] }); }
+    catch (e) { toast({ title: "Not started", description: (e as Error).message, variant: "destructive" }); }
+    finally { setBusy(false); }
+  }
+  return <Button size="sm" disabled={busy || !count} onClick={() => void go()}>{busy ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <CheckCircle2 className="mr-1 h-3 w-3" />}Apply automatically on all ({count.toLocaleString()})</Button>;
+}
+
 /** Landing pages overview: what automatic tagging did (one place: here and the button per website in Pages to fix). */
 function AutoApplyCard() {
   const { data } = useApply();
@@ -538,6 +556,7 @@ export function LandingFix() {
           <Button key={g} size="sm" variant={group === g ? "default" : "outline"} onClick={() => { setGroup(g); setLimit(50); }}>{l} ({(id === ov.data?.summaryScan ? grp(g) : "…").toLocaleString()})</Button>
         ))}
         <Input className="h-8 max-w-xs" placeholder="Find a website or account" value={q} onChange={(e) => setQ(e.target.value)} />
+        {group === "need" && data && <ApplyAllButton count={sites.length} />}
         {data && <Button size="sm" variant="ghost" onClick={() => downloadCsv(id, data.pages, `-${group}`)}><Download className="mr-1 h-3 w-3" />Download all ({data.pages.length})</Button>}
       </div>
       <p className="rounded-lg bg-muted/40 p-3 text-sm">{TEXT[group]}</p>

@@ -77,3 +77,11 @@ per website; Overview → Automatic tagging card (status per website, every page
   conversion …/mwafCI2OodkZEM_kuZk-): index.html + search.html got the Google tag, thanks.html tag + lead event; 4 policy/submit pages left
   alone. Checked: live site shows the block on all 3, only our block differs from the backup, file still public (200), gtag.js serves this id,
   second run wrote nothing. The thank-you page was not opened in a browser on purpose (it would count a fake lead).
+- Dry run (decide only, nothing written) over all 389 websites of check #5 that need the tag, 30 Dec: 0 errors; 634 thank-you pages
+  (lead event) + 2,597 ad / form pages (Google tag) on 383 websites; 1,021 already fine; the rest policy / submit pages or not in an active ad.
+  Found and fixed on the way: (1) `gtm.js?id=AW-…` is Google's other address for the plain Google tag, not Tag Manager (342 pages were
+  wrongly "Tag Manager"; now only a real GTM-… container counts and its public gtm.js is read: it already sends the account → left alone,
+  it does not → our tag beside it with a note); (2) page builder pages with no <head> start tag, or no </head> at all (141 pages): the
+  block goes before </head>, else right after <head>, else before <body, else right after <html> (all still the head for the browser).
+- "Apply automatically on all (N)" on Pages to fix → Need the tag: every website of the newest check with a page that needs the tag.
+

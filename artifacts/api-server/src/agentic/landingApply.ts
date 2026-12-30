@@ -11,7 +11,9 @@
  *  - page that already has the Google tag (another id): only gtag('config', …) is added, the loader is not repeated;
  *  - page that already fires this account's lead event (any label): left as it is (no double count), flagged;
  *  - our block there but for an old tag (conversion changed): the block is replaced;
- *  - Tag Manager, iframe forms, compressed files, no <head>, no thank-you page to fire on, no usable lead tag: skipped.
+ *  - Tag Manager on the page: its public container (gtm.js) is read; it already sends this account → left alone (no double
+ *    count); it does not → our tag is added beside it (Google supports both); container unreadable → skipped;
+ *  - iframe forms, compressed files, no </head>, no thank-you page to fire on, no usable lead tag: skipped.
  *
  * Websites someone applied are "managed": the keeper (every 2 hours, one process at a time via a database lock) lists
  * their files, re-reads only what changed (the page builder re-uploads pages and wipes tags), re-applies, and once a day
@@ -145,12 +147,17 @@ export function buildBlock(w: Want, f: Found): string {
   return `<!-- ${markerText(w)} -->\n${loader}<script>\n${lines.join("\n")}\n</script>\n<!-- /${MARKER} -->\n`;
 }
 export const stripBlock = (html: string) => html.replace(BLOCK_RE, "\n");
-/** Our block right before </head> (the page's own code untouched). */
+/** Our block right before </head>; a page without one (still the head for the
+ *  browser): after <head>, else before <body, else after <html …>. The page's own code is untouched. */
 export function insertBlock(html: string, block: string): string | null {
   const clean = stripBlock(html);
-  const i = clean.search(/<\/head\s*>/i);
+  let i = clean.search(/<\/head\s*>/i);
+  const after = (re: RegExp) => { const m = re.exec(clean); return m ? m.index + m[0].length : -1; };
+  if (i < 0) i = after(/<head(?:\s[^>]*)?>/i);
+  if (i < 0) i = clean.search(/<body\b/i);
+  if (i < 0) i = after(/<html\b[^>]*>/i);
   if (i < 0) return null;
-  return clean.slice(0, i) + block + clean.slice(i);
+  return clean.slice(0, i) + (clean[i - 1] === "\n" ? "" : "\n") + block + clean.slice(i);
 }
 
 // ───────────── deciding per page (apply) ─────────────
@@ -159,15 +166,20 @@ type Plan = { act: "write" | "ok" | "skip"; reason: string; want?: Want; flags: 
 
 /** What this page needs. Pure: the page, its accounts' tags and whether its folder has a thank-you page. */
 export function planPage(name: string, html: string, o: Pick<Obj, "contentEncoding">, tags: { id: string; awId: string; sendTo: string | null; codeless: boolean }[],
-  adPage: boolean, folderHasThanks: boolean): Plan {
+  adPage: boolean, folderHasThanks: boolean, gtmHas?: (awId: string) => boolean | undefined): Plan {
   const flags: string[] = [];
   const file = name.split("/").pop() ?? "";
   if (o.contentEncoding) return { act: "skip", reason: `Compressed file (${o.contentEncoding}): not changed`, flags };
   if (NO_TAG_NAME.test(file)) return { act: "skip", reason: "Policy / submit page: needs no tag", flags };
   const f = readPage(name, html);
-  if (!f.head) return { act: "skip", reason: "Not a full HTML page (no <head>)", flags };
-  if (f.gtm) return { act: "skip", reason: "Google Tag Manager is on this page: add the tag inside Tag Manager", flags };
+  if (!f.head) return { act: "skip", reason: "Not a full HTML page (no <html>, <head> or <body>)", flags };
   if (!tags.length) return { act: "skip", reason: "No account using this page has a usable lead tag", flags };
+  if (f.gtm) {
+    const seen = tags.map((t) => gtmHas?.(t.awId));
+    if (seen.some((x) => x === undefined)) return { act: "skip", reason: "Google Tag Manager is on this page and its container could not be read: add the tag inside Tag Manager", flags };
+    if (seen.some((x) => x)) return { act: "ok", reason: "Google Tag Manager on this page already sends this account's tag", flags };
+    flags.push("Tag Manager is on this page without this account's tag: our tag was added beside it");
+  }
   const thank = THANK_NAME.test(file) && !f.forms;
   const awIds = [...new Set(tags.map((t) => t.awId))];
   const sendTos = [...new Set(tags.filter((t) => !t.codeless && t.sendTo).map((t) => t.sendTo as string))];
@@ -199,7 +211,7 @@ export function planPage(name: string, html: string, o: Pick<Obj, "contentEncodi
 
 // ───────────── one website ─────────────
 
-interface SiteCtx { ws: string; site: Site; actor: string; full: boolean }
+interface SiteCtx { ws: string; site: Site; actor: string; full: boolean; dry?: { name: string; act: string; reason: string; kind?: string; flags: string[]; want?: Want }[] }
 type Tag = { id: string; awId: string; sendTo: string | null; codeless: boolean };
 
 /** Accounts per page key for this website, from the 24 h cache; refreshed for its accounts when older. */
@@ -272,6 +284,13 @@ export async function runSite(c: SiteCtx): Promise<Record<string, number>> {
   const thanksDirs = new Set(objs.filter((o) => THANK_NAME.test(o.name.split("/").pop() ?? "")).map((o) => dirOf(pageKey(`https://${site.website}/${rel(o.name)}`))));
   const dirAcc = new Map<string, Set<string>>();
   for (const [k, ids] of byKey) { const d = dirOf(k); if (!dirAcc.has(d)) dirAcc.set(d, new Set()); ids.forEach((i) => dirAcc.get(d)!.add(i)); }
+  // Tag Manager containers are public: read once per round, to see whether they already send the account's tag.
+  const gtmText = new Map<string, Promise<string | null>>();
+  const container = (id: string) => {
+    if (!gtmText.has(id)) gtmText.set(id, fetch(`https://www.googletagmanager.com/gtm.js?id=${id}`, { signal: AbortSignal.timeout(15_000) })
+      .then(async (r) => (r.ok ? r.text() : null)).catch(() => null));
+    return gtmText.get(id)!;
+  };
   for (const o of objs) {
     const url = `https://${site.website}/${rel(o.name)}`, k = pageKey(url);
     const p: any = seen.get(o.name);
@@ -295,9 +314,16 @@ export async function runSite(c: SiteCtx): Promise<Record<string, number>> {
          extra.send ? JSON.stringify(extra.send) : null, extra.written ?? null, extra.backup ?? null, extra.live ?? null, JSON.stringify(extra.flags ?? []), extra.times ?? 0]);
     };
     try {
-      if (!accIds.length && !p) { counts.skipped++; continue; } // not linked to an active ad: not recorded (keeps the list short)
+      if (!accIds.length && !p) { counts.skipped++; c.dry?.push({ name: o.name, act: "skip", reason: "Not linked to an active ad", flags: [] }); continue; } // not linked to an active ad: not recorded (keeps the list short)
       const html = await readObj(site.bucket, o.name, o.generation);
-      const plan = planPage(o.name, html, o, usable, adPage, thanksDirs.has(dirOf(k)));
+      const gtmIds = [...new Set(html.match(/GTM-[A-Z0-9]{4,10}/g) ?? [])];
+      const texts = await Promise.all(gtmIds.map(container));
+      const gtmHas = (awId: string) => (!gtmIds.length || texts.some((t) => t === null) ? undefined : texts.some((t) => t!.includes(awId.replace(/^AW-/, ""))));
+      const plan = planPage(o.name, html, o, usable, adPage, thanksDirs.has(dirOf(k)), gtmHas);
+      if (c.dry) { // dry run: decide only, nothing written or recorded
+        c.dry.push({ name: o.name, act: plan.act, reason: plan.act === "skip" && whyNot.length && !usable.length ? whyNot.join("; ") : plan.reason, kind: plan.kind, flags: plan.flags, want: plan.want });
+        continue;
+      }
       if (plan.act === "skip") { counts.skipped++; await save("skipped", whyNot.length && !usable.length ? whyNot.join("; ") : plan.reason, { flags: plan.flags }); continue; }
       if (plan.act === "ok") {
         counts.ok++;
@@ -343,7 +369,7 @@ export async function applySites(ws: string, actor: string, which: { bucket: str
   const sites = (await readSites(ws)).filter((s) => s.website);
   let pick: Site[];
   if (which === "all-needed") {
-    const { rows } = await pool.query(`SELECT DISTINCT bucket FROM landing_tag_pages WHERE scan_id=(SELECT id FROM landing_tag_scans WHERE workspace_id=$1 AND status='ready' ORDER BY id DESC LIMIT 1) AND state IN ('planned','already')`, [ws]);
+    const { rows } = await pool.query(`SELECT DISTINCT bucket FROM landing_tag_pages WHERE scan_id=(SELECT id FROM landing_tag_scans WHERE workspace_id=$1 AND status='ready' ORDER BY id DESC LIMIT 1) AND state='planned'`, [ws]);
     const b = new Set(rows.map((r: any) => r.bucket));
     pick = sites.filter((s) => b.has(s.bucket));
   } else pick = sites.filter((s) => which.some((w) => w.bucket === s.bucket && (w.folder ?? s.folder) === s.folder));
@@ -404,6 +430,8 @@ export async function keeperRound(onlyQueued = false): Promise<void> {
 export function startLandingKeeper(): void {
   setTimeout(() => void keeperRound(), 2 * 60_000).unref();
   setInterval(() => void keeperRound(), KEEPER_EVERY_MS).unref();
+  // Websites just turned on (or slowed down by Google) are picked up within 2 minutes, not at the next 2-hour round.
+  setInterval(() => void keeperRound(true), 2 * 60_000).unref();
 }
 
 // ───────────── reads for the panel ─────────────

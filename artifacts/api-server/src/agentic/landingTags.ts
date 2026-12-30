@@ -323,14 +323,16 @@ export interface Found {
 const THANK_NAME = /thank|thanks|success|dhanyavad|shukriya/i;
 export function readPage(name: string, html: string): Found {
   const h = html.slice(0, 2_000_000);
-  const gtagIds = [...new Set([...h.matchAll(/gtag\/js\?id=([A-Z]{1,3}-[A-Z0-9]+)/g), ...h.matchAll(/gtag\(\s*['"]config['"]\s*,\s*['"]([A-Z]{1,3}-[A-Z0-9]+)['"]/g)].map((m) => m[1]))];
+  const gtagIds = [...new Set([...h.matchAll(/(?:gtag\/js|gtm\.js)\?id=((?:AW|G|GT|DC)-[A-Z0-9]+)/g), ...h.matchAll(/gtag\(\s*['"]config['"]\s*,\s*['"]([A-Z]{1,3}-[A-Z0-9]+)['"]/g)].map((m) => m[1]))];
   const sendTo = [...new Set([...h.matchAll(/send_to['"]?\s*:\s*['"](AW-\d+\/[\w-]+)['"]/g)].map((m) => m[1]))];
   const formTags = [...h.matchAll(/<form\b[^>]*>/gi)].map((m) => m[0]);
   const thankRe = THANK_NAME;
   return {
-    head: /<head[\s>]/i.test(h) && /<\/head>/i.test(h),
+    // Some page builder pages have no <head> start tag, or no head tags at all: the browser still makes one (30 Dec).
+    head: /<\/head\s*>|<head[\s>]|<body\b|<html\b[^>]*>/i.test(h),
     gtagIds, sendTo,
-    gtm: /googletagmanager\.com\/gtm\.js|GTM-[A-Z0-9]{4,}/.test(h),
+    // Only a real container is Tag Manager; gtm.js?id=AW-… is Google's other address for the plain Google tag.
+    gtm: /GTM-[A-Z0-9]{4,}/.test(h),
     marker: new RegExp(`<!--\\s*${MARKER}\\s+([^>]*?)-->`).exec(h)?.[1]?.trim() ?? null,
     forms: formTags.length,
     iframeForm: /<iframe\b[^>]*(form|lead|enquir|crm|typeform|jotform|zoho|hubspot|google\.com\/forms)/i.test(h),
@@ -493,7 +495,7 @@ export async function decide(o: GcsObject, url: string, k: string, accountIds: s
   let html: string;
   try { html = await gcsText(token, o.bucket, o.name); } catch (e) { return { state: "failed", reason: `Could not read the file: ${(e as Error).message}`, accounts, flags }; }
   const f = readPage(o.name, html);
-  if (!f.head) return { state: "skipped", reason: "Not a full HTML page (no <head>): nothing is guessed", found: f, accounts, flags };
+  if (!f.head) return { state: "skipped", reason: "Not a full HTML page (no <html>, <head> or <body>): nothing is guessed", found: f, accounts, flags };
   if (f.gtm) return { state: "skipped", reason: "Google Tag Manager is on this page: add the tag inside Tag Manager", found: f, accounts, flags };
   const awIds = [...new Set(usable.map((t: any) => t.awId))];
   const sendTos = [...new Set(usable.filter((t: any) => !t.codeless && t.sendTo).map((t: any) => t.sendTo as string))];

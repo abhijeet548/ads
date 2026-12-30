@@ -146,11 +146,39 @@ router.delete("/claude-link", async (req, res) => {
   res.json({ ok: true });
 });
 
+/** The question a reply ends with (closing paragraph with a "?", links and code not counted), shortened for the chat list. */
+function closingQuestion(text: string): string | null {
+  const parts = String(text ?? "").trimEnd().split(/\n{2,}/);
+  const last = parts[parts.length - 1] ?? "";
+  const plain = last.replace(/\(?https?:\/\/\S+/g, "").replace(/`[^`]*`/g, "");
+  if (!/[?？]/.test(plain) || last.length >= 1500) return null;
+  const q = plain.split(/(?<=[.!?？])\s+/).find((x) => /[?？]/.test(x)) ?? plain;
+  const t = q.replace(/[*_#>]/g, "").replace(/\s+/g, " ").trim();
+  return t.length > 120 ? `${t.slice(0, 117)}…` : t;
+}
+
 // ── Sessions (private to the person, not the workspace) ──
 router.get("/sessions", async (req, res) => {
   const a = await actorOr401(req, res); if (!a) return;
   const rows = await db.select().from(chatSessions).where(eq(chatSessions.userId, a.actorId)).orderBy(desc(chatSessions.updatedAt)).limit(2000);
-  res.json({ sessions: rows.map((s) => ({ ...s, busy: busy.has(s.id) })) });
+  // Which chats wait for this person: the last reply asks something (a question in its closing paragraph, the same
+  // rule the chat page uses), or a campaign started from the chat stopped with a question (needs input).
+  const ids = rows.map((r) => r.id);
+  const asks = new Map<string, { ask: string; at: Date }>();
+  if (ids.length) {
+    const { rows: last } = await pool.query<{ session_id: string; role: string; text: string; meta: any; created_at: Date }>(
+      `SELECT DISTINCT ON (session_id) session_id, role, text, meta, created_at FROM chat_messages WHERE session_id = ANY($1) ORDER BY session_id, id DESC`, [ids]);
+    for (const m of last) {
+      if (m.role !== "assistant" || m.meta?.error || busy.has(m.session_id)) continue;
+      const q = closingQuestion(m.text);
+      if (q) asks.set(m.session_id, { ask: q, at: m.created_at });
+    }
+    const { rows: need } = await pool.query<{ chat_session_id: string; n: string; at: Date }>(
+      `SELECT chat_session_id, COUNT(*) AS n, MAX(updated_at) AS at FROM agent_runs WHERE chat_session_id = ANY($1) AND status = 'needs_input' GROUP BY chat_session_id`, [ids]);
+    for (const r of need) if (!asks.has(r.chat_session_id) && !busy.has(r.chat_session_id))
+      asks.set(r.chat_session_id, { ask: `${r.n} campaign${Number(r.n) > 1 ? "s" : ""} from this chat wait for your answer`, at: r.at });
+  }
+  res.json({ sessions: rows.map((s) => ({ ...s, busy: busy.has(s.id), ask: asks.get(s.id)?.ask ?? null, askAt: asks.get(s.id)?.at ?? null })) });
 });
 
 router.post("/sessions", async (req, res) => {

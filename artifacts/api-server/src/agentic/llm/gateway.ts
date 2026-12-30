@@ -4,6 +4,7 @@ import { and, asc, eq, isNull, or, lt, sql } from "drizzle-orm";
 import { decryptToken } from "../../lib/tokenCrypto.js";
 import { logger } from "../../lib/logger.js";
 import { BRAIN_MODE, resolveViaBrain } from "./brain.js";
+import { getBuildMode, rotate } from "../buildMode.js";
 
 /**
  * One LLM gateway for every agent ("one brain service"):
@@ -135,7 +136,9 @@ export async function complete(opts: {
     throw new NoLlmKeyError("No AI key available. Add one in Campaigns → Settings → AI keys (or set ANTHROPIC_API_KEY).");
   }
   let lastErr: unknown;
-  for (const key of keys) {
+  // Settings → How campaigns are made → API keys: round robin starts each AI step on the next key (load spread over all).
+  const order = (await getBuildMode()).keyOrder === "round_robin" ? rotate(`engine:${opts.userId ?? ""}`, keys) : keys;
+  for (const key of order) {
     try {
       const out = await callProvider(key, opts.tier, opts.system, opts.messages, opts.maxTokens ?? 8000);
       if (key.id !== null) {
@@ -273,5 +276,5 @@ export async function chatKeys(userId: string, provider: "anthropic" | "gemini")
     if ((envCooldown.get(label) ?? 0) > Date.now()) return;
     out.push({ label, secret, cool: async (sec) => { envCooldown.set(label, Date.now() + sec * 1000); }, used: () => {} });
   });
-  return out;
+  return (await getBuildMode()).keyOrder === "round_robin" ? rotate(`chat:${provider}:${userId}`, out) : out;
 }

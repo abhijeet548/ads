@@ -1,5 +1,18 @@
 import { pool } from "@workspace/db";
 import type { Stage } from "./types.js";
+import { getBuildMode } from "./buildMode.js";
+
+/**
+ * Queue mode (Settings → How campaigns are made): the one campaign being made now, across every workspace. A run
+ * already being worked (running / waiting for the AI) first, else the oldest queued one. Runs that wait for a person
+ * (needs input, review) do not hold the queue.
+ */
+const CURRENT_RUN = `SELECT id FROM agent_runs WHERE status IN ('running','awaiting_brain','queued') AND kind <> 'optimize'
+  ORDER BY (status = 'queued'), created_at, id LIMIT 1`;
+export async function currentQueueRun(): Promise<string | null> {
+  const { rows } = await pool.query<{ id: string }>(CURRENT_RUN);
+  return rows[0]?.id ?? null;
+}
 
 /**
  * Postgres job queue. Claiming uses FOR UPDATE SKIP LOCKED so any number of workers
@@ -53,6 +66,7 @@ export async function enqueueMany(items: { runId: string; stage: Stage; priority
 }
 
 export async function claim(workerId: string): Promise<Job | null> {
+  const queueMode = (await getBuildMode()).mode === "queue";
   const { rows } = await pool.query(
     `WITH next AS (
        SELECT j.id FROM agent_jobs j
@@ -60,6 +74,9 @@ export async function claim(workerId: string): Promise<Job | null> {
          AND (j.group_key IS NULL OR (
            SELECT COUNT(*) FROM agent_jobs r WHERE r.status = 'running' AND r.group_key = j.group_key
          ) < $2)
+         -- Queue mode: only the current campaign's steps (other work, e.g. go-live or optimise of live runs, goes on).
+         AND (NOT $3::boolean OR j.run_id = (${CURRENT_RUN}) OR NOT EXISTS (
+           SELECT 1 FROM agent_runs q WHERE q.id = j.run_id AND q.status IN ('running','awaiting_brain','queued') AND q.kind <> 'optimize'))
        ORDER BY j.priority, j.id
        FOR UPDATE SKIP LOCKED
        LIMIT 1
@@ -68,7 +85,7 @@ export async function claim(workerId: string): Promise<Job | null> {
        attempts = attempts + 1, updated_at = NOW()
      FROM next WHERE agent_jobs.id = next.id
      RETURNING agent_jobs.*`,
-    [workerId, ACCOUNT_CONCURRENCY],
+    [workerId, ACCOUNT_CONCURRENCY, queueMode],
   );
   return (rows[0] as Job) ?? null;
 }

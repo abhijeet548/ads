@@ -981,6 +981,75 @@ function Playbooks() {
   );
 }
 
+// ───────────── How campaigns are made (queue / parallel) ─────────────
+
+type BuildModeView = { mode: "queue" | "parallel"; perPlan: number; keyOrder: "priority" | "round_robin"; canEdit: boolean; current: string | null; waiting: Record<string, number>; apiKeys: number };
+
+function BuildModeCard() {
+  const { toast } = useToast();
+  const qc = useQueryClient();
+  const { data } = useQuery<BuildModeView>({ queryKey: ["build-mode"], queryFn: () => api("/build-mode"), refetchInterval: 15000 });
+  const save = useMutation({
+    mutationFn: (body: Partial<BuildModeView>) => api("/build-mode", { method: "PUT", body: JSON.stringify({ mode: data?.mode, perPlan: data?.perPlan, keyOrder: data?.keyOrder, ...body }) }),
+    onSuccess: () => { toast({ title: "Saved" }); qc.invalidateQueries({ queryKey: ["build-mode"] }); },
+    onError: (e: Error) => toast({ title: "Not saved", description: e.message, variant: "destructive" }),
+  });
+  if (!data) return null;
+  const busy = (data.waiting.running ?? 0) + (data.waiting.awaiting_brain ?? 0), queued = data.waiting.queued ?? 0;
+  const off = !data.canEdit || save.isPending;
+  const opt = (on: boolean, title: string, text: string, click: () => void) => (
+    <button type="button" disabled={off} onClick={click}
+      className={`rounded-lg border p-3 text-left text-sm transition ${on ? "border-primary bg-primary/5 ring-1 ring-primary" : "hover:bg-muted/50"} ${off ? "cursor-not-allowed opacity-80" : ""}`}>
+      <div className="font-medium">{on ? "● " : "○ "}{title}</div><p className="mt-1 text-muted-foreground">{text}</p>
+    </button>
+  );
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">How campaigns are made</CardTitle>
+        <CardDescription>
+          One setting for the whole team. Now: {busy} being made, {queued} waiting in line.{data.canEdit ? "" : " Only an admin can change it."}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="grid gap-3 md:grid-cols-2">
+          {opt(data.mode === "queue", "Queue: one campaign at a time",
+            "Every campaign from every team member waits in one line and is made one by one. The next starts when the one before is ready for review (or stopped, or waiting for an answer). Slowest, but nothing runs side by side.",
+            () => save.mutate({ mode: "queue" }))}
+          {opt(data.mode === "parallel", "Parallel: several at once",
+            "Campaigns are made side by side. Each person's own Claude plan takes up to the number below at once; the ad accounts keep their safe limit of 2 builds each.",
+            () => save.mutate({ mode: "parallel" }))}
+        </div>
+        {data.mode === "parallel" && (
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span>Campaigns at once on each person's Claude plan:</span>
+            <Select value={String(data.perPlan)} disabled={off} onValueChange={(v) => save.mutate({ perPlan: Number(v) })}>
+              <SelectTrigger className="w-20"><SelectValue /></SelectTrigger>
+              <SelectContent>{[1, 2, 3, 4, 5, 6, 8, 10].map((n) => <SelectItem key={n} value={String(n)}>{n}</SelectItem>)}</SelectContent>
+            </Select>
+            <span className="text-muted-foreground">More = faster, but a plan reaches its limit sooner.</span>
+          </div>
+        )}
+        <div className="space-y-2">
+          <div className="text-sm font-medium">API keys (the AI keys below: {data.apiKeys} saved)</div>
+          <div className="grid gap-3 md:grid-cols-2">
+            {opt(data.keyOrder === "priority", "By priority",
+              "The first key (lowest priority number) does the work; when it is busy or out of credit, the next one takes over by itself.",
+              () => save.mutate({ keyOrder: "priority" }))}
+            {opt(data.keyOrder === "round_robin", "Round robin",
+              "Each AI step goes to the next key in turn, so the work is spread over all keys. A busy or failing key is skipped by itself. Add more keys below for more speed.",
+              () => save.mutate({ keyOrder: "round_robin" }))}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Claude plans are not rotated: each person's own plan works only on the campaigns that person asked for (a plan is for its holder's own use).
+            For more speed with many people, each member links their own Claude in the chat, or add more API keys here.
+          </p>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
 // ───────────── AI keys ─────────────
 
 function AiKeys() {
@@ -1004,6 +1073,7 @@ function AiKeys() {
 
   return (
     <div className="space-y-4">
+    <BuildModeCard />
     <div className="grid gap-3 rounded-lg border bg-muted/50 p-3 text-sm md:grid-cols-3">
       <div><div className="font-medium">Panel chat (Ads Assistant)</div><p className="text-muted-foreground">Runs on <b>Claude Code</b>. Order for each person: (1) their own Claude plan (My Claude, in the chat), (2) <b>Claude keys added here</b>, shared by your team, used one after another if one runs out, (3) Gemini keys as backup.</p></div>
       <div><div className="font-medium">Campaigns (AI work)</div><p className="text-muted-foreground">Runs <b>by itself</b> on Claude Code: each campaign on the Claude plan of the person who asked for it (else the owner's), several side by side. Improvement checks of live campaigns wait for <b>Do it now</b> on Campaigns → Home. With an AI key added here, the key is used instead.</p></div>

@@ -6,6 +6,8 @@ import { enqueue } from "./queue.js";
 import type { Stage } from "./types.js";
 import { emailPerson } from "./emailAlerts.js";
 import { panelUrl } from "../lib/mailer.js";
+import { getBuildMode } from "./buildMode.js";
+import { currentQueueRun } from "./queue.js";
 
 /**
  * Auto brain: when a campaign build waits for an AI step and there is no API key, the server starts Claude Code by
@@ -61,9 +63,10 @@ async function handBackToKeys(ownerId: string, runId: string, stage: string, rea
   return true;
 }
 
+let perPlan = PARALLEL;
 export function autoBrainStatus(personId: string) {
   const p = pausedUntil.get(personId);
-  return { enabled: ENABLED, parallel: PARALLEL, working: [...(active.get(personId) ?? [])], paused: p && p.until > Date.now() ? { until: new Date(p.until).toISOString(), reason: p.reason } : null };
+  return { enabled: ENABLED, parallel: perPlan, working: [...(active.get(personId) ?? [])], paused: p && p.until > Date.now() ? { until: new Date(p.until).toISOString(), reason: p.reason } : null };
 }
 
 /** Every campaign run an agent is working on right now (any person's plan). */
@@ -99,8 +102,14 @@ async function tick() {
          AND r.kind <> 'optimize' AND r.status NOT IN ('discarded','rejected')
        GROUP BY t.user_id, t.run_id, o.email, p.id, p.email ORDER BY MIN(t.id) LIMIT 50`);
     const running = new Set([...active.values()].flatMap((x) => [...x]));
+    // Settings → How campaigns are made: queue = one campaign at a time for the whole panel; parallel = up to perPlan
+    // at once on each person's own plan.
+    const bm = await getBuildMode();
+    perPlan = bm.mode === "queue" ? 1 : bm.perPlan;
+    const only = bm.mode === "queue" ? await currentQueueRun() : null;
     for (const r of rows) {
       if (running.has(r.run_id)) continue;
+      if (bm.mode === "queue" && (running.size > 0 || (only && r.run_id !== only))) continue;
       // The member's own Claude first; the owner's plan only when the member has none linked.
       const choices = [
         ...(r.person_id && r.person_email ? [{ id: r.person_id, email: r.person_email }] : []),
@@ -111,7 +120,7 @@ async function tick() {
         const p = pausedUntil.get(who.id);
         if (p && p.until > Date.now()) { why = p.reason; continue; }
         const set = active.get(who.id) ?? new Set<string>();
-        if (set.size >= PARALLEL) { busy = true; break; }   // this person's plan is busy: wait for it rather than use someone else's
+        if (set.size >= perPlan) { busy = true; break; }   // this person's plan is busy: wait for it rather than use someone else's
         const cc = await ccIdentity({ actorId: who.id, email: who.email });
         if (!cc) { why = why || "no Claude plan linked"; continue; }   // try the next choice
         set.add(r.run_id); active.set(who.id, set); running.add(r.run_id);

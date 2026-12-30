@@ -842,6 +842,30 @@ router.post("/runs/:id/recreate", async (req, res) => {
   res.status(201).json({ runId: newId });
 });
 
+// ─────────────── How campaigns are made (queue / parallel, key order) ───────────────
+
+router.get("/build-mode", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const { getBuildMode } = await import("../agentic/buildMode.js");
+  const { currentQueueRun } = await import("../agentic/queue.js");
+  const mode = await getBuildMode();
+  const { rows } = await pool.query<{ status: string; n: string }>(
+    `SELECT status, COUNT(*) AS n FROM agent_runs WHERE status IN ('queued','running','awaiting_brain') AND kind <> 'optimize' GROUP BY status`);
+  const keys = await db.select({ provider: llmKeys.provider }).from(llmKeys).where(and(eq(llmKeys.isActive, true), or(isNull(llmKeys.ownerUserId), eq(llmKeys.ownerUserId, user.id))));
+  res.json({ ...mode, canEdit: await isAdminUser(user.actorId), current: mode.mode === "queue" ? await currentQueueRun() : null,
+    waiting: Object.fromEntries(rows.map((r) => [r.status, Number(r.n)])), apiKeys: keys.length });
+});
+
+router.put("/build-mode", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  if (!(await isAdminUser(user.actorId))) { res.status(403).json({ error: "Only an admin can change how campaigns are made" }); return; }
+  const { setBuildMode } = await import("../agentic/buildMode.js");
+  const v = await setBuildMode(req.body ?? {});
+  const { kickAutoBrain } = await import("../agentic/autoBrain.js");
+  kickAutoBrain();
+  res.json(v);
+});
+
 // ─────────────── AI keys (LLM pool) ───────────────
 
 router.get("/llm-keys", async (req, res) => {

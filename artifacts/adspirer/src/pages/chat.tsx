@@ -1,7 +1,7 @@
 import { askConfirm, askText } from "@/components/ask";
 import { useMyAccess } from "@/components/my-access";
 import { takeAsk } from "@/lib/ask";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -27,7 +27,7 @@ async function api<T = any>(url: string, options?: RequestInit): Promise<T> {
   return body as T;
 }
 
-interface Session { id: string; title: string; updatedAt: string; busy?: boolean }
+interface Session { id: string; title: string; updatedAt: string; busy?: boolean; ask?: string | null; askAt?: string | null }
 interface Attachment { fileId: string; name: string; mime: string; size: number; url?: string; project?: string }
 interface Message { id: number; role: "user" | "assistant"; text: string; attachments: Attachment[] | null; meta: any; createdAt: string }
 interface Pending { key: string; name: string; mime: string; file?: Attachment; error?: string }
@@ -55,7 +55,14 @@ export default function ChatPage() {
   const { data: status } = useQuery({ queryKey: ["assistant-status"], queryFn: () => api<{ apiChat: boolean; engines?: { gemini: number; claude: number }; connectorUrl: string; brainWaiting: number }>("/status"), refetchInterval: 60000 });
   const guide = typeof window !== "undefined" && new URLSearchParams(window.location.search).has("guide");
   const { data: list } = useQuery({ queryKey: ["chat-sessions"], queryFn: () => api<{ sessions: Session[] }>("/sessions"), refetchInterval: 15000 });
-  const sessions = list?.sessions ?? [];
+  // Chats that wait for an answer (the reply asks something, or a campaign from the chat needs input) go to the top,
+  // newest question first; the rest keep their order (last used first).
+  const sessions = useMemo((): Session[] => {
+    const all = list?.sessions ?? [];
+    const asking = all.filter((s) => s.ask).sort((a, b) => new Date(b.askAt ?? b.updatedAt).getTime() - new Date(a.askAt ?? a.updatedAt).getTime());
+    return [...asking, ...all.filter((s) => !s.ask)];
+  }, [list]);
+  const askingCount = sessions.filter((s) => s.ask).length;
 
   useEffect(() => { if (!active && sessions.length && !ask) setActive(sessions[0].id); }, [sessions, active]);
 
@@ -109,14 +116,23 @@ export default function ChatPage() {
             <Input value={chatQ} onChange={(e) => { setChatQ(e.target.value); setChatLimit(30); }} placeholder="Search chats" className="h-8 text-sm" aria-label="Search chats" />
           </div>
         )}
+        {askingCount > 0 && (
+          <div className="mx-3 mb-2 flex items-center gap-1.5 rounded-md border border-amber-300 bg-amber-50 px-2 py-1.5 text-xs font-medium text-amber-900 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-200">
+            <MessageCircleQuestion className="h-3.5 w-3.5 shrink-0" />
+            {askingCount === 1 ? "1 chat is waiting for your answer" : `${askingCount} chats are waiting for your answer`}
+          </div>
+        )}
         <div className="flex-1 overflow-y-auto px-2 pb-3">
           {sessions.length === 0 && <p className="px-2 text-xs text-muted-foreground">No chats yet.</p>}
           {chatQ && filteredSessions.length === 0 && <p className="px-2 text-xs text-muted-foreground">No chat matches.</p>}
           {filteredSessions.slice(0, chatLimit).map((s) => (
-            <div key={s.id} onClick={() => { setActive(s.id); setListOpen(false); }}
-              className={`group mb-0.5 flex cursor-pointer items-center gap-1 rounded px-2 py-2 text-sm ${active === s.id ? "bg-card shadow-sm" : "hover:bg-muted"}`}>
-              {s.busy ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-muted-foreground" /> : null}
-              <span className="flex-1 truncate">{s.title}</span>
+            <div key={s.id} onClick={() => { setActive(s.id); setListOpen(false); }} title={s.ask ? `Waiting for your answer: ${s.ask}` : undefined}
+              className={`group mb-0.5 flex cursor-pointer items-center gap-1 rounded px-2 py-2 text-sm ${s.ask ? "border-l-4 border-amber-500 bg-amber-50/80 dark:bg-amber-950/40" : ""} ${active === s.id ? "bg-card shadow-sm" : s.ask ? "hover:bg-amber-100/80 dark:hover:bg-amber-900/40" : "hover:bg-muted"}`}>
+              {s.busy ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-muted-foreground" /> : s.ask ? <MessageCircleQuestion className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" /> : null}
+              <span className="min-w-0 flex-1">
+                <span className={`block truncate ${s.ask ? "font-medium" : ""}`}>{s.title}</span>
+                {s.ask && <span className="block truncate text-xs text-amber-800 dark:text-amber-300">{s.ask}</span>}
+              </span>
               <button title="Rename" className="rounded p-1 hover:bg-muted md:hidden md:group-hover:block" onClick={(e) => {
                 e.stopPropagation(); void askText({ title: "Rename chat", value: s.title, confirmLabel: "Rename" }).then((t) => { if (t) rename.mutate({ id: s.id, title: t }); });
               }}><Pencil className="h-3.5 w-3.5" /></button>

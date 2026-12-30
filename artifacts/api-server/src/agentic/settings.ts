@@ -90,10 +90,21 @@ export const SETTINGS: SettingDef[] = ([
   { id: "aud.nri.terms", group: G.aud, kind: "list", maxItems: 50, targets: AUD_TARGETS("nri.termTemplates"), label: "Type 3: NRI search terms", help: "{project}, {builder}, {city} and {typology} are filled in." },
 
   // YouTube
-  { id: "yt.cpv", group: G.yt, kind: "number", unit: "₹", min: 0.1, max: 100, targets: [pb("google_video", "defaults.videoViews.targetCpv")], label: "Target cost per view (Video views sheet)" },
-  { id: "yt.topics", group: G.yt, kind: "list", maxItems: 30, targets: [pb("google_video", "defaults.videoViews.topics")], label: "Topics (Video views sheet)" },
-  { id: "yt.audience", group: G.yt, kind: "list", maxItems: 20, targets: [pb("google_video", "defaults.videoViews.audienceGroups")], label: "Audience groups (Video views sheet)" },
-  ...CHANNELS.slice(0, 3).map(([k, name]): SettingDef => ({ id: `yt.ch.${k}`, group: G.yt, kind: "toggle", targets: [pb("google_video", `defaults.demandGen.channels.${k}`)], label: `Show on ${name}` })),
+  { id: "yt.cpv", group: G.yt, kind: "number", unit: "₹", min: 0.1, max: 100, targets: [pb("google_video", "defaults.videoTypes.views.targetCpv")], label: "Video views (combined): target cost per view" },
+  { id: "yt.topics", group: G.yt, kind: "list", maxItems: 30, targets: [pb("google_video", "defaults.videoTypes.views.topics")], label: "Video views (combined): topics" },
+  { id: "yt.audience", group: G.yt, kind: "list", maxItems: 20, targets: [pb("google_video", "defaults.videoTypes.views.audienceGroups")], label: "Video views (combined): audience groups" },
+  ...CHANNELS.slice(0, 3).map(([k, name]): SettingDef => ({ id: `yt.ch.${k}`, group: G.yt, kind: "toggle", targets: [pb("google_video", `defaults.videoTypes.views.channels.${k}`)], label: `Video views (combined): show on ${name}` })),
+  { id: "yt.skip.frequency", group: G.yt, kind: "text", targets: [pb("google_video", "defaults.videoTypes.skippable.campaignGroup")], label: "YouTube 1 Skippable: campaign group step", help: "What the sheet says for the campaign group, e.g. the weekly frequency target (team doc: Weekly 3)." },
+  { id: "yt.skip.topics.res", group: G.yt, kind: "list", maxItems: 10, targets: [pb("google_video", "defaults.videoTypes.skippable.topicsByKind.residential")], label: "YouTube 1 Skippable: topics (residential)", help: "Google's topic names (Content → Topics), 4-5 of them." },
+  { id: "yt.skip.topics.com", group: G.yt, kind: "list", maxItems: 10, targets: [pb("google_video", "defaults.videoTypes.skippable.topicsByKind.commercial")], label: "YouTube 1 Skippable: topics (commercial)" },
+  { id: "yt.skip.topics.plots", group: G.yt, kind: "list", maxItems: 10, targets: [pb("google_video", "defaults.videoTypes.skippable.topicsByKind.plots")], label: "YouTube 1 Skippable: topics (plots)" },
+  { id: "yt.skip.im.res", group: G.yt, kind: "list", maxItems: 5, targets: [pb("google_video", "defaults.videoTypes.skippable.inMarketByKind.residential")], label: "YouTube 1 Skippable: in-market (residential)", help: "Google's in-market segment names." },
+  { id: "yt.skip.im.com", group: G.yt, kind: "list", maxItems: 5, targets: [pb("google_video", "defaults.videoTypes.skippable.inMarketByKind.commercial")], label: "YouTube 1 Skippable: in-market (commercial)" },
+  { id: "yt.skip.im.plots", group: G.yt, kind: "list", maxItems: 5, targets: [pb("google_video", "defaults.videoTypes.skippable.inMarketByKind.plots")], label: "YouTube 1 Skippable: in-market (plots)", help: "Google has no in-market segment for plots or land (checked 30 Dec 2026); leave empty unless Google adds one." },
+  { id: "yt.infeed.cpv", group: G.yt, kind: "number", unit: "₹", min: 0.1, max: 100, targets: [pb("google_video", "defaults.videoTypes.infeed.targetCpv")], label: "YouTube 2 In-feed: target CPV bid" },
+  { id: "yt.infeed.total", group: G.yt, kind: "number", unit: "₹ total", min: 1, max: 10000000, targets: [pb("google_video", "defaults.videoTypes.infeed.totalBudget")], label: "YouTube 2 In-feed: campaign total budget", help: "Used when the brief gives no total budget." },
+  { id: "yt.shorts.cpv", group: G.yt, kind: "number", unit: "₹", min: 0.1, max: 100, targets: [pb("google_video", "defaults.videoTypes.shorts.targetCpv")], label: "YouTube 3 Shorts: target CPV bid" },
+  { id: "yt.shorts.total", group: G.yt, kind: "number", unit: "₹ total", min: 1, max: 10000000, targets: [pb("google_video", "defaults.videoTypes.shorts.totalBudget")], label: "YouTube 3 Shorts: campaign total budget", help: "Used when the brief gives no total budget." },
 
   // Performance Max
   { id: "pmax.budget", group: G.pmax, kind: "number", unit: "₹ / day", min: 1, max: 1000000, targets: [pb("google_pmax", "defaults.briefDefaults.dailyBudget")], label: "Daily budget when the brief gives none" },

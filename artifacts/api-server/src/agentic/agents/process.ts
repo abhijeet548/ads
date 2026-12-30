@@ -55,6 +55,8 @@ export interface ProcessConfig {
   firstHeadlineBrand?: boolean;
   /** Demand Gen audience: the user's own keywords / URLs / name first (brief.audienceKeywords, adGroupPlan, audienceUrls). */
   audienceFromBrief?: boolean;
+  /** YouTube playbook: the team's YouTube campaign type when the brief names none (key of defaults.videoTypes). */
+  youtubeFormat?: string;
   /** Demand Gen audience types (team doc "Audience for demand"): brief.audienceType picks one; text and lists live in the playbook. */
   audienceTypes?: Record<string, AudienceTypeConfig>;
   /** Type by campaign number when the brief gives none: number n → cycle[(n-1) % length]. */
@@ -138,11 +140,29 @@ function adCountry(brief: Brief): string {
   return "IN";
 }
 
+/** Kind of project from the brief (team docs): plots / land, commercial (shops, offices, SCO …) or residential. */
+export function projectKindOf(brief: Pick<Brief, "typology" | "product" | "propertyType">): "plots" | "commercial" | "residential" {
+  const what = `${brief.typology ?? ""} ${brief.product ?? ""} ${brief.propertyType ?? ""}`;
+  if (/\bplots?\b|\bland\b/i.test(what)) return "plots";
+  if (/shop|retail|office|commercial|food ?court|restaurant|showroom|mall|\bsco\b|plaza|high street/i.test(what)) return "commercial";
+  return "residential";
+}
+
 export function applyProcess(config: ProcessConfig | undefined, brief: Brief, specIn: unknown, research?: Research | null): { spec: unknown; notes: string[] } {
   if (!config || !specIn || typeof specIn !== "object") return { spec: specIn, notes: [] };
+  // YouTube playbook: the team's YouTube type is set for every brief (its build steps need it), real estate or not.
+  if (config.youtubeFormat && config.appliesTo && vertical(brief) !== config.appliesTo) {
+    const spec = { ...(specIn as Record<string, any>), youtubeFormat: brief.youtubeFormat ?? config.youtubeFormat, projectKind: projectKindOf(brief) };
+    return { spec, notes: [`YouTube campaign type: ${spec.youtubeFormat}${brief.youtubeFormat ? "" : " (none given: the team default)"}`] };
+  }
   if (config.appliesTo && vertical(brief) !== config.appliesTo) return { spec: specIn, notes: [] };
   const spec = structuredClone(specIn) as Record<string, any>;
   const notes: string[] = [];
+  if (config.youtubeFormat) {
+    spec.youtubeFormat = brief.youtubeFormat ?? config.youtubeFormat;
+    spec.projectKind = projectKindOf(brief);
+    notes.push(`YouTube campaign type: ${spec.youtubeFormat}${brief.youtubeFormat ? "" : " (none given: the team default)"}; project kind ${spec.projectKind}`);
+  }
   const builder = slug(brief.builderName ?? brief.businessName ?? "");
   const project = slug(brief.projectName ?? brief.product ?? "");
   // "zion" when the builder is already part of the product name ("Bollineni Zion") → avoid bollineni_bollineni_zion.
@@ -263,10 +283,7 @@ export function applyProcess(config: ProcessConfig | undefined, brief: Brief, sp
     const apps = type.apps ? (type.apps[country] ?? type.apps.default ?? []) : [];
     // In-market by the kind of project (team docs): residential → the 4 "for sale" home segments; commercial → only
     // "Commercial Properties (For Sale)"; plots / land → none yet (Google's API has no "Residential Plots" segment).
-    const what = `${brief.typology ?? ""} ${brief.product ?? ""} ${brief.propertyType ?? ""}`;
-    const isPlot = /\bplots?\b|\bland\b/i.test(what);
-    const isCommercial = /shop|retail|office|commercial|food ?court|restaurant|showroom|mall|\bsco\b|plaza|high street/i.test(what);
-    const kind = isPlot ? "plots" : isCommercial ? "commercial" : "residential";
+    const kind = projectKindOf(brief);
     const inMarket = !type.inMarketResidentialOnly || kind === "residential" ? type.inMarket ?? []
       : kind === "commercial" ? type.inMarketCommercial ?? [] : [];
     if (type.inMarketResidentialOnly && kind === "commercial" && inMarket.length) notes.push(`In-market: ${inMarket.join(", ")} (commercial project, team rule)`);

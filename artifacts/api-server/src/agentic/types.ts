@@ -99,6 +99,16 @@ export const BriefSchema = z.object({
   // makes the videos; Google takes video ads only from YouTube, so the build asks for the YouTube links of them.
   adFormat: z.enum(["image", "video"]).optional(),
   youtubeVideoUrls: z.array(z.string().url()).max(5).optional(),
+  // YouTube playbook: which of the team's YouTube campaigns (team docs 30 Dec 2026). 1 skippable = Skippable in-stream,
+  // Reservation (fixed CPM); 2 infeed = In-feed only, Video views (target CPV); 3 shorts = Shorts only, Video views;
+  // views = the older combined Video views campaign (in-stream + in-feed + Shorts). The steps live in the playbook.
+  youtubeFormat: z.preprocess((v) => {
+    if (v == null || (typeof v === "string" && !v.trim())) return undefined;
+    const t = String(v).toLowerCase();
+    return /short|\b3\b/.test(t) ? "shorts" : /feed|discovery|\b2\b/.test(t) ? "infeed" : /skip|stream|reserv|cpm|\b1\b/.test(t) ? "skippable" : /view|all|combined/.test(t) ? "views" : t;
+  }, z.enum(["views", "skippable", "infeed", "shorts"]).optional()),
+  /** Campaign total budget (whole campaign, with an end date), in the account currency: YouTube sheets. */
+  totalBudget: z.preprocess((v) => typeof v === "string" ? (v.trim() === "" ? undefined : Number(v.replace(/[^\d.]/g, ""))) : v, z.number().positive().optional()),
   // Creative assets by shape (Demand Gen / Display / PMax need them separated)
   squareImageUrls: z.array(z.string().url()).optional(),
   /** Demand Gen portrait 4:5 (960×1200) and vertical 9:16 (1080×1920) photos; the engine makes them from the project's photos when empty. */
@@ -202,6 +212,8 @@ export function fillBriefAliases<T>(raw: T): T {
   for (const k of ["urls", "audienceUrl", "competitorUrls", "segmentUrls", "websites"]) if (empty(b.audienceUrls) && !empty(b[k])) { b.audienceUrls = b[k]; delete b[k]; }
   for (const k of ["campaign", "campaign_name", "campaignTitle"]) if (empty(b.campaignName) && !empty(b[k]) && typeof b[k] === "string") { b.campaignName = b[k]; delete b[k]; }
   for (const k of ["discoveryType", "audienceKind", "demandGenType", "discovery"]) if (empty(b.audienceType) && !empty(b[k])) { b.audienceType = b[k]; delete b[k]; }
+  for (const k of ["youtubeType", "youtubeAdFormat", "videoFormat", "youtubeCampaignType", "ytFormat"]) if (empty(b.youtubeFormat) && !empty(b[k])) { b.youtubeFormat = b[k]; delete b[k]; }
+  for (const k of ["campaignTotal", "campaignTotalBudget", "lifetimeBudget"]) if (empty(b.totalBudget) && !empty(b[k])) { b.totalBudget = b[k]; delete b[k]; }
   for (const k of ["brokerRegion", "appRegion", "appsCountry", "brokerApps", "type2Region"]) if (empty(b.audienceRegion) && !empty(b[k])) { b.audienceRegion = b[k]; delete b[k]; }
   // "Type 2 India" / "Type 2 Dubai" in one value: the place part picks the broker-app list.
   if (empty(b.audienceRegion) && typeof b.audienceType === "string" && /india|dubai|uae/i.test(b.audienceType)) b.audienceRegion = /india/i.test(b.audienceType) ? "IN" : "AE";

@@ -690,13 +690,13 @@ const googlePmax: PlaybookDefinition = {
 // scripts: "Video campaigns cannot be created"), so the panel builds the closest one it can, a Demand Gen video
 // campaign shown only on YouTube (PAUSED), and writes the step-by-step sheet for the Video views campaign itself.
 const googleVideo: PlaybookDefinition = {
-  description: "YouTube campaign (team doc): Demand Gen video campaign on YouTube only (in-stream, in-feed, Shorts) → logo → ad group named as the campaign → audience (custom segment) → video ad (\"Contact us\") → the setup sheet for the Video views (Target CPV) campaign, which only Google Ads itself can create.",
+  description: "YouTube campaign (team docs): Demand Gen video campaign on YouTube only, on the chosen format (in-stream, in-feed and / or Shorts) → logo → ad group named as the campaign → audience (custom segment) → video ad (\"Contact us\") → the setup sheet for the team's YouTube campaign (Video views combined; 1 Skippable reservation; 2 In-feed; 3 Shorts), which only Google Ads itself can create.",
   status: "stable",
   specKind: "google_demandgen",
   requiredBriefFields: ["adAccountId", "businessName", "product", "landingPageUrl", "dailyBudget", "locations"],
   defaults: {
     // Same team process as Demand Gen (names, audience types 1-3, project radius, PIN radius), but: views, not leads.
-    process: { ...dgDefaults.process, targetCpa: undefined, biddingStrategy: "MAXIMIZE_CLICKS" },
+    process: { ...dgDefaults.process, targetCpa: undefined, biddingStrategy: "MAXIMIZE_CLICKS", youtubeFormat: "views" },
     demandGen: {
       ...dgDefaults.demandGen,
       // The ad is always a video ad: the engine makes the videos when no YouTube link is given.
@@ -707,30 +707,96 @@ const googleVideo: PlaybookDefinition = {
       // Doc step 3: skippable in-stream, in-feed and Shorts; step 5: no Display / video partners.
       channels: { youtubeInFeed: true, youtubeInStream: true, youtubeShorts: true, discover: false, gmail: false, maps: false, display: false },
     },
-    // The Video views campaign of the doc (Google Ads screens only): what the sheet tells the team to choose.
-    videoViews: {
-      goal: "YouTube reach, views, and engagements → Video views → campaign type Video (buy: Auction)",
-      adFormats: ["Skippable in-stream ads", "In-feed ads", "Shorts ads"],
-      languages: "All languages",
-      bidStrategy: "Target CPV",
-      targetCpv: 2,
-      networks: "YouTube only: Google TV off, Video partners on the Google Display Network off",
-      keepSame: "Devices: all eligible; Frequency capping: none; Ad schedule: all day; Third-party measurement: none",
-      topics: ["Real Estate", "Real Estate Listings", "Residential Sales", "Property Development", "Home Financing"],
-      audienceGroups: [
-        "Real estate buyers: in-market Residential Properties (For Sale)",
-        "Luxury buyers: premium-property interests",
-        "Property investors: property investment interests",
-        "Custom segment: people searching the project and property terms (made by the panel, below)",
-        "Remarketing: previous website visitors (if the account has the list)",
-        "YouTube audience: previous video viewers and channel engagers (if the channel is linked)",
-      ],
+    // The team's YouTube campaigns (Google Ads screens only; Google lets no software create them): what each sheet tells
+    // the team to choose. brief.youtubeFormat picks one (process.youtubeFormat when none is given). channels = where the
+    // Demand Gen stand-in built by the panel shows. Values from the team docs; changeable in Team settings.
+    videoTypes: {
+      // Team doc "Creating Youtube Campaign" (26 Dec 2026).
+      views: {
+        label: "Video views (skippable in-stream + in-feed + Shorts)",
+        goal: "YouTube reach, views, and engagements → Video views → campaign type Video (buy: Auction)",
+        adFormats: ["Skippable in-stream ads", "In-feed ads", "Shorts ads"],
+        languages: "All languages",
+        bidStrategy: "Target CPV",
+        targetCpv: 2,
+        budgetType: "daily",
+        networks: "YouTube only: Google TV off, Video partners on the Google Display Network off",
+        keepSame: "Devices: all eligible; Frequency capping: none; Ad schedule: all day; Third-party measurement: none",
+        relatedVideos: true, keywords: true, placements: true,
+        topics: ["Real Estate", "Real Estate Listings", "Residential Sales", "Property Development", "Home Financing"],
+        audienceGroups: [
+          "Real estate buyers: in-market Residential Properties (For Sale)",
+          "Luxury buyers: premium-property interests",
+          "Property investors: property investment interests",
+          "Custom segment: people searching the project and property terms (made by the panel, below)",
+          "Remarketing: previous website visitors (if the account has the list)",
+          "YouTube audience: previous video viewers and channel engagers (if the channel is linked)",
+        ],
+        channels: { youtubeInFeed: true, youtubeInStream: true, youtubeShorts: true, discover: false, gmail: false, maps: false, display: false },
+      },
+      // Team doc "Youtube 1 skippable ads" (30 Dec 2026).
+      skippable: {
+        label: "YouTube 1: Skippable in-stream (Reservation, fixed CPM)",
+        goal: "YouTube reach, views, and engagements",
+        buy: "Reservation (a fixed number of impressions at a fixed CPM)",
+        reachWay: "Standard reach",
+        adFormats: ["Skippable in-stream ads"],
+        campaignGroup: "Video campaign group → Create campaign group → name it as the campaign → Reach and frequency: on → Set a campaign group frequency target → Weekly 3",
+        languages: "All languages",
+        bidStrategy: "Fixed CPM (Google's quote for this reservation; nothing to type)",
+        budgetType: "total",
+        networks: "YouTube, Google TV and Video partners on the Google Display Network: all ticked",
+        demographics: "Gender, Age, Parental status and Household income: everything ticked except Unknown",
+        topicsByKind: {
+          residential: ["Real Estate", "Real Estate Listings", "Residential Sales", "New Homes & Custom Homes", "Home Financing"],
+          commercial: ["Real Estate", "Real Estate Listings", "Commercial Properties", "Property Development", "Commercial Lending"],
+          plots: ["Real Estate", "Real Estate Listings", "Lots & Land", "Property Development", "Home Financing"],
+        },
+        inMarketByKind: {
+          residential: ["Residential Properties (For Sale)"],
+          commercial: ["Commercial Properties (For Sale)"],
+          plots: [],
+        },
+        reservationTerms: true,
+        channels: { youtubeInFeed: false, youtubeInStream: true, youtubeShorts: false, discover: false, gmail: false, maps: false, display: false },
+      },
+      // Team doc "Youtube 2 In-feed" (30 Dec 2026).
+      infeed: {
+        label: "YouTube 2: In-feed only (Video views, target CPV)",
+        goal: "YouTube reach, views, and engagements → buy: Auction → goal Video views → campaign type Video",
+        adFormats: ["In-feed ads"],
+        campaignGroup: "Video campaign group → Select group → + New video campaign group → name it as the campaign → Reach and frequency: on → Increase campaign group reach",
+        languages: "All languages",
+        bidStrategy: "Target CPV",
+        targetCpv: 5,
+        budgetType: "total",
+        totalBudget: 500,
+        networks: "Keep as Google shows (YouTube, Video partners on the Google Display Network)",
+        relatedVideos: true, discoveryAudience: true,
+        channels: { youtubeInFeed: true, youtubeInStream: false, youtubeShorts: false, discover: false, gmail: false, maps: false, display: false },
+      },
+      // Team doc "Youtube 3 Shorts" (30 Dec 2026): as In-feed, Shorts only, plus the project's keywords.
+      shorts: {
+        label: "YouTube 3: Shorts only (Video views, target CPV)",
+        goal: "YouTube reach, views, and engagements → buy: Auction → goal Video views → campaign type Video",
+        adFormats: ["Shorts ads"],
+        campaignGroup: "Video campaign group → Select group → + New video campaign group → name it as the campaign → Reach and frequency: on → Increase campaign group reach",
+        languages: "All languages",
+        bidStrategy: "Target CPV",
+        targetCpv: 5,
+        budgetType: "total",
+        totalBudget: 500,
+        networks: "Keep as Google shows (YouTube, Video partners on the Google Display Network)",
+        relatedVideos: true, discoveryAudience: true, keywords: true,
+        channels: { youtubeInFeed: false, youtubeInStream: false, youtubeShorts: true, discover: false, gmail: false, maps: false, display: false },
+      },
     },
   },
   rules: [
     ...googleDemandGen.rules.filter((r) => !/^DG2 |^DG3 |^DG8 |^DG6 /.test(r)),
     "YT1 YouTube campaign (team doc 26 Dec 2026): Google does not let the API or scripts create Video (Video views, Target CPV) campaigns. The panel builds a Demand Gen video campaign shown only on YouTube (skippable in-stream, in-feed, Shorts; no Discover, Gmail, Maps, Display), PAUSED, with Maximize clicks, and writes the step-by-step sheet for the Video views campaign (goal, formats, locations, budget, Target CPV, networks, related videos, ad group name = campaign name, audience, keywords, topics, placements, CPV bid) for the team to create in Google Ads.",
     "YT2 Ad group name = campaign name (engine). The ad is a video ad from the YouTube links (brief.youtubeVideoUrls); without them the engine makes the videos and the build asks for their YouTube links. Locations on the campaign with Presence (engine).",
+    "YT4 The team's three YouTube campaigns (team docs 30 Dec 2026), picked by brief.youtubeFormat: 1 skippable = Skippable in-stream only, bought by Reservation (fixed CPM, Standard reach), campaign group frequency target 3 a week, YouTube + Google TV + video partners, demographics without Unknown, 4-5 topics and the in-market segment by project kind; 2 infeed = In-feed only, Video views, campaign group 'Increase reach', campaign total ₹500 with an end date, related videos, the Discovery audience, target CPV ₹5; 3 shorts = as 2 with Shorts only and the project's keywords. Campaign group and ad group named as the campaign. None of these can be made by software: the sheet lists the steps; the Demand Gen stand-in shows on the same YouTube format only. No type given = the combined Video views campaign (YT1).",
     "YT3 Keywords, placements and the custom segment come from audienceSearchTerms (the project's names, nearby competing projects, typology + area) and audienceUrls (the project's own pages and portal pages); only real URLs from research.",
   ],
   research: googleDemandGen.research,
@@ -739,11 +805,11 @@ const googleVideo: PlaybookDefinition = {
     ...googleDemandGen.buildSteps.filter((st) => ["campaign", "locations", "radius_pins", "project_radius"].includes(st.id)),
     ...googleImageUploads.filter((st) => st.id === "upload_logo"),
     ...googleDemandGen.buildSteps.filter((st) => st.id === "ad_group").map((st) => ({
-      ...st, title: "Create ad group (YouTube only), named as the campaign", args: { ...st.args, adGroupName: "{{spec.campaignName}}" },
+      ...st, title: "Create ad group (YouTube only), named as the campaign", args: { ...st.args, adGroupName: "{{spec.campaignName}}", channels: "{{defaults.videoTypes[spec.youtubeFormat].channels}}" },
     })),
     ...googleDemandGen.buildSteps.filter((st) => ["audience", "video_ad", "sitelinks"].includes(st.id)),
     {
-      id: "video_views_plan", title: "Write the Video views campaign sheet (for Google Ads)", tool: "google_video_views_plan", optional: true,
+      id: "video_views_plan", title: "Write the YouTube campaign sheet (for Google Ads)", tool: "google_video_views_plan", optional: true,
       args: {
         customerId: G, campaignName: "{{spec.campaignName}}", dailyBudget: "{{brief.dailyBudget}}", currency: "{{brief.currency}}",
         locations: "{{brief.locations}}", locationIds: "{{spec.locationIds}}", projectRadiusKm: "{{spec.projectRadiusKm}}", radiusPins: "{{spec.radiusPins}}",
@@ -751,10 +817,10 @@ const googleVideo: PlaybookDefinition = {
         relatedVideoSearches: ["{{brief.projectName}} {{brief.builderName}}", "{{brief.projectName}} {{brief.sublocation}}", "{{brief.sublocation}} property"],
         audienceName: "{{spec.audienceName}}", keywords: "{{spec.audienceSearchTerms}}", placements: "{{spec.audienceUrls}}",
         keywordFallback: ["{{brief.projectName}}", "{{brief.builderName}} {{brief.projectName}}", "{{brief.projectName}} {{brief.sublocation}}", "{{brief.typology}} in {{brief.sublocation}}"],
-        topics: "{{defaults.videoViews.topics}}", audienceGroups: "{{defaults.videoViews.audienceGroups}}",
-        goal: "{{defaults.videoViews.goal}}", adFormats: "{{defaults.videoViews.adFormats}}", languages: "{{defaults.videoViews.languages}}",
-        bidStrategy: "{{defaults.videoViews.bidStrategy}}", targetCpv: "{{defaults.videoViews.targetCpv}}",
-        networks: "{{defaults.videoViews.networks}}", keepSame: "{{defaults.videoViews.keepSame}}", callToActionText: "{{defaults.demandGen.adCta}}",
+        format: "{{spec.youtubeFormat}}", type: "{{defaults.videoTypes[spec.youtubeFormat]}}", projectKind: "{{spec.projectKind}}",
+        totalBudget: "{{brief.totalBudget}}", startDate: "{{brief.startDate}}", endDate: "{{brief.endDate}}",
+        audienceInMarket: "{{spec.audienceInMarket}}", audienceApps: "{{spec.audienceApps}}", audienceType: "{{defaults.process.audienceTypes[spec.audienceType].label}}",
+        callToActionText: "{{defaults.demandGen.adCta}}",
       },
       save: { key: "videoViewsPlan", from: "plan" },
     },

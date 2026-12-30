@@ -421,6 +421,19 @@ export function LandingFix() {
         {data && <Button size="sm" variant="ghost" onClick={() => downloadCsv(id, data.pages, `-${group}`)}><Download className="mr-1 h-3 w-3" />Download all ({data.pages.length})</Button>}
       </div>
       <p className="rounded-lg bg-muted/40 p-3 text-sm">{TEXT[group]}</p>
+      {group === "noconv" && (
+        <div className="rounded-lg border p-3 text-sm">
+          <p className="font-medium">Make the lead conversion (team steps, once per Google Ads account)</p>
+          <ol className="mt-1 list-decimal space-y-0.5 pl-5">
+            <li>Google Ads → <b>Goals</b> → <b>+ Create conversion action</b> → <b>Conversions on a website</b>.</li>
+            <li>Enter the website and <b>Scan</b>. "Your website is set up … using Google tag" must be ticked. Choose only <b>Conversions on a website</b> → Save and continue.</li>
+            <li>Category <b>Submit lead form</b> → <b>Install an event snippet in your website code</b>.</li>
+            <li>Conversion settings: <b>Primary action</b>; name = the <b>project name</b>; Value <b>Use the same value for each conversion</b> (1 in the account's currency); Count <b>One</b>; windows 90 days / 3 days / 1 day; attribution Data-driven.</li>
+            <li>Done → Save and continue → <b>Finish</b>. Then put the event snippet on the thank-you page and run a new check here.</li>
+          </ol>
+          <p className="mt-2 text-xs text-muted-foreground">Or ask the Ads Assistant: "Create our team's lead conversion named &lt;project name&gt; in account &lt;account number&gt;". It makes it with exactly these settings and gives back the code. It only measures leads; it spends nothing.</p>
+        </div>
+      )}
       {!data ? <p className="text-sm text-muted-foreground">Loading…</p> : !sites.length ? <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">{q ? "Nothing matches." : "Nothing here: well done."}</p> : <>
         <p className="text-xs text-muted-foreground">{sites.length.toLocaleString()} website(s) · {done.size ? `${[...done].filter((k) => sites.some(([s]) => s === k)).length} ticked as done` : "none ticked yet"}</p>
         <div className="space-y-2">

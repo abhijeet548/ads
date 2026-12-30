@@ -10,6 +10,7 @@ import type { AuthContext } from "../server.js";
 import { logger } from "../../lib/logger.js";
 import { decryptAccountTokens } from "../../lib/tokenCrypto.js";
 import { accountCurrency } from "../currency.js";
+import { TEAM_LEAD_CONVERSION } from "../../agentic/playbooks/presets.js";
 
 /** Google Ads API version. v20 was sunset June 2026; keep this current (see docs/AGENTIC_ENGINE.md). */
 /** Demand Gen button texts Google accepts; anything else is mapped to the nearest one, or left out (automatic). */
@@ -2135,12 +2136,18 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
 
   server.tool(
     "google_video_views_plan",
-    "Write the step-by-step setup sheet for a YouTube Video views campaign (goal Video views, Target CPV). Google lets no API or script create Video campaigns, so the team creates it in Google Ads by following the sheet. Writes nothing in the account.",
+    "Write the step-by-step setup sheet for one of the team's YouTube campaigns: format views (combined Video views, target CPV), skippable (YouTube 1: Skippable in-stream, Reservation fixed CPM), infeed (YouTube 2: In-feed only, Video views) or shorts (YouTube 3: Shorts only, Video views). Google lets no API or script create Video campaigns, so the team creates it in Google Ads by following the sheet. Writes nothing in the account.",
     {
       customerId: z.string().optional().describe("The Google Ads account the sheet is for (10 digits)"),
       campaignName: z.string().min(1).max(256),
       dailyBudget: z.coerce.number().positive(),
       currency: z.string().max(5).optional(),
+      format: z.enum(["views", "skippable", "infeed", "shorts"]).optional().describe("Which team YouTube campaign (default views)"),
+      type: z.record(z.unknown()).optional().describe("The playbook's settings for this format (defaults.videoTypes[format]); explicit arguments win"),
+      projectKind: z.enum(["residential", "commercial", "plots"]).optional(),
+      totalBudget: z.coerce.number().positive().optional().describe("Campaign total budget (whole campaign) for the skippable / in-feed / Shorts sheets"),
+      startDate: z.string().max(30).optional(),
+      endDate: z.string().max(30).optional(),
       locations: z.array(z.string()).max(50).optional().describe("Place names on the campaign (cities / areas)"),
       locationIds: z.array(z.coerce.number()).max(50).optional().describe("The campaign's location IDs: when given as an empty list, the place names are left out (only the radius is used)"),
       projectRadiusKm: z.coerce.number().positive().optional(),
@@ -2149,6 +2156,9 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       youtubeVideos: z.array(z.string()).max(5).optional(),
       relatedVideoSearches: z.array(z.string()).max(10).optional().describe("Searches for related videos of the project and its location"),
       audienceName: z.string().max(200).optional().describe("The custom segment already made in the account"),
+      audienceType: z.string().max(300).optional().describe("The Discovery audience type in words (e.g. Type 1: your keywords + project URLs)"),
+      audienceInMarket: z.array(z.string()).max(20).optional(),
+      audienceApps: z.array(z.string()).max(100).optional(),
       keywords: z.array(z.string()).max(100).optional(),
       keywordFallback: z.array(z.string()).max(20).optional().describe("Keywords used when keywords is empty (project name forms)"),
       placements: z.array(z.string()).max(50).optional().describe("Websites / YouTube channels or videos"),
@@ -2157,16 +2167,22 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       goal: z.string().max(300).optional(),
       adFormats: z.array(z.string()).max(5).optional(),
       languages: z.string().max(100).optional(),
-      bidStrategy: z.string().max(50).optional(),
+      bidStrategy: z.string().max(100).optional(),
       targetCpv: z.coerce.number().positive().optional(),
       networks: z.string().max(300).optional(),
       keepSame: z.string().max(300).optional(),
       callToActionText: z.string().max(10).optional(),
     },
-    async (a) => {
+    async (args) => {
+      // The playbook's values for the format, then whatever the caller gave explicitly.
+      const t = (args.type ?? {}) as Record<string, any>;
+      const a = { ...args } as typeof args & Record<string, any>;
+      for (const [k, v] of Object.entries(t)) if (a[k] === undefined || (Array.isArray(a[k]) && !a[k].length)) a[k] = v;
+      const format = a.format ?? "views";
+      const kind = a.projectKind ?? "residential";
       const cur = (a.currency ?? "INR").toUpperCase();
       const money = (n: number) => (cur === "INR" ? `₹${n.toLocaleString("en-IN")}` : `${cur} ${n}`);
-      const clean = (l?: string[]) => [...new Set((l ?? []).map((x) => x.replace(/\s+/g, " ").trim()).filter((x) => x.length > 1))];
+      const clean = (l?: unknown) => [...new Set((Array.isArray(l) ? l : []).map((x) => String(x).replace(/\s+/g, " ").trim()).filter((x) => x.length > 1))];
       const searches = clean(a.relatedVideoSearches).filter((q) => !/^(property)$/i.test(q));
       const videos = clean(a.youtubeVideos);
       const places = [
@@ -2175,43 +2191,107 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         ...(a.projectRadiusKm ? [`${a.projectRadiusKm} km around the project (Advanced search → Radius)`] : []),
         ...(a.radiusPins?.length ? [`PIN codes as a radius each: ${clean(a.radiusPins).join(", ")}`] : []),
       ];
+      const kws = clean(a.keywords).length ? clean(a.keywords) : clean(a.keywordFallback).filter((k) => !/^(in|property)\b|\bin$/i.test(k));
       const steps: string[] = [];
       let n = 0;
-      const add = (title: string, lines: (string | false | undefined)[] = []) => {
+      const add = (title: string, lines: (string | false | undefined | null)[] = []) => {
         steps.push(`${++n}. ${title}`);
         for (const l of lines) if (l) steps.push(`   - ${l}`);
       };
-      add("Google Ads → New campaign → objective and type", [a.goal ?? "YouTube reach, views, and engagements → Video views → Video"]);
-      add(`Campaign name: ${a.campaignName}`);
-      add("Ad formats: only these", (a.adFormats ?? ["Skippable in-stream ads", "In-feed ads", "Shorts ads"]).map((f) => `${f}: on`));
-      add("Locations: Enter another location", places.length ? places : ["the project's area"]);
-      add(`Languages: ${a.languages ?? "All languages"}`);
-      add(`Bid strategy: ${a.bidStrategy ?? "Target CPV"}`);
-      add(`Budget: Daily ${money(a.dailyBudget)}; start today, no end date`);
-      add(`Networks: ${a.networks ?? "YouTube only; Video partners on the Google Display Network off"}`);
-      add("Related videos: add videos of the project and its location with the most views", [
-        ...videos.map((v) => `our video: ${v}`),
-        ...searches.map((q) => `find more: https://www.youtube.com/results?search_query=${encodeURIComponent(q)}&sp=CAM%253D (sorted by view count)`),
-      ]);
-      add(`Additional settings: keep the same${a.keepSame ? ` (${a.keepSame})` : ""}`);
-      add(`Ad group name: ${a.campaignName} (same as the campaign name)`);
-      add("Audience", [
-        ...(a.audienceGroups ?? []),
-        a.audienceName && `Custom segment already made by the panel: "${a.audienceName}" (Add saved audience / Your data and custom segments → search this name)`,
-      ]);
-      const kws = clean(a.keywords).length ? clean(a.keywords) : clean(a.keywordFallback).filter((k) => !/^(in|property)\b|\bin$/i.test(k));
-      add("Keywords (Content → Keywords): paste these, one per line", kws.length ? kws : ["the project's name, builder + project, typology + area"]);
-      add("Topics (Content → Topics → Search): add these", clean(a.topics));
-      add("Placements (Content → Placements): add these URLs", clean(a.placements).length ? clean(a.placements) : [a.finalUrl]);
-      add("Video ad", [
+      const budgetStep = () => {
+        if (t.budgetType === "total" || (format !== "views" && !t.budgetType)) {
+          const total = a.totalBudget;
+          add("Budget and dates: Campaign total", [
+            total ? `Amount: ${money(total)} for the whole campaign` : "Amount: the total given for this campaign at the time of making (required)",
+            `Start date: ${a.startDate ?? "the day it should start"}`,
+            `End date: ${a.endDate ?? "pick the end date (required with a campaign total)"}`,
+          ]);
+        } else add(`Budget: Daily ${money(a.dailyBudget)}; start today, no end date`);
+      };
+      const placesStep = () => add("Locations: Enter another location", places.length ? places : ["the project's area"]);
+      const videoStep = () => add("Video ad", [
         videos.length ? `YouTube video(s): ${videos.join(" , ")}` : "YouTube video: paste the project's video link (upload it as Unlisted first)",
         `Final URL: ${a.finalUrl}`,
         a.callToActionText && `Call to action: ${a.callToActionText}`,
       ]);
-      add(`Bid: TrueView target CPV ${money(a.targetCpv ?? 2)}`);
-      add(`Click Create campaign, then at once set the campaign to Paused${a.customerId ? ` (account ${a.customerId})` : ""}; switch it on only after the review.`);
-      const plan = `YouTube Video views campaign "${a.campaignName}": create in Google Ads (Google allows no software to create this type)\n${steps.join("\n")}`;
-      return { content: [{ type: "text" as const, text: JSON.stringify({ plan }) }] };
+      const relatedStep = () => add("Related videos: add videos of the project and its location with the most views", [
+        ...videos.map((v) => `our video: ${v}`),
+        ...searches.map((q) => `find more: https://www.youtube.com/results?search_query=${encodeURIComponent(q)}&sp=CAM%253D (sorted by view count)`),
+      ]);
+      const savedAudience = a.audienceName && `Add saved audience → "${a.audienceName}" (made by the panel; Your data and custom segments → search this name)`;
+      const finish = () => add(`Click Create campaign, then at once set the campaign to Paused${a.customerId ? ` (account ${a.customerId})` : ""}; switch it on only after the review.`);
+      const cpv = a.targetCpv ?? 2;
+
+      if (format === "skippable") {
+        const topics = clean(t.topicsByKind?.[kind]).length ? clean(t.topicsByKind?.[kind]) : clean(a.topics);
+        const inMarket = clean(t.inMarketByKind?.[kind]);
+        add("Google Ads → New campaign → objective", [a.goal ?? "YouTube reach, views, and engagements"]);
+        add("How you want to buy ads and the campaign type", [`Buy: ${t.buy ?? "Reservation"}`, "Campaign type: Video"]);
+        add("Ways to reach your goal and the ad format, then Continue", [`${t.reachWay ?? "Standard reach"}: on`, ...(a.adFormats ?? ["Skippable in-stream ads"]).map((f: string) => `Ad format: ${f} (only this one)`)]);
+        add(String(t.campaignGroup ?? "Video campaign group → Create campaign group → name it as the campaign"), [`Campaign group name: ${a.campaignName}`]);
+        add(`Campaign name: ${a.campaignName}`);
+        placesStep();
+        add(`Languages: ${a.languages ?? "All languages"}`);
+        add(`Bid strategy: ${a.bidStrategy ?? "Fixed CPM"}`);
+        budgetStep();
+        add(`Networks: ${a.networks ?? "YouTube, Google TV and Video partners: all ticked"}`);
+        add(`Ad group name: ${a.campaignName} (same as the campaign name)`);
+        add(`Demographics: ${t.demographics ?? "everything ticked except Unknown"}`);
+        add(`Topics (Content → Topics → Search): add these ${topics.length}`, topics);
+        videoStep();
+        add(`Audience for a ${kind} project`, [
+          ...(inMarket.length ? inMarket.map((s) => `In-market: ${s}`)
+            : [kind === "plots" ? "Google has no in-market segment for plots or land: the topic Lots & Land above covers plots" : "No in-market segment set for this kind of project"]),
+          savedAudience,
+        ]);
+        if (t.reservationTerms) add("First reservation campaign in this account only: Google shows the Reservation terms; the account owner reads them and ticks I acknowledge and accept (stored once per account)");
+        finish();
+      } else if (format === "infeed" || format === "shorts") {
+        add("Google Ads → New campaign → objective, buy, goal and type, then Continue", [a.goal ?? "YouTube reach, views, and engagements → Auction → Video views → Video"]);
+        add(`Campaign name: ${a.campaignName}`);
+        add(String(t.campaignGroup ?? "Video campaign group → Select group → + New video campaign group → name it as the campaign"), [`Campaign group name: ${a.campaignName}`]);
+        add("Ad formats: only this one", (a.adFormats ?? [format === "shorts" ? "Shorts ads" : "In-feed ads"]).map((f: string) => `${f}: on (the others off)`));
+        placesStep();
+        add(`Languages: ${a.languages ?? "All languages"}`);
+        add(`Bid strategy: ${a.bidStrategy ?? "Target CPV"}`);
+        budgetStep();
+        add(`Networks: ${a.networks ?? "keep as Google shows"}`);
+        relatedStep();
+        add(`Ad group name: ${a.campaignName} (same as the campaign name)`);
+        const disc = [
+          savedAudience,
+          a.audienceType && `Discovery audience: ${a.audienceType}`,
+          ...clean(a.audienceInMarket).map((s) => `In-market: ${s}`),
+          clean(a.audienceApps).length && `Broker apps: ${clean(a.audienceApps).length} (inside the saved audience)`,
+        ].filter((x): x is string => !!x);
+        add("Audience: the same as the Discovery (Demand Gen) campaign", disc.length ? disc : ["make it as in the project's Discovery campaign (custom segment of the project's searches and pages)"]);
+        if (t.keywords || format === "shorts") add("Keywords (Content → Keywords): paste these, one per line", kws.length ? kws : ["the project's name, builder + project, typology + area"]);
+        videoStep();
+        add(`Bid: TrueView target CPV ${money(cpv)}`);
+        finish();
+      } else {
+        add("Google Ads → New campaign → objective and type", [a.goal ?? "YouTube reach, views, and engagements → Video views → Video"]);
+        add(`Campaign name: ${a.campaignName}`);
+        add("Ad formats: only these", (a.adFormats ?? ["Skippable in-stream ads", "In-feed ads", "Shorts ads"]).map((f: string) => `${f}: on`));
+        placesStep();
+        add(`Languages: ${a.languages ?? "All languages"}`);
+        add(`Bid strategy: ${a.bidStrategy ?? "Target CPV"}`);
+        budgetStep();
+        add(`Networks: ${a.networks ?? "YouTube only; Video partners on the Google Display Network off"}`);
+        relatedStep();
+        add(`Additional settings: keep the same${a.keepSame ? ` (${a.keepSame})` : ""}`);
+        add(`Ad group name: ${a.campaignName} (same as the campaign name)`);
+        add("Audience", [...clean(a.audienceGroups), a.audienceName && `Custom segment already made by the panel: "${a.audienceName}" (Add saved audience / Your data and custom segments → search this name)`]);
+        add("Keywords (Content → Keywords): paste these, one per line", kws.length ? kws : ["the project's name, builder + project, typology + area"]);
+        add("Topics (Content → Topics → Search): add these", clean(a.topics));
+        add("Placements (Content → Placements): add these URLs", clean(a.placements).length ? clean(a.placements) : [a.finalUrl]);
+        videoStep();
+        add(`Bid: TrueView target CPV ${money(cpv)}`);
+        finish();
+      }
+      const title = String(t.label ?? (format === "views" ? "Video views" : format));
+      const plan = `YouTube campaign "${a.campaignName}" (${title}): create in Google Ads (Google allows no software to create this type)\n${steps.join("\n")}`;
+      return { content: [{ type: "text" as const, text: JSON.stringify({ plan, format }) }] };
     }
   );
 
@@ -3054,35 +3134,55 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
 
   server.tool(
     "google_create_conversion_action",
-    "Create a new conversion action in Google Ads for tracking purchases, leads, sign-ups, or other key actions. Returns the conversion ID needed for your website tag.",
+    "Create a conversion action in Google Ads. teamLeadForm: true = the team's lead conversion (Submit lead form, event snippet, primary, value 1 in the account currency, count One, 90 / 3 / 1 day windows, data-driven), named after the project. Returns the event snippet for the thank-you page. Measures only; it spends nothing.",
     {
       customerId: z.string().optional(),
-      name: z.string().describe("Conversion action name (e.g. 'Purchase', 'Lead Form Submit')"),
-      category: z.enum(["PURCHASE", "LEAD", "SIGNUP", "PAGE_VIEW", "DOWNLOAD", "PHONE_CALL_LEAD", "IMPORT"]).describe("Conversion category"),
+      name: z.string().min(1).max(100).describe("Conversion action name: for the team's lead conversion, the project's name (e.g. 'Bhumika Realty The Icon')"),
+      teamLeadForm: z.boolean().optional().describe("Use the team's lead conversion settings (team doc 'conversion tag'); category and the rest are then ignored"),
+      category: z.enum(["SUBMIT_LEAD_FORM", "CONTACT", "BOOK_APPOINTMENT", "REQUEST_QUOTE", "SIGNUP", "PURCHASE", "PAGE_VIEW", "DOWNLOAD", "PHONE_CALL_LEAD", "IMPORT", "LEAD"]).optional().describe("Conversion category (LEAD = Submit lead form)"),
       countingType: z.enum(["ONE_PER_CLICK", "MANY_PER_CLICK"]).default("ONE_PER_CLICK"),
-      defaultValue: z.number().optional().describe("Default monetary value per conversion (e.g. 50.00)"),
+      defaultValue: z.number().optional().describe("Default value per conversion, in the account currency"),
       viewThroughLookbackWindowDays: z.number().optional().default(1),
       clickThroughLookbackWindowDays: z.number().optional().default(30),
     },
-    async ({ customerId, name, category, countingType, defaultValue, viewThroughLookbackWindowDays, clickThroughLookbackWindowDays }) => {
+    async ({ customerId, name, teamLeadForm, category, countingType, defaultValue, viewThroughLookbackWindowDays, clickThroughLookbackWindowDays }) => {
       const account = await getGoogleAccount(auth.userId);
       if (!account) return noAccount();
       try {
         const activeId = customerId ?? account.googleCustomerId ?? "";
         const cleanId = activeId.replace(/-/g, "");
         if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
+        if (!teamLeadForm && !category) return { content: [{ type: "text" as const, text: "Say which conversion: teamLeadForm: true for the team's lead conversion, or a category." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
-        const convData = await callGoogleApi(account.accessToken, `customers/${cleanId}/conversionActions:mutate`, "POST", {
-          operations: [{
-            create: {
-              name, category, countingType, type: "WEBPAGE",
-              valueSettings: defaultValue ? { defaultValue, alwaysUseDefaultValue: false } : undefined,
-              viewThroughLookbackWindowDays, clickThroughLookbackWindowDays,
-            }
-          }]
-        }, loginCustomerId) as any;
-        const result = convData.results?.[0];
-        return { content: [{ type: "text" as const, text: JSON.stringify({ resource_name: result?.resourceName, name, category, counting_type: countingType, message: `Conversion action "${name}" created. Add the Google tag with this conversion ID to your website to start tracking.` }) }] };
+        const T = TEAM_LEAD_CONVERSION;
+        const currency = (await accountCurrency(auth.userId, "google_ads", cleanId)) ?? undefined;
+        const create = teamLeadForm ? {
+          name, category: T.category, type: T.type, status: "ENABLED", primaryForGoal: T.primaryForGoal, countingType: T.countingType,
+          valueSettings: { defaultValue: T.defaultValue, alwaysUseDefaultValue: T.alwaysUseDefaultValue, ...(currency ? { defaultCurrencyCode: currency } : {}) },
+          clickThroughLookbackWindowDays: T.clickThroughLookbackWindowDays, viewThroughLookbackWindowDays: T.viewThroughLookbackWindowDays,
+          attributionModelSettings: { attributionModel: T.attributionModel },
+        } : {
+          name, category: category === "LEAD" ? "SUBMIT_LEAD_FORM" : category, countingType, type: "WEBPAGE",
+          valueSettings: defaultValue ? { defaultValue, alwaysUseDefaultValue: false, ...(currency ? { defaultCurrencyCode: currency } : {}) } : undefined,
+          viewThroughLookbackWindowDays, clickThroughLookbackWindowDays,
+        };
+        const convData = await callGoogleApi(account.accessToken, `customers/${cleanId}/conversionActions:mutate`, "POST", { operations: [{ create }] }, loginCustomerId) as any;
+        const rn: string | undefined = convData.results?.[0]?.resourceName;
+        // The code for the thank-you page (event snippet) and the Google tag, as Google gives them.
+        let snippets: any[] = [];
+        if (rn) {
+          const q = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:search`, "POST", {
+            query: `SELECT conversion_action.id, conversion_action.tag_snippets FROM conversion_action WHERE conversion_action.resource_name = '${rn}'`,
+          }, loginCustomerId).catch(() => null) as any;
+          snippets = q?.results?.[0]?.conversionAction?.tagSnippets ?? [];
+        }
+        const page = snippets.find((x) => x.type === "WEBPAGE" && x.pageFormat === "HTML") ?? snippets.find((x) => x.type === "WEBPAGE") ?? snippets[0];
+        const sendTo = String(page?.eventSnippet ?? "").match(/send_to['"]?\s*:\s*['"](AW-[^'"]+)['"]/)?.[1];
+        return { content: [{ type: "text" as const, text: JSON.stringify({
+          resource_name: rn, conversion_id: rn?.split("/").pop(), name, team_settings: !!teamLeadForm, send_to: sendTo,
+          event_snippet: page?.eventSnippet, google_tag: page?.globalSiteTag,
+          message: `Conversion "${name}" created. Put the event snippet on the thank-you page (after the form is sent) and the Google tag on every page; then check again in Landing pages.`,
+        }) }] };
       } catch (e: any) {
         return { content: [{ type: "text" as const, text: formatApiError("Google Ads", e) }], isError: true };
       }

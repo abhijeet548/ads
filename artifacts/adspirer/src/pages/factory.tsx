@@ -850,8 +850,8 @@ function RunSheet({ runId, onClose, onOpen, runs, accounts, playbooks }: {
             {typeof (run.createdEntities as any)?.videoViewsPlan === "string" && (
               <Card>
                 <CardHeader className="pb-3">
-                  <CardTitle className="text-base">YouTube Video views campaign: make it in Google Ads</CardTitle>
-                  <CardDescription>Google lets no software create this campaign type. Follow these steps in Google Ads; the custom segment is already in the account.</CardDescription>
+                  <CardTitle className="text-base">YouTube campaign: make it in Google Ads</CardTitle>
+                  <CardDescription>Google lets no software create YouTube (Video) campaigns. Follow these steps in Google Ads, top to bottom; the saved audience is already in the account. Keep the campaign Paused until it is reviewed.</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-2">
                   <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-md bg-muted p-3 text-xs">{(run.createdEntities as any).videoViewsPlan}</pre>
@@ -1094,7 +1094,7 @@ const FIELD_LABELS: Record<string, [string, string?]> = {
   imageUrls: ["Wide images (links)", "Comma separated image links"], squareImageUrls: ["Square images (links)", "Comma separated image links"], logoUrl: ["Square logo (link)"],
   metaPageId: ["Facebook Page ID"], leadFormId: ["Lead form ID"], pixelId: ["Pixel ID"], merchantCenterId: ["Merchant Center ID"],
   reraQrOnImages: ["RERA QR code is on the images?", "yes / no"], monthlyBudget: ["Monthly budget limit (optional)"],
-  appId: ["App ID"], appStore: ["App store", "GOOGLE_APP_STORE or APPLE_APP_STORE"], youtubeVideoUrl: ["YouTube video link"], videoUrls: ["Video links", "Comma separated"],
+  appId: ["App ID"], appStore: ["App store", "GOOGLE_APP_STORE or APPLE_APP_STORE"], youtubeVideoUrl: ["YouTube video link"], youtubeFormat: ["YouTube type", "1 skippable, 2 infeed, 3 shorts, or views (combined)"], totalBudget: ["Campaign total budget", "Whole campaign, with an end date (YouTube types 1-3)"], videoUrls: ["Video links", "Comma separated"],
   vertical: ["Industry", "e.g. real_estate"], reraNumber: ["RERA number"], reraWebsite: ["State RERA website"], audience: ["Who should see it", "e.g. Families looking to upgrade"],
   usps: ["Selling points", "Comma separated, e.g. Near metro, Clubhouse"], offers: ["Offer (only if real)"], phone: ["Phone number"], competitors: ["Competitors", "Comma separated"],
   builderName: ["Builder name", "e.g. Bollineni (used in campaign and ad group names)"], projectName: ["Project name", "e.g. Zion"],

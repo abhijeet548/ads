@@ -79,6 +79,7 @@ export const PROMPT_LIBRARY: LibraryPrompt[] = [
   { tool: "google_get_impression_share", category: "Bidding", text: "What's my search impression share? Where am I losing — to budget or to rank?" },
   { tool: "google_list_conversions", category: "Conversions", text: "List all conversion actions in my account with their conversion counts this month" },
   { tool: "google_create_conversion_action", category: "Conversions", text: "Create a conversion action tracking phone calls from ads longer than 60 seconds" },
+  { tool: "google_create_conversion_action", category: "Conversions", text: "Create our team's lead conversion (Submit lead form) named Bhumika Realty The Icon in account 123-456-7890 and give me the event snippet for the thank-you page" },
   { tool: "google_list_labels", category: "Labels", text: "List all labels in my account and how many campaigns use each one" },
   { tool: "google_create_label", category: "Labels", text: "Create a label called 'Q4-2025-Test'" },
   { tool: "google_apply_labels", category: "Labels", text: "Apply the 'Q4-2025-Test' label to all campaigns I created this month" },
@@ -285,6 +286,8 @@ export const PROMPT_LIBRARY: LibraryPrompt[] = [
   { tool: "google_create_demandgen_audience", category: "Demand Gen", text: "Add an audience to my Demand Gen ad group: people searching for this project and similar projects nearby, plus the in-market segment Residential Properties" },
   { tool: "google_create_demandgen_video_ad", category: "Demand Gen", text: "Create a Demand Gen video ad using my YouTube walkthrough video" },
   { tool: "google_video_views_plan", category: "Demand Gen", text: "Write the setup sheet for a YouTube Video views campaign for Bhumika The Icon in account 123-456-7890: ₹500 a day, target CPV ₹2, in-stream + in-feed + Shorts, our video link and the project keywords" },
+  { tool: "google_video_views_plan", category: "Demand Gen", text: "Write the YouTube 1 (skippable, Reservation) sheet for Bhumika The Icon in account 123-456-7890: campaign total ₹500 from 1 Jan to 15 Jan, residential project, our video link" },
+  { tool: "google_video_views_plan", category: "Demand Gen", text: "Write the YouTube 3 (Shorts only) sheet for Bhumika The Icon in account 123-456-7890: campaign total ₹500 till 15 Jan, target CPV ₹5, the project keywords and our video link" },
 ];
 
 /** Tools the AI never runs from a chat: switching new campaigns on is done by the user in Google Ads / Meta. */

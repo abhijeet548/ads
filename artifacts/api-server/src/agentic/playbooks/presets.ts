@@ -297,3 +297,21 @@ const includedHosts = DISPLAY_DEFAULTS.placements.map(hostOf);
 export const DISPLAY_CONFLICTS = DISPLAY_DEFAULTS.excludedPlacements.filter((e) =>
   e === "youtube.com" || includedHosts.some((h) => h === e || h.endsWith(`.${e}`)));
 DISPLAY_DEFAULTS.excludedPlacements = DISPLAY_DEFAULTS.excludedPlacements.filter((e) => !DISPLAY_CONFLICTS.includes(e));
+
+/**
+ * Team doc "conversion tag" (30 Dec 2026): the lead conversion every account needs (Goals → + Create conversion action →
+ * Conversions on a website → Submit lead form → Install an event snippet). Name = the project's name. Value 1 in the
+ * account's own currency, the same for every conversion; count One; windows 90 / 3 / 1 days; data-driven; primary.
+ * Google's default engaged-view window is 3 days (as in the doc), so it is not sent.
+ */
+export const TEAM_LEAD_CONVERSION = {
+  category: "SUBMIT_LEAD_FORM",
+  type: "WEBPAGE",
+  primaryForGoal: true,
+  countingType: "ONE_PER_CLICK",
+  defaultValue: 1,
+  alwaysUseDefaultValue: true,
+  clickThroughLookbackWindowDays: 90,
+  viewThroughLookbackWindowDays: 1,
+  attributionModel: "GOOGLE_SEARCH_ATTRIBUTION_DATA_DRIVEN",
+} as const;

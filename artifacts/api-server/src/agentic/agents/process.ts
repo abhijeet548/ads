@@ -67,8 +67,6 @@ export interface ProcessConfig {
   projectRadius?: boolean;
   /** Team target CPA (Demand Gen "Conversions" goal), in the account currency. brief.targetCpa wins. */
   targetCpa?: { amount: number; currency: string };
-  /** Radius in km around each PIN code Google cannot target as a place (research.radiusPins). */
-  pinRadiusKm?: number;
   /** Project radius when the brief gives none (needs brief.sublocation). */
   projectRadiusDefaultKm?: number;
   /** Locations are only the project radius + the brief's PIN codes: cities / regions are left out (when the radius can be set). */
@@ -215,11 +213,6 @@ export function applyProcess(config: ProcessConfig | undefined, brief: Brief, sp
     if (changed) notes.push(`${changed} keyword(s) set to ${config.keywordMatchType} match (team rule)`);
   }
 
-  if (config.pinRadiusKm && research?.radiusPins?.length) {
-    spec.radiusPins = research.radiusPins.slice(0, 100);
-    spec.radiusKm = config.pinRadiusKm;
-    notes.push(`PIN codes targeted as ${config.pinRadiusKm} km radius each (Google has no PIN-code places): ${spec.radiusPins.join(", ")}`);
-  }
 
   if (config.priceAndPromotion) priceAndPromotion(spec, brief, research ?? null, notes);
 
@@ -302,6 +295,14 @@ export function applyProcess(config: ProcessConfig | undefined, brief: Brief, sp
     ].filter(Boolean).join(", ") || "nothing to add"}`);
   }
 
+  // The brief's PIN codes that Google has as exact places are always targeted (set by code, not left to the AI).
+  const pinPlaces = (research?.geoTargets ?? []).filter((g) => g.target_type === "Postal Code");
+  if (pinPlaces.length && "locationIds" in spec) {
+    const ids: number[] = Array.isArray(spec.locationIds) ? spec.locationIds : [];
+    const add = pinPlaces.filter((g) => !ids.includes(g.criteria_id));
+    if (add.length) { spec.locationIds = [...ids, ...add.map((g) => g.criteria_id)]; notes.push(`PIN codes targeted exactly: ${add.map((g) => g.name).join(", ")}`); }
+  }
+
   const radiusKm = brief.projectRadiusKm ?? config.projectRadiusDefaultKm;
   if (config.projectRadius && radiusKm && brief.sublocation) {
     // The project's own place: "Sector 65, Gurugram" (a bare area name gets the city for the map search).
@@ -318,12 +319,16 @@ export function applyProcess(config: ProcessConfig | undefined, brief: Brief, sp
       spec.radiusAddresses = [address];
       notes.push(`${radiusKm} km radius around the project (${address})${brief.projectRadiusKm ? "" : " (team default)"} added to the locations. The exact spot was not found (no map on the landing page): Google places it at the area. Send the project's Google Maps link for the exact spot`);
     }
+    // Exact PIN-code places stay (team: nearby PIN codes, exact, no radius); cities / regions go.
+    const pinIds = new Set((research?.geoTargets ?? []).filter((g) => g.target_type === "Postal Code").map((g) => g.criteria_id));
     if (config.projectRadiusOnly && Array.isArray(spec.locationIds) && spec.locationIds.length) {
-      const names = (research?.geoTargets ?? []).filter((g) => spec.locationIds.includes(g.criteria_id)).map((g) => g.name);
-      delete spec.locationIds;
-      notes.push(`Cities / regions left out (team rule: only the project radius and nearby PIN codes)${names.length ? `: ${names.join(", ")}` : ""}`);
+      const dropped = spec.locationIds.filter((id: number) => !pinIds.has(id));
+      const names = (research?.geoTargets ?? []).filter((g) => dropped.includes(g.criteria_id)).map((g) => g.name);
+      spec.locationIds = spec.locationIds.filter((id: number) => pinIds.has(id));
+      if (!spec.locationIds.length) delete spec.locationIds;
+      if (dropped.length) notes.push(`Cities / regions left out (team rule: only the project radius and nearby PIN codes)${names.length ? `: ${names.join(", ")}` : ""}`);
     }
-    if (config.projectRadiusOnly && !research?.radiusPins?.length) notes.push(`No nearby PIN codes in the brief: only the ${radiusKm} km project radius is targeted. Add the posh areas' PIN codes near the project to widen it`);
+    if (config.projectRadiusOnly && !pinIds.size) notes.push(`No nearby PIN codes in the brief: only the ${radiusKm} km project radius is targeted. Add the posh areas' PIN codes near the project to widen it`);
   } else if (config.projectRadiusOnly) {
     notes.push(`No project address (sublocation): the ${radiusKm ?? 10} km project radius could not be set, so the brief's places are used. Give the project's area (e.g. "Sector 65, Gurugram") for the team setup`);
   }

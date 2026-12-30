@@ -64,6 +64,7 @@ export const PROMPT_LIBRARY: LibraryPrompt[] = [
   { tool: "google_set_device_bids", category: "Targeting", text: "Set a -30% bid adjustment for mobile devices in my 'Display Prospecting' campaign" },
   { tool: "google_set_ad_schedule", category: "Targeting", text: "Set ad schedule for my 'Lead Gen' campaign — only run ads Monday–Friday 8am–6pm EST" },
   { tool: "google_list_geo_targets", category: "Targeting", text: "Search for available geo targets matching 'San Francisco Bay Area'" },
+  { tool: "google_list_geo_targets", category: "Targeting", text: "Check which of these PIN codes Google Ads has as exact places in account 123-456-7890: 560066, 411057, 122002" },
   { tool: "google_add_geo_exclusions", category: "Targeting", text: "Add geo exclusions for Alaska and Hawaii from my US national campaign" },
   { tool: "google_search_audiences", category: "Targeting", text: "Search for in-market audiences related to 'B2B software buyers'" },
   { tool: "google_create_audience", category: "Targeting", text: "Create a remarketing audience of people who visited my <project> price list page but did not fill the enquiry form" },

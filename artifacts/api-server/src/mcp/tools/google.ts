@@ -2151,7 +2151,6 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       locations: z.array(z.string()).max(50).optional().describe("Place names on the campaign (cities / areas)"),
       locationIds: z.array(z.coerce.number()).max(50).optional().describe("The campaign's location IDs: when given as an empty list, the place names are left out (only the radius is used)"),
       projectRadiusKm: z.coerce.number().positive().optional(),
-      radiusPins: z.array(z.string()).max(50).optional(),
       finalUrl: z.string(),
       youtubeVideos: z.array(z.string()).max(5).optional(),
       relatedVideoSearches: z.array(z.string()).max(10).optional().describe("Searches for related videos of the project and its location"),
@@ -2187,9 +2186,8 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       const videos = clean(a.youtubeVideos);
       const places = [
         // Place names only when the campaign has them (team rule may leave them out and use only the radius).
-        ...((a.locationIds?.length || (!a.projectRadiusKm && !a.radiusPins?.length)) ? clean(a.locations).filter((x) => !/^\d{6}$/.test(x)) : []),
+        ...((a.locationIds?.length || !a.projectRadiusKm) ? clean(a.locations).filter((x) => !/^\d{6}$/.test(x)) : []),
         ...(a.projectRadiusKm ? [`${a.projectRadiusKm} km around the project (Advanced search → Radius)`] : []),
-        ...(a.radiusPins?.length ? [`PIN codes as a radius each: ${clean(a.radiusPins).join(", ")}`] : []),
       ];
       const kws = clean(a.keywords).length ? clean(a.keywords) : clean(a.keywordFallback).filter((k) => !/^(in|property)\b|\bin$/i.test(k));
       const steps: string[] = [];
@@ -3229,15 +3227,34 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
 
   server.tool(
     "google_list_geo_targets",
-    "Search for Google Ads geo targets (countries, cities, regions, DMAs) by name. Use the returned criteria_id when setting location targeting.",
+    "Search for Google Ads geo targets (countries, cities, regions, DMAs) by name, or exact PIN / postal codes (postalCodes + customerId: Google's own postal-code places, no radius). Use the returned criteria_id when setting location targeting.",
     {
       locationNames: z.array(z.string()).describe("Location names to search for (e.g. ['New York', 'California', 'United Kingdom'])"),
       locale: z.string().optional().default("en").describe("Locale for returned names (default: en)"),
+      postalCodes: z.array(z.string().regex(/^\d{4,10}$/)).max(500).optional().describe("Exact PIN / postal codes: looked up as Google's own postal-code places (no radius). Needs customerId."),
+      countryCode: z.string().length(2).optional().default("IN").describe("Country of the postal codes (default IN)"),
+      customerId: z.string().optional().describe("Any Google Ads account the login can read (used only to look up postal codes)"),
     },
-    async ({ locationNames, locale }) => {
+    async ({ locationNames, locale, postalCodes, countryCode, customerId }) => {
       const account = await getGoogleAccount(auth.userId);
       if (!account) return noAccount();
       try {
+        if (postalCodes?.length) {
+          // Exact postal-code places from Google's own list (geo_target_constant, type Postal Code), read only.
+          const cleanId = (customerId ?? "").replace(/-/g, "");
+          if (!cleanId) return { content: [{ type: "text" as const, text: "Postal codes need customerId (any account the login can read)." }], isError: true };
+          const codes = [...new Set(postalCodes.map((c) => c.trim()))];
+          const found = new Map<string, any>();
+          for (let i = 0; i < codes.length; i += 100) {
+            const batch = codes.slice(i, i + 100);
+            const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:search`, "POST", {
+              query: `SELECT geo_target_constant.id, geo_target_constant.name, geo_target_constant.canonical_name, geo_target_constant.country_code, geo_target_constant.target_type FROM geo_target_constant WHERE geo_target_constant.target_type = 'Postal Code' AND geo_target_constant.status = 'ENABLED' AND geo_target_constant.country_code = '${countryCode.toUpperCase().replace(/[^A-Z]/g, "")}' AND geo_target_constant.name IN (${batch.map((c) => `'${c}'`).join(",")})`,
+            }, resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId)) as any;
+            for (const r of data.results ?? []) found.set(String(r.geoTargetConstant.name), r.geoTargetConstant);
+          }
+          const targets = codes.filter((c) => found.has(c)).map((c) => { const g = found.get(c); return { search_term: c, criteria_id: g.id, name: g.name, canonical_name: g.canonicalName, country_code: g.countryCode, target_type: g.targetType }; });
+          return { content: [{ type: "text" as const, text: JSON.stringify({ searched: codes.length, found: targets.length, geo_targets: targets, not_in_google: codes.filter((c) => !found.has(c)) }) }] };
+        }
         const data = await callGoogleApi(account.accessToken, `geoTargetConstants:suggest`, "POST", {
           locale, location_names: { names: locationNames }
         }, undefined) as any;

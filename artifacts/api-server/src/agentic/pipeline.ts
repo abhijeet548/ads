@@ -269,7 +269,7 @@ export async function processJob(job: Job): Promise<void> {
       // A Google spec that needs place IDs cannot be written without one: stop now with the reason (fast), instead of
       // asking the AI for something it cannot do.
       if (run.platform === "google_ads" && def.research.googleGeo && /"locationIds": integer\[\]/.test(SPEC_GUIDE[def.specKind as keyof typeof SPEC_GUIDE] ?? "")
-        && !research.geoTargets.length && !research.locationPlan?.include.length && !research.radiusPins?.length && !(brief.projectRadiusKm && brief.sublocation)) {
+        && !research.geoTargets.length && !research.locationPlan?.include.length && !(brief.projectRadiusKm && brief.sublocation)) {
         throw new FatalRunError(`Google does not know any of these places: ${brief.locations.join(", ")}. Give a city or area Google knows (for example "Faridabad"), then start it again.`);
       }
       // B1/B2/B5: real conversion data for the bidding choice.

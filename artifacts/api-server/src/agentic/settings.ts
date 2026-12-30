@@ -54,7 +54,6 @@ export const SETTINGS: SettingDef[] = ([
   { id: "search.name", group: G.search, kind: "text", targets: [pb("google_search", "defaults.process.campaignName")], label: "Campaign name format", help: "{builder} and {project} are filled in, e.g. BRAND_{builder}_{project}_search." },
   { id: "search.compName", group: G.search, kind: "text", targets: [pb("google_search", "defaults.process.competitorCampaignName")], label: "Competitor campaign name format", help: "Used only when a competitor campaign is asked for." },
   { id: "search.paths", group: G.search, kind: "list", maxItems: 2, targets: [pb("google_search", "defaults.process.displayPaths")], label: "Display URL paths (2)", help: "The two words shown after the website in the ad, e.g. site-visit and enquire-now (max 15 characters each)." },
-  { id: "search.pin", group: G.search, kind: "number", unit: "km", min: 1, max: 50, targets: [pb("google_search", "defaults.process.pinRadiusKm")], label: "Radius around each PIN code", help: "PIN codes Google has no place for get a circle of this size." },
   { id: "search.bid.mobile", group: G.search, kind: "number", unit: "%", min: -100, max: 900, targets: [pb("google_search", "buildSteps[id=campaign].args.deviceBids.mobile")], label: "Mobile bid change", help: "+10 = bid 10% more on mobiles." },
   { id: "search.bid.desktop", group: G.search, kind: "number", unit: "%", min: -100, max: 900, targets: [pb("google_search", "buildSteps[id=campaign].args.deviceBids.desktop")], label: "Computer bid change" },
   { id: "search.bid.tablet", group: G.search, kind: "number", unit: "%", min: -100, max: 900, targets: [pb("google_search", "buildSteps[id=campaign].args.deviceBids.tablet")], label: "Tablet bid change", help: "-90 = bid 90% less on tablets." },
@@ -72,7 +71,6 @@ export const SETTINGS: SettingDef[] = ([
   // Demand Gen
   { id: "dg.cpa", group: G.dg, kind: "number", unit: "₹", min: 1, max: 100000, targets: [pb("google_demandgen", "defaults.process.targetCpa.amount")], label: "Target cost per lead (target CPA)", help: "Bidding aims at this cost per lead, for ₹ accounts. A brief's own target CPA wins." },
   { id: "dg.radius", group: G.dg, kind: "number", unit: "km", min: 1, max: 65, targets: [pb("google_demandgen", "defaults.process.projectRadiusDefaultKm"), pb("google_video", "defaults.process.projectRadiusDefaultKm")], label: "Radius around the project", help: "Also used by YouTube campaigns." },
-  { id: "dg.pin", group: G.dg, kind: "number", unit: "km", min: 1, max: 50, targets: [pb("google_demandgen", "defaults.process.pinRadiusKm"), pb("google_video", "defaults.process.pinRadiusKm")], label: "Radius around each nearby PIN code" },
   { id: "dg.creatives", group: G.dg, kind: "number", min: 0, max: 8, targets: [pb("google_demandgen", "defaults.demandGen.creatives")], label: "Designed creatives to make", help: "Pictures with the project's name, configuration, price and location. 0 = only plain photos." },
   { id: "dg.perShape", group: G.dg, kind: "number", min: 1, max: 5, targets: [pb("google_demandgen", "defaults.demandGen.imagesPerShape")], label: "Images per size in the ad", help: "1 = 4 images in the ad (one per size)." },
   { id: "dg.button", group: G.dg, kind: "text", max: 25, targets: [pb("google_demandgen", "defaults.demandGen.creativeCta"), pb("google_video", "defaults.demandGen.creativeCta"), pb("google_pmax", "defaults.demandGen.creativeCta")], label: "Button text printed on creatives and videos", help: "e.g. Book a Site Visit." },
@@ -110,7 +108,6 @@ export const SETTINGS: SettingDef[] = ([
   { id: "pmax.budget", group: G.pmax, kind: "number", unit: "₹ / day", min: 1, max: 1000000, targets: [pb("google_pmax", "defaults.briefDefaults.dailyBudget")], label: "Daily budget when the brief gives none" },
   { id: "pmax.perShape", group: G.pmax, kind: "number", min: 1, max: 6, targets: [pb("google_pmax", "defaults.demandGen.imagesPerShape")], label: "Images per size" },
   { id: "pmax.goal", group: G.pmax, kind: "toggle", targets: [pb("google_pmax", "defaults.pmax.leadFormGoal")], label: "Goal only 'Submit lead forms'" },
-  { id: "pmax.pin", group: G.pmax, kind: "number", unit: "km", min: 1, max: 50, targets: [pb("google_pmax", "defaults.process.pinRadiusKm")], label: "Radius around each PIN code" },
 
   // Display
   { id: "display.placements", group: G.display, kind: "list", maxItems: 500, targets: [pb("google_display", "defaults.display.placements")], label: "Websites to show on" },

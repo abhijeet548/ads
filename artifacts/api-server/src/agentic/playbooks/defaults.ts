@@ -67,11 +67,7 @@ const googleCampaignLocations: BuildStep = {
   id: "locations", title: "Set location targeting", tool: "google_set_location_targeting",
   args: { customerId: G, campaignId: "{{entities.campaignId}}", locations: "{{spec.locationIds}}" },
 };
-/** PIN codes Google has no place for: a radius around each (set by code from research, never by the AI). */
-const googleRadiusPins: BuildStep = {
-  id: "radius_pins", title: "Add radius around PIN codes", tool: "google_add_radius_targets", when: "spec.radiusPins", optional: true,
-  args: { customerId: G, campaignId: "{{entities.campaignId}}", postalCodes: "{{spec.radiusPins}}", countryCode: "IN", radiusKm: "{{spec.radiusKm}}" },
-};
+// PIN codes are targeted as Google's exact PIN-code places (research → locationIds); never a radius (team, 30 Dec 2026).
 
 /** Upload brief images to Google as image assets: landscape (imageUrls), square (squareImageUrls), logo (logoUrl). */
 const googleImageUploads: BuildStep[] = [
@@ -143,7 +139,7 @@ const googleSearch: PlaybookDefinition = {
       manualCpc: { amount: 63, currency: "INR" },
       displayPaths: ["site-visit", "enquire-now"],
       sitelinkAnchors: true,
-      headlinePins: [1, 2, 3, 1, 2, 3], themeSplit: true, tightThemes: true, pinRadiusKm: 5, priceAndPromotion: true,
+      headlinePins: [1, 2, 3, 1, 2, 3], themeSplit: true, tightThemes: true, priceAndPromotion: true,
       // Team list 24 Dec 2026 (presets.ts NEGATIVES_TEAM) and nothing else.
       defaultNegatives: true, onlyTeamNegatives: true,
       locationPresets: true,
@@ -191,7 +187,6 @@ const googleSearch: PlaybookDefinition = {
       save: { key: "campaignId", from: "campaign_id" },
     },
     googleCampaignLocations,
-    googleRadiusPins,
     {
       id: "location_exclusions", title: "Exclude locations", tool: "google_set_location_targeting", when: "spec.excludedLocationIds", optional: true,
       args: { customerId: G, campaignId: "{{entities.campaignId}}", locations: "{{spec.excludedLocationIds}}", type: "LOCATION_EXCLUSION" },
@@ -274,7 +269,7 @@ const googleDisplay: PlaybookDefinition = {
   specKind: "google_display",
   requiredBriefFields: ["adAccountId", "businessName", "product", "landingPageUrl", "dailyBudget", "locations", "imageUrls", "squareImageUrls", "logoUrl"],
   defaults: {
-    process: { locationPresets: true, pinRadiusKm: 5 },
+    process: { locationPresets: true },
     // Team display targeting (trainer doc 19 Dec 2026); edit the lists here or in Campaigns → Settings → Playbooks.
     display: { ...DISPLAY_DEFAULTS, placements: DISPLAY_DEFAULTS.placements, excludedPlacements: DISPLAY_DEFAULTS.excludedPlacements },
   },
@@ -297,7 +292,6 @@ const googleDisplay: PlaybookDefinition = {
       save: { key: "campaignId", from: "campaign_id" },
     },
     googleCampaignLocations,
-    googleRadiusPins,
     {
       id: "ad_group", title: "Create display ad group", tool: "google_create_ad_group",
       args: { customerId: G, campaignId: "{{entities.campaignId}}", adGroupName: "{{spec.adGroupName}}", cpcBidMicros: "{{spec.cpcBidMicros}}", adGroupType: "DISPLAY_STANDARD" },
@@ -339,7 +333,7 @@ const googleDemandGen: PlaybookDefinition = {
   defaults: {
     // Team review of bhumika_the_icon (22 Dec 2026). Edit here or in Campaigns → Settings → Playbooks.
     process: {
-      appliesTo: "real_estate", firstHeadlineBrand: true, targetCpa: { amount: 400, currency: "INR" }, audienceFromBrief: true, pinRadiusKm: 5, projectRadius: true,
+      appliesTo: "real_estate", firstHeadlineBrand: true, targetCpa: { amount: 400, currency: "INR" }, audienceFromBrief: true, projectRadius: true,
       // Team doc "all changes discovery" (24 Dec 2026): only a 10 km radius around the project + nearby posh-area PIN codes (no city);
       // every Discovery campaign of the same project has the same ad copy.
       projectRadiusDefaultKm: 10, projectRadiusOnly: true, sameCopyPerProject: true,
@@ -530,7 +524,6 @@ const googleDemandGen: PlaybookDefinition = {
       id: "locations", title: "Set locations on the campaign", tool: "google_set_location_targeting", when: "spec.locationIds",
       args: { customerId: G, campaignId: "{{entities.campaignId}}", locations: "{{spec.locationIds}}", type: "LOCATION" },
     },
-    { ...googleRadiusPins, title: "Add radius around PIN codes" },
     {
       // Required here: with no city in the locations (team rule), a missing radius would leave the campaign with no place at all.
       id: "project_radius", title: "Add radius around the project", tool: "google_add_radius_targets", when: "spec.projectRadiusKm",
@@ -611,7 +604,7 @@ const googlePmax: PlaybookDefinition = {
     process: {
       appliesTo: "real_estate", firstHeadlineBrand: true, exactNames: true,
       // Like Search: locations, PIN radius, sitelink anchors, price / promotion, RERA callout, the team negatives only.
-      locationPresets: true, pinRadiusKm: 5, sitelinkAnchors: true, priceAndPromotion: true, reraCallout: true,
+      locationPresets: true, sitelinkAnchors: true, priceAndPromotion: true, reraCallout: true,
       defaultNegatives: true, onlyTeamNegatives: true,
       // Like Discovery: the audience types (brand / brokers / NRI) from the brief.
       audienceFromBrief: true, audienceTypes: dgDefaults.process.audienceTypes,
@@ -665,7 +658,6 @@ const googlePmax: PlaybookDefinition = {
       alsoSave: [{ key: "assetGroupId", from: "asset_group_id" }],
     },
     { ...googleCampaignLocations, when: "spec.locationIds" },
-    googleRadiusPins,
     ...googleSearch.buildSteps.filter((st) => st.id === "location_exclusions"),
     {
       id: "search_themes", title: "Add search themes (keywords)", tool: "google_add_pmax_search_themes", when: "spec.searchThemes", optional: true,
@@ -802,7 +794,7 @@ const googleVideo: PlaybookDefinition = {
   research: googleDemandGen.research,
   validation: { ...googleDemandGen.validation, counts: googleDemandGen.validation.counts.filter((c) => c.path !== "sitelinks") },
   buildSteps: [
-    ...googleDemandGen.buildSteps.filter((st) => ["campaign", "locations", "radius_pins", "project_radius"].includes(st.id)),
+    ...googleDemandGen.buildSteps.filter((st) => ["campaign", "locations", "project_radius"].includes(st.id)),
     ...googleImageUploads.filter((st) => st.id === "upload_logo"),
     ...googleDemandGen.buildSteps.filter((st) => st.id === "ad_group").map((st) => ({
       ...st, title: "Create ad group (YouTube only), named as the campaign", args: { ...st.args, adGroupName: "{{spec.campaignName}}", channels: "{{defaults.videoTypes[spec.youtubeFormat].channels}}" },
@@ -812,7 +804,7 @@ const googleVideo: PlaybookDefinition = {
       id: "video_views_plan", title: "Write the YouTube campaign sheet (for Google Ads)", tool: "google_video_views_plan", optional: true,
       args: {
         customerId: G, campaignName: "{{spec.campaignName}}", dailyBudget: "{{brief.dailyBudget}}", currency: "{{brief.currency}}",
-        locations: "{{brief.locations}}", locationIds: "{{spec.locationIds}}", projectRadiusKm: "{{spec.projectRadiusKm}}", radiusPins: "{{spec.radiusPins}}",
+        locations: "{{brief.locations}}", locationIds: "{{spec.locationIds}}", projectRadiusKm: "{{spec.projectRadiusKm}}", 
         finalUrl: "{{brief.landingPageUrl}}", youtubeVideos: "{{brief.youtubeVideoUrls}}",
         relatedVideoSearches: ["{{brief.projectName}} {{brief.builderName}}", "{{brief.projectName}} {{brief.sublocation}}", "{{brief.sublocation}} property"],
         audienceName: "{{spec.audienceName}}", keywords: "{{spec.audienceSearchTerms}}", placements: "{{spec.audienceUrls}}",

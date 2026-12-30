@@ -13,8 +13,6 @@ import { findProjectPoint } from "../projectPoint.js";
 
 export interface Research {
   /** Team location presets resolved to Google IDs (agents/process.ts forces them into the spec). */
-  /** 6-digit PIN codes Google cannot target as places: the engine adds a radius around each instead. */
-  radiusPins?: string[];
   locationPlan?: { include: { name: string; id: number }[]; exclude: { name: string; id: number }[]; unresolved: string[]; presets: string[]; market: string };
   geoTargets: { criteria_id: number; name: string; canonical_name?: string; country_code?: string; target_type?: string }[];
   keywordIdeas: { keyword: string; avgMonthlySearches: number; competition: string; suggestedBidMicros: number }[];
@@ -36,6 +34,17 @@ export async function runResearch(userId: string, brief: Brief, strategy: Strate
   log: (msg: string, data?: unknown) => Promise<void>): Promise<Research> {
   const out: Research = { geoTargets: [], keywordIdeas: [], metaInterests: [], metaLocations: [], warnings: [] };
   const ctx = { userId, allowGoLive: false };
+  // Exact PIN codes from Google's own postal-code list (read only, through the brief's account).
+  const exactPins = async (pins: string[]) => {
+    const m = new Map<string, Research["geoTargets"][number]>();
+    if (!pins.length) return m;
+    const r = await callTool(ctx, "google_list_geo_targets", { locationNames: [], postalCodes: [...new Set(pins)], countryCode: "IN", customerId: brief.adAccountId });
+    await log("google_list_geo_targets (exact PIN codes)", r.json ?? r.text);
+    for (const g of ((r.json as { geo_targets?: (Research["geoTargets"][number] & { search_term?: string })[] } | undefined)?.geo_targets ?? [])) {
+      if (g.criteria_id && g.search_term) m.set(g.search_term, { ...g, criteria_id: Number(g.criteria_id) });
+    }
+    return m;
+  };
   // Site facts + official-site search run alongside the keyword / place research (they only read public pages).
   const facts = addPageFacts(brief, out, log, strategy.officialWebsite).catch((e) => { out.warnings.push(`Ad facts not read: ${(e as Error).message.slice(0, 120)}`); });
 
@@ -62,30 +71,49 @@ export async function runResearch(userId: string, brief: Brief, strategy: Strate
       }
       return { hits: [...new Map(hits.map((h) => [h.id, h])).values()], unresolved };
     };
-    const inc = await resolve(plan.include);
-    const exc = await resolve(plan.exclude);
+    // PIN codes: only Google's exact postal-code places (team, 30 Dec 2026: no radius around PIN codes).
+    const pinsOf = (l: string[]) => l.filter((x) => /^\d{6}$/.test(x.trim())).map((x) => x.trim());
+    const pinHits = await exactPins([...pinsOf(plan.include), ...pinsOf(plan.exclude)]);
+    const resolvePins = (l: string[]) => {
+      const hits: { name: string; id: number }[] = []; const unresolved: string[] = [];
+      for (const p of pinsOf(l)) {
+        const g = pinHits.get(p);
+        if (!g) { unresolved.push(p); continue; }
+        hits.push({ name: g.canonical_name ?? g.name, id: g.criteria_id });
+        if (!out.geoTargets.some((x) => x.criteria_id === g.criteria_id)) out.geoTargets.push(g);
+      }
+      return { hits, unresolved };
+    };
+    const incNames = await resolve(plan.include.filter((x) => !/^\d{6}$/.test(x.trim())));
+    const excNames = await resolve(plan.exclude.filter((x) => !/^\d{6}$/.test(x.trim())));
+    const incPins = resolvePins(plan.include), excPins = resolvePins(plan.exclude);
+    const inc = { hits: [...incNames.hits, ...incPins.hits], unresolved: [...incNames.unresolved, ...incPins.unresolved] };
+    const exc = { hits: [...excNames.hits, ...excPins.hits], unresolved: [...excNames.unresolved, ...excPins.unresolved] };
     const excluded = new Set(exc.hits.map((h) => h.id));
     out.locationPlan = { include: inc.hits.filter((h) => !excluded.has(h.id)), exclude: exc.hits, unresolved: [...inc.unresolved, ...exc.unresolved], presets: plan.presets, market: marketOf(brief) };
     await log("google_list_geo_targets (team location plan)", out.locationPlan);
     const pins = out.locationPlan.unresolved.filter((x) => /^\d{6}$/.test(x.trim()));
     const names = out.locationPlan.unresolved.filter((x) => !pins.includes(x));
-    // Google Ads has no Indian PIN-code places, so each included PIN code becomes a radius around it (Google places the
-    // code itself; checked: 122002 → Gurugram). The size is the playbook's pinRadiusKm (default 5 km).
-    out.radiusPins = [...new Set(inc.unresolved.filter((x) => /^\d{6}$/.test(x.trim())).map((x) => x.trim()))];
-    if (pins.length) out.warnings.push(`PIN codes ${pins.join(", ")}: Google Ads has no PIN-code places, so each is targeted as a radius around the code instead.`);
+    // A PIN code missing from Google's list is not targeted at all (no radius, team rule): said plainly in the review.
+    if (incPins.hits.length) out.warnings.push(`PIN codes targeted exactly (Google's PIN-code places): ${incPins.hits.map((h) => h.name.split(",")[0]).join(", ")}`);
+    if (pins.length) out.warnings.push(`PIN codes NOT targeted: ${pins.join(", ")}. Google Ads has no place for them (checked in Google's PIN list), and the team uses exact PIN codes only, no radius. Add the area or city name for them if needed.`);
     if (names.length) out.warnings.push(`Google did not recognise these places (left out): ${names.join(", ")}`);
     if (!out.locationPlan.include.length) out.warnings.push(`No Google geo targets found for: ${brief.locations.join(", ")}`);
   } else if (def.research.googleGeo || def.research.googleKeywords) {
-    // PIN codes are not Google places: they become a radius around each code (playbook pinRadiusKm), never dropped.
+    // PIN codes: Google's exact PIN-code places only (team, 30 Dec 2026: no radius). Missing ones are said, never circled.
     const pinCodes = [...new Set(brief.locations.map((x) => x.trim()).filter((x) => /^\d{6}$/.test(x)))];
-    if (pinCodes.length) { out.radiusPins = pinCodes; out.warnings.push(`PIN codes ${pinCodes.join(", ")}: Google Ads has no PIN-code places, so each is targeted as a radius around the code instead.`); }
+    const pinHits = await exactPins(pinCodes);
+    for (const g of pinHits.values()) out.geoTargets.push(g);
+    if (pinHits.size) out.warnings.push(`PIN codes targeted exactly (Google's PIN-code places): ${[...pinHits.keys()].join(", ")}`);
+    const pinMissing = pinCodes.filter((p) => !pinHits.has(p));
+    if (pinMissing.length) out.warnings.push(`PIN codes NOT targeted: ${pinMissing.join(", ")}. Google Ads has no place for them (checked in Google's PIN list), and the team uses exact PIN codes only, no radius. Add the area or city name for them if needed.`);
     const names = brief.locations.filter((x) => !pinCodes.includes(x.trim()));
     const geo = names.length ? await callTool(ctx, "google_list_geo_targets", { locationNames: names }) : { ok: true, json: { geo_targets: [] }, text: "" };
     await log("google_list_geo_targets", { ok: geo.ok, result: geo.json ?? geo.text });
     if (geo.ok && geo.json) {
-      out.geoTargets = ((geo.json as { geo_targets?: Research["geoTargets"] }).geo_targets ?? [])
-        .filter((g) => g.criteria_id)
-        .map((g) => ({ ...g, criteria_id: Number(g.criteria_id) }));
+      out.geoTargets.push(...((geo.json as { geo_targets?: Research["geoTargets"] }).geo_targets ?? [])
+        .filter((g) => g.criteria_id && !out.geoTargets.some((x) => x.criteria_id === Number(g.criteria_id)))
+        .map((g) => ({ ...g, criteria_id: Number(g.criteria_id) })));
     }
     if (out.geoTargets.length === 0 && brief.locations.some((x) => !pinCodes.includes(x.trim()))) {
       // Free text like "10 km radius around Sector 27A, Mewla Maharajpur, Faridabad": try each part on its own,

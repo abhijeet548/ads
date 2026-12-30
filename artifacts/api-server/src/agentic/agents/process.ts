@@ -288,7 +288,7 @@ export function applyProcess(config: ProcessConfig | undefined, brief: Brief, sp
       : kind === "commercial" ? type.inMarketCommercial ?? [] : type.inMarketPlots ?? [];
     if (type.inMarketResidentialOnly && kind === "commercial" && inMarket.length) notes.push(`In-market: ${inMarket.join(", ")} (commercial project, team rule)`);
     if (type.inMarketResidentialOnly && kind === "plots") notes.push(inMarket.length
-      ? `In-market: ${inMarket.join(", ")} (plots / land project, team rule). Google's API may not offer it yet: if the build says it was not found, add it by hand in Google Ads → the ad group's audience → Interests & detailed demographics → search "plots for sale"`
+      ? `In-market: ${inMarket.join(", ")} (plots / land project, team rule). used automatically when the account already has it (Google keeps it in the account once picked in Google Ads); if the build says it was not found, add it once by hand in Google Ads → the ad group's audience → Interests & detailed demographics → search "plots for sale"`
       : `No in-market segment: plots / land project (none set in Team settings → Type 2: in-market segments (plots projects)); only the broker apps are used`);
     if (type.onlyUserKeywords && !terms.length && (type.brandKeywords || type.onlyUserKeywords)) notes.push(`No audience keywords given: this type uses only your keywords. Add them (audienceKeywords) for the search part of the audience`);
     spec.audienceSearchTerms = terms; spec.audienceUrls = urls;

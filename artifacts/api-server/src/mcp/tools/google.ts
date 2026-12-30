@@ -2006,6 +2006,15 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         const cleanId = (customerId ?? account.googleCustomerId ?? "").replace(/-/g, "");
         if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
+        if (adGroupId) {
+          // Google allows one audience per Demand Gen ad group, and an audience cannot be removed through the API:
+          // check first, so nothing is made that could not be attached.
+          const has = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:searchStream`, "POST", {
+            query: `SELECT ad_group_criterion.resource_name, ad_group_criterion.display_name FROM ad_group_criterion WHERE ad_group.id = ${adGroupId.replace(/\D/g, "")} AND ad_group_criterion.type = 'AUDIENCE' AND ad_group_criterion.status != 'REMOVED' LIMIT 1`,
+          }, loginCustomerId) as any[];
+          const cur = has[0]?.results?.[0]?.adGroupCriterion;
+          if (cur) return { content: [{ type: "text" as const, text: `Ad group ${adGroupId} already has its audience "${cur.displayName ?? ""}" (Google allows one per Demand Gen ad group). Nothing was made. Edit that audience in Google Ads, or use a new ad group.` }], isError: true };
+        }
         const segments: any[] = [];
         const found: string[] = [];
         const missing: string[] = [];
@@ -2020,6 +2029,16 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
           const hit = all.sort((a: any, b: any) => rank(a) - rank(b))[0];
           if (hit?.userInterestId && !found.includes(hit.name)) { segments.push({ userInterest: { userInterestCategory: `customers/${cleanId}/userInterests/${hit.userInterestId}` } }); found.push(hit.name); }
           else if (!hit) missing.push(name.trim());
+        }
+        // Google's newer segments ("In-market: other", e.g. Residential Plots) are not in user_interest: Google Ads keeps them as a
+        // Google-made custom segment of the account (type PURCHASE_INTENT, the segment's own name) once someone picked it there.
+        // The API cannot create those, so an account's own copy is reused; else the name stays "add by hand".
+        for (const name of [...missing]) {
+          const q = `SELECT custom_audience.resource_name, custom_audience.name, custom_audience.type FROM custom_audience WHERE custom_audience.status = 'ENABLED' AND custom_audience.name = '${name.replace(/['\\]/g, " ").trim()}' LIMIT 10`;
+          const data = await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:searchStream`, "POST", { query: q }, loginCustomerId) as any[];
+          const rows = (data[0]?.results ?? []).map((r: any) => r.customAudience).filter((c: any) => c?.resourceName);
+          const hit = rows.find((c: any) => c.type === "PURCHASE_INTENT") ?? rows.find((c: any) => c.type === "INTEREST");
+          if (hit) { segments.push({ customAudience: { customAudience: hit.resourceName } }); found.push(`${name.trim()} (Google's segment saved in this account)`); missing.splice(missing.indexOf(name), 1); }
         }
         const terms = [...new Set(searchTerms.map((t) => t.trim().toLowerCase()).filter(Boolean))];
         const sites = [...new Set(urls.map((u) => u.trim()).filter(Boolean))];
@@ -2054,14 +2073,21 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         if (!au) throw auErr;
         const audience = au.results?.[0]?.resourceName as string | undefined;
         if (!audience) throw new Error("Google returned no audience");
-        if (adGroupId) await callGoogleApi(account.accessToken, `customers/${cleanId}/adGroupCriteria:mutate`, "POST", {
-          operations: [{ create: { adGroup: `customers/${cleanId}/adGroups/${adGroupId}`, status: "ENABLED", audience: { audience } } }],
-        }, loginCustomerId);
-        else await callGoogleApi(account.accessToken, `customers/${cleanId}/assetGroupSignals:mutate`, "POST", {
-          operations: [{ create: { assetGroup: `customers/${cleanId}/assetGroups/${assetGroupId}`, audience: { audience } } }],
-        }, loginCustomerId);
+        try {
+          if (adGroupId) await callGoogleApi(account.accessToken, `customers/${cleanId}/adGroupCriteria:mutate`, "POST", {
+            operations: [{ create: { adGroup: `customers/${cleanId}/adGroups/${adGroupId}`, status: "ENABLED", audience: { audience } } }],
+          }, loginCustomerId);
+          else await callGoogleApi(account.accessToken, `customers/${cleanId}/assetGroupSignals:mutate`, "POST", {
+            operations: [{ create: { assetGroup: `customers/${cleanId}/assetGroups/${assetGroupId}`, audience: { audience } } }],
+          }, loginCustomerId);
+        } catch (e) {
+          // Not attached: take back the custom segment this call made (Google's API cannot remove an audience itself;
+          // the check below keeps that from happening for the usual reason, an ad group that already has its one audience).
+          if (customAudience) await callGoogleApi(account.accessToken, `customers/${cleanId}/customAudiences:mutate`, "POST", { operations: [{ remove: customAudience }] }, loginCustomerId).catch(() => {});
+          throw e;
+        }
         return { content: [{ type: "text" as const, text: JSON.stringify({ audience_resource_name: audience, custom_audience: customAudience ?? null, segment: usedType || null, search_terms: terms.length, urls: sites.length, apps: appIds.length, in_market: found,
-          ...(missing.length ? { in_market_not_found: missing, to_do_by_hand: `Google's API does not offer ${missing.map((m) => `"${m}"`).join(", ")}: add ${missing.length > 1 ? "them" : "it"} by hand in Google Ads → this ad group's audience → Interests & detailed demographics (search for the name).` } : {}) }) }] };
+          ...(missing.length ? { in_market_not_found: missing, to_do_by_hand: `Google's API does not offer ${missing.map((m) => `"${m}"`).join(", ")} in this account yet: add ${missing.length > 1 ? "them" : "it"} once by hand in Google Ads → this ad group's audience → Interests & detailed demographics (search for the name). After that, later campaigns in this account get ${missing.length > 1 ? "them" : "it"} automatically.` } : {}) }) }] };
       } catch (e: any) {
         return { content: [{ type: "text" as const, text: formatApiError("Google Ads", e) }], isError: true };
       }

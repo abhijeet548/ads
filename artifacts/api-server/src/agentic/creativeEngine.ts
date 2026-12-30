@@ -227,7 +227,7 @@ const POLICY_NOTES = [
 ];
 
 /** Bump when the look of the creatives changes (creatives.ts). */
-const CREATIVE_DESIGN = "premium-2026-12-24d";
+const CREATIVE_DESIGN = "premium-2026-12-30-looks";
 /** Bump when the look of the videos changes (videoEngine.ts). */
 const VIDEO_DESIGN = "video-2026-12-25a";
 

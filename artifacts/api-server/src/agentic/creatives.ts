@@ -32,6 +32,51 @@ export interface CreativeFacts {
 const lum = (c: string) => { const m = c.replace("#", ""); const [r, g, b] = [0, 2, 4].map((i) => parseInt(m.slice(i, i + 2), 16) / 255); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
 const isHex = (c?: string) => /^#[0-9a-f]{6}$/i.test(c ?? "");
 
+/**
+ * The look of a creative (team's reference creatives, 30 Dec 2026): never a black box. Ivory = cream paper, espresso
+ * text, gold lines (bright photos); Emerald = deep forest green and gold (greenery); Midnight = night blue and gold
+ * (dusk / night / sky photos). Boxes are framed with a thin gold double line and filled with the theme's own colour.
+ */
+export interface Palette {
+  key: "ivory" | "emerald" | "midnight";
+  /** Shade / paper colour behind the text. */
+  bg: string;
+  /** Box fill (price, type). */
+  box: string;
+  /** Name colour: gradient id or a colour. */
+  name: string;
+  /** Main and soft text. */
+  text: string; soft: string;
+  /** Text edge: a soft shadow on dark themes only. */
+  shadow: boolean;
+  /** Call-to-action pill and its text. */
+  ctaFill: string; ctaText: string;
+  /** Vignette colour and strength. */
+  vig: string; vigOpacity: number;
+}
+export const PALETTES: Record<Palette["key"], Palette> = {
+  ivory: { key: "ivory", bg: "#f6efe3", box: "#fffaf1", name: "url(#ink)", text: "#3b2a1a", soft: "#6b5640", shadow: false, ctaFill: "#3b2a1a", ctaText: "#f3dca4", vig: "#e9dcc6", vigOpacity: 0.35 },
+  emerald: { key: "emerald", bg: "#0d3326", box: "#0f3d2d", name: "url(#gold)", text: "#ffffff", soft: "#e9dfc6", shadow: true, ctaFill: "url(#gold)", ctaText: "#1f1806", vig: "#06211a", vigOpacity: 0.4 },
+  midnight: { key: "midnight", bg: "#14244d", box: "#182b5a", name: "url(#gold)", text: "#ffffff", soft: "#e6e0cf", shadow: true, ctaFill: "url(#gold)", ctaText: "#1f1806", vig: "#0b1633", vigOpacity: 0.4 },
+};
+
+/**
+ * Picks the look from the photo behind the text (real pixels, nothing fixed): a bright part → Ivory; a dark one →
+ * Emerald when it is mostly greenery, Midnight when it is sky / dusk / night; otherwise by the developer's colour.
+ */
+export function pickPalette(rgb: { r: number; g: number; b: number }, accent?: string): Palette {
+  const l = (0.2126 * rgb.r + 0.7152 * rgb.g + 0.0722 * rgb.b) / 255;
+  // Bright, or a light warm / neutral room (beige, wood, marble): cream paper.
+  if (l >= 0.52 || (l >= 0.42 && rgb.r >= rgb.b * 0.98 && Math.abs(rgb.g - rgb.b) < 18)) return PALETTES.ivory;
+  if (rgb.g > rgb.b * 1.04 && rgb.g >= rgb.r * 0.95) return PALETTES.emerald;
+  if (rgb.b > rgb.g * 1.02 && rgb.b > rgb.r) return PALETTES.midnight;
+  if (isHex(accent)) {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(accent!.slice(i, i + 2), 16));
+    if (g > b && g > r) return PALETTES.emerald;
+  }
+  return PALETTES.midnight;
+}
+
 export function creativeFacts(brief: Brief, opts: { cta?: string; disclaimer?: string; accent?: string; reraLabel?: string } = {}): CreativeFacts | null {
   const project = (brief.projectName ?? "").trim() || (brief.product ?? "").split(/[-–|,]/)[0].trim();
   if (!project) return null;
@@ -120,29 +165,30 @@ const lineH = (size: number) => size * 1.18;
 const itemH = (it: Item) => it.kind === "text" ? it.lines.length * lineH(it.size) : it.kind === "rule" ? 2 : it.h;
 
 /** Builds the block for a column of `maxW` px with base size `u`; every width is measured. */
-async function buildBlock(f: CreativeFacts, maxW: number, u: number, gold: string): Promise<Item[]> {
+async function buildBlock(f: CreativeFacts, maxW: number, u: number, gold: string, pal: Palette = PALETTES.midnight): Promise<Item[]> {
   const items: Item[] = [];
   // Long names may take 3 lines rather than getting small.
-  const name = await fitLines(f.project.toUpperCase(), SERIF, Math.round(u * 1.7), Math.round(u * 0.9), maxW, f.project.length > 22 ? 3 : 2, { bold: true });
-  items.push({ kind: "text", ...name, family: SERIF, bold: true, fill: "url(#gold)", gapBefore: 0 });
+  // The name as the references set it: a large serif with open letter spacing.
+  const name = await fitLines(f.project.toUpperCase(), SERIF, Math.round(u * 1.7), Math.round(u * 0.9), maxW, f.project.length > 22 ? 3 : 2, { bold: true, spacing: 0.06 });
+  items.push({ kind: "text", ...name, family: SERIF, bold: true, spacing: 0.06, fill: pal.name, gapBefore: 0 });
   if (f.city) {
     const c = await fitLines(f.city.toUpperCase(), SANS, Math.round(u * 0.5), Math.round(u * 0.36), maxW, 1, { spacing: 0.32 });
-    items.push({ kind: "text", ...c, family: SANS, spacing: 0.32, fill: "#ffffff", gapBefore: u * 0.35 });
+    items.push({ kind: "text", ...c, family: SANS, spacing: 0.32, fill: pal.soft, gapBefore: u * 0.35 });
   }
   if (f.builder) {
     const b = await fitLines(`by ${f.builder}`, SERIF, Math.round(u * 0.5), Math.round(u * 0.36), maxW, 1, { italic: true });
-    items.push({ kind: "text", ...b, family: SERIF, italic: true, fill: gold, gapBefore: u * 0.22 });
+    items.push({ kind: "text", ...b, family: SERIF, italic: true, fill: pal.key === "ivory" ? pal.soft : gold, gapBefore: u * 0.22 });
   }
   items.push({ kind: "rule", width: Math.min(maxW, u * 6), gapBefore: u * 0.45 });
   if (f.place) {
     const pinW = u * 0.62;
     const p = await fitLines(f.place, SERIF, Math.round(u * 0.58), Math.round(u * 0.4), maxW - pinW, 2);
-    items.push({ kind: "text", ...p, family: SERIF, fill: "#ffffff", gapBefore: u * 0.45, pin: true });
+    items.push({ kind: "text", ...p, family: SERIF, fill: pal.text, gapBefore: u * 0.45, pin: true });
     items.push({ kind: "rule", width: Math.min(maxW, u * 6), gapBefore: u * 0.45 });
   }
   if (f.config) {
     const c = await fitLines(f.config, SERIF, Math.round(u * 0.95), Math.round(u * 0.5), maxW, 2, { bold: true });
-    items.push({ kind: "text", ...c, family: SERIF, bold: true, fill: "#ffffff", gapBefore: u * 0.4 });
+    items.push({ kind: "text", ...c, family: SERIF, bold: true, fill: pal.text, gapBefore: u * 0.4 });
   }
   // Price box ("STARTING PRICE" + value; "Price on Request" when the brief has none).
   const label = f.priceValue ? "STARTING PRICE" : "PRICE";
@@ -173,24 +219,24 @@ const blockW = async (items: Item[]) => {
 };
 
 /** The largest block (base size ≤ u0) that fits maxW × maxH. */
-async function fitBlock(f: CreativeFacts, maxW: number, maxH: number, u0: number, gold: string): Promise<{ items: Item[]; u: number }> {
-  const first = await buildBlock(f, maxW, u0, gold);
+async function fitBlock(f: CreativeFacts, maxW: number, maxH: number, u0: number, gold: string, pal: Palette = PALETTES.midnight): Promise<{ items: Item[]; u: number }> {
+  const first = await buildBlock(f, maxW, u0, gold, pal);
   if (blockH(first) <= maxH) return { items: first, u: u0 };
   // The largest base size that fits (search; a smaller size can wrap differently, so each try is measured).
   let lo = 8, hi = u0; let best: { items: Item[]; u: number } | null = null;
   for (let i = 0; i < 9; i++) {
     const u = (lo + hi) / 2;
-    const items = await buildBlock(f, maxW, u, gold);
+    const items = await buildBlock(f, maxW, u, gold, pal);
     if (blockH(items) <= maxH) { best = { items, u }; lo = u; } else hi = u;
   }
-  return best ?? { items: await buildBlock(f, maxW, lo, gold), u: lo };
+  return best ?? { items: await buildBlock(f, maxW, lo, gold, pal), u: lo };
 }
 
 const PIN = (x: number, y: number, s: number, c: string) =>
   `<path transform="translate(${x.toFixed(1)},${y.toFixed(1)}) scale(${(s / 24).toFixed(3)})" fill="${c}" d="M12 0C7 0 3 4 3 9c0 6.6 9 15 9 15s9-8.4 9-15c0-5-4-9-9-9zm0 12.5A3.5 3.5 0 1 1 12 5.5a3.5 3.5 0 0 1 0 7z"/>`;
 
 /** Draws the block at (x, y); `align` "start" (left) or "middle" (centred on x). Returns SVG and every text box drawn. */
-async function drawBlock(items: Item[], x: number, y: number, align: "start" | "middle", gold: string, goldDark: string): Promise<{ svg: string; boxes: { x: number; y: number; w: number; h: number }[] }> {
+async function drawBlock(items: Item[], x: number, y: number, align: "start" | "middle", gold: string, goldDark: string, pal: Palette = PALETTES.midnight): Promise<{ svg: string; boxes: { x: number; y: number; w: number; h: number }[] }> {
   const out: string[] = []; const boxes: { x: number; y: number; w: number; h: number }[] = [];
   let cy = y;
   const left = (w: number) => (align === "middle" ? x - w / 2 : x);
@@ -205,27 +251,34 @@ async function drawBlock(items: Item[], x: number, y: number, align: "start" | "
         const base = cy + it.size * 0.92;
         const attrs = `font-family="${it.family}"${it.bold ? ' font-weight="700"' : ""}${it.italic ? ' font-style="italic"' : ""}${it.spacing ? ` letter-spacing="${(it.spacing * it.size).toFixed(1)}"` : ""} font-size="${it.size}"`;
         // A soft shadow and a thin dark edge keep white / gold readable on any photo (even a bright one).
-        const sh = Math.max(1.5, it.size * 0.045);
-        out.push(`<text x="${(lx + pinW + sh).toFixed(1)}" y="${(base + sh * 1.2).toFixed(1)}" ${attrs} fill="#000" fill-opacity="0.6">${esc(l)}</text>`);
-        out.push(`<text x="${(lx + pinW).toFixed(1)}" y="${base.toFixed(1)}" ${attrs} fill="${it.fill}" stroke="#050b1c" stroke-opacity="0.55" stroke-width="${Math.max(0.8, it.size * 0.03).toFixed(1)}" paint-order="stroke" stroke-linejoin="round">${esc(l)}</text>`);
+        // Dark themes: a soft shadow in the theme's own deep colour (not black). Ivory: clean ink on paper.
+        const sh = Math.max(1.2, it.size * 0.035);
+        if (pal.shadow) out.push(`<text x="${(lx + pinW + sh).toFixed(1)}" y="${(base + sh * 1.2).toFixed(1)}" ${attrs} fill="${pal.vig}" fill-opacity="0.55">${esc(l)}</text>`);
+        out.push(`<text x="${(lx + pinW).toFixed(1)}" y="${base.toFixed(1)}" ${attrs} fill="${it.fill}"${pal.shadow ? ` stroke="${pal.vig}" stroke-opacity="0.45" stroke-width="${Math.max(0.6, it.size * 0.022).toFixed(1)}" paint-order="stroke" stroke-linejoin="round"` : ""}>${esc(l)}</text>`);
         boxes.push({ x: lx, y: cy, w: tw + pinW, h: lineH(it.size) });
         cy += lineH(it.size);
       }
     } else if (it.kind === "rule") {
-      out.push(`<rect x="${left(it.width).toFixed(1)}" y="${cy.toFixed(1)}" width="${it.width.toFixed(1)}" height="1.6" fill="url(#rule)"/>`);
+      // Gold hairline with a small diamond in the middle (as the references).
+      const rx0 = left(it.width), d = 3.2;
+      out.push(`<rect x="${rx0.toFixed(1)}" y="${cy.toFixed(1)}" width="${it.width.toFixed(1)}" height="1.4" fill="url(#rule)"/>`);
+      out.push(`<rect x="${(rx0 + it.width / 2 - d).toFixed(1)}" y="${(cy + 0.7 - d).toFixed(1)}" width="${(d * 2).toFixed(1)}" height="${(d * 2).toFixed(1)}" fill="${gold}" transform="rotate(45 ${(rx0 + it.width / 2).toFixed(1)} ${(cy + 0.7).toFixed(1)})"/>`);
       cy += 2;
     } else if (it.kind === "price") {
       const bx = left(it.w);
-      out.push(`<rect x="${bx.toFixed(1)}" y="${cy.toFixed(1)}" width="${it.w.toFixed(1)}" height="${it.h.toFixed(1)}" rx="${(it.h * 0.16).toFixed(1)}" fill="#0b1220" fill-opacity="0.85" stroke="${gold}" stroke-width="2"/>`);
+      // Price card in the theme's colour, framed by a gold double line (outer line + fine inner line).
+      const r = it.h * 0.16, ins = Math.max(3, it.h * 0.07);
+      out.push(`<rect x="${bx.toFixed(1)}" y="${cy.toFixed(1)}" width="${it.w.toFixed(1)}" height="${it.h.toFixed(1)}" rx="${r.toFixed(1)}" fill="${pal.box}" fill-opacity="${pal.key === "ivory" ? 0.96 : 0.9}" stroke="${gold}" stroke-width="2"/>`);
+      out.push(`<rect x="${(bx + ins).toFixed(1)}" y="${(cy + ins).toFixed(1)}" width="${(it.w - 2 * ins).toFixed(1)}" height="${(it.h - 2 * ins).toFixed(1)}" rx="${Math.max(1, r - ins).toFixed(1)}" fill="none" stroke="${gold}" stroke-opacity="0.55" stroke-width="1"/>`);
       const mid = bx + it.w / 2;
-      out.push(`<text x="${mid.toFixed(1)}" y="${(cy + it.labelSize * 1.55).toFixed(1)}" text-anchor="middle" font-family="${SANS}" letter-spacing="${(it.labelSize * 0.3).toFixed(1)}" font-size="${it.labelSize}" font-weight="700" fill="#ffffff">${esc(it.label)}</text>`);
-      out.push(`<text x="${mid.toFixed(1)}" y="${(cy + it.labelSize * 1.5 + it.valueSize * 1.12).toFixed(1)}" text-anchor="middle" font-family="${SERIF}" font-weight="700" font-size="${it.valueSize}" fill="url(#gold)">${esc(it.value)}</text>`);
+      out.push(`<text x="${mid.toFixed(1)}" y="${(cy + it.labelSize * 1.55).toFixed(1)}" text-anchor="middle" font-family="${SANS}" letter-spacing="${(it.labelSize * 0.3).toFixed(1)}" font-size="${it.labelSize}" font-weight="700" fill="${pal.soft}">${esc(it.label)}</text>`);
+      out.push(`<text x="${mid.toFixed(1)}" y="${(cy + it.labelSize * 1.5 + it.valueSize * 1.12).toFixed(1)}" text-anchor="middle" font-family="${SERIF}" font-weight="700" font-size="${it.valueSize}" fill="${pal.key === "ivory" ? "url(#ink)" : "url(#gold)"}">${esc(it.value)}</text>`);
       boxes.push({ x: bx, y: cy, w: it.w, h: it.h });
       cy += it.h;
     } else {
       const bx = left(it.w);
-      out.push(`<rect x="${bx.toFixed(1)}" y="${cy.toFixed(1)}" width="${it.w.toFixed(1)}" height="${it.h.toFixed(1)}" rx="${(it.h / 2).toFixed(1)}" fill="url(#gold)"/>`);
-      out.push(`<text x="${(bx + it.w / 2).toFixed(1)}" y="${(cy + it.h * 0.67).toFixed(1)}" text-anchor="middle" font-family="${SANS}" font-weight="700" font-size="${it.size}" fill="${goldDark}">${esc(it.text)}</text>`);
+      out.push(`<rect x="${bx.toFixed(1)}" y="${cy.toFixed(1)}" width="${it.w.toFixed(1)}" height="${it.h.toFixed(1)}" rx="${(it.h / 2).toFixed(1)}" fill="${pal.ctaFill}"${pal.key === "ivory" ? ` stroke="${gold}" stroke-width="1.5"` : ""}/>`);
+      out.push(`<text x="${(bx + it.w / 2).toFixed(1)}" y="${(cy + it.h * 0.67).toFixed(1)}" text-anchor="middle" font-family="${SANS}" font-weight="700" letter-spacing="${(it.size * 0.06).toFixed(1)}" font-size="${it.size}" fill="${pal.key === "ivory" ? pal.ctaText : goldDark}">${esc(it.text)}</text>`);
       boxes.push({ x: bx, y: cy, w: it.w, h: it.h });
       cy += it.h;
     }
@@ -235,6 +288,7 @@ async function drawBlock(items: Item[], x: number, y: number, align: "start" | "
 
 const defs = (gold: string, goldLight: string, goldDeep: string) =>
   `<defs><linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${goldLight}"/><stop offset="0.55" stop-color="${gold}"/><stop offset="1" stop-color="${goldDeep}"/></linearGradient>` +
+  `<linearGradient id="ink" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5a3d22"/><stop offset="1" stop-color="#2e1f12"/></linearGradient>` +
   `<linearGradient id="rule" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${gold}" stop-opacity="0"/><stop offset="0.2" stop-color="${gold}"/><stop offset="0.8" stop-color="${gold}"/><stop offset="1" stop-color="${gold}" stop-opacity="0"/></linearGradient></defs>`;
 
 /** How busy (detailed) a part of the picture is: the brightness spread there, 0-128. Plain sky / ground ≈ 10-30. */
@@ -245,6 +299,15 @@ async function busy(img: Buffer, left: number, top: number, width: number, heigh
   const crop = await sharp(img).extract({ left: L0, top: T0, width: Math.max(1, Math.min(Math.round(width), (meta.width ?? 1) - L0)), height: Math.max(1, Math.min(Math.round(height), (meta.height ?? 1) - T0)) }).greyscale().png().toBuffer();
   const st = await sharp(crop).stats();
   return { sd: st.channels[0].stdev, lum: st.channels[0].mean / 255 };
+}
+
+/** Average colour of a part of the picture (0-255 per channel). */
+async function meanRgb(img: Buffer, left: number, top: number, width: number, height: number): Promise<{ r: number; g: number; b: number }> {
+  const meta = await sharp(img).metadata();
+  const L0 = Math.max(0, Math.min(Math.round(left), (meta.width ?? 1) - 1)), T0 = Math.max(0, Math.min(Math.round(top), (meta.height ?? 1) - 1));
+  const crop = await sharp(img).extract({ left: L0, top: T0, width: Math.max(1, Math.min(Math.round(width), (meta.width ?? 1) - L0)), height: Math.max(1, Math.min(Math.round(height), (meta.height ?? 1) - T0)) }).removeAlpha().png().toBuffer();
+  const st = await sharp(crop).stats();
+  return { r: st.channels[0].mean, g: st.channels[1].mean, b: st.channels[2].mean };
 }
 
 /** Puts the logo at (x, y) within maxW×maxH: plain when it stands out, with a soft glow when it would not. */
@@ -315,7 +378,8 @@ async function renderOne(photo: Buffer, shape: Shape, f: CreativeFacts, L: Prepa
   const m = Math.round(Math.min(w, h) * 0.055); // frame margin
   const pad = Math.round(Math.min(w, h) * 0.075); // text margin inside the frame
   const accent = isHex(f.accent) && lum(f.accent!) > 0.35 && lum(f.accent!) < 0.85 ? f.accent! : "#d9ad5b";
-  const gold = accent, goldLight = "#f7e4a8", goldDeep = "#a8792e", goldDark = "#241a08";
+  let gold = accent, goldLight = "#f7e4a8", goldDeep = "#a8792e";
+  const goldDark = "#241a08";
   const fineSize = Math.max(12, Math.round(Math.min(w, h) * 0.019));
   const src = redraw ? await redraw(w, h) : photo;
   // Project photos often carry their own fine print / watermark on the edges: trim 6% off each side first (not for
@@ -339,7 +403,12 @@ async function renderOne(photo: Buffer, shape: Shape, f: CreativeFacts, L: Prepa
   const z = (forceSide && sides.find((x) => x.side === forceSide)) || sides[0];
   // Shade strength by how busy the photo is there.
   const strong = Math.min(0.95, 0.82 + Math.max(0, z.sd - 25) / 160);
-  const navy = "#08122a";
+  // The look from the real colours behind the text (team references: ivory, emerald, midnight; never black).
+  const zone = column ? { x: z.side === "left" ? 0 : w - colW, y: 0, w: colW, h } : { x: 0, y: z.side === "top" ? 0 : h - bandH, w, h: bandH };
+  const pal = pickPalette(await meanRgb(full, zone.x, zone.y, zone.w, zone.h), f.accent);
+  // On cream paper the gold goes a shade deeper so lines and frames still read.
+  if (pal.key === "ivory") { gold = "#b0843a"; goldLight = "#d9b46a"; goldDeep = "#8a6428"; }
+  const navy = pal.bg;
 
   // Text area.
   const area = column
@@ -352,25 +421,28 @@ async function renderOne(photo: Buffer, shape: Shape, f: CreativeFacts, L: Prepa
   const slotH = Math.round(Math.min(w, h) * (column ? 0.1 : 0.085)), slotGap = Math.round(pad * 0.45);
   if (L) { area.y += slotH + slotGap; area.h -= slotH + slotGap; }
   const u0 = Math.round(Math.min(w, h) * (column ? (ratio > 1.5 ? 0.078 : 0.06) : ratio < 0.7 ? 0.098 : 0.08));
-  const { items, u } = await fitBlock(f, area.w, area.h, u0, gold);
+  const { items, u } = await fitBlock(f, area.w, area.h, u0, gold, pal);
   const bh = blockH(items);
   const align: "start" | "middle" = column ? "start" : "middle";
   const bx = column ? area.x : w / 2;
   // Column: centred vertically; band: pushed to the outer edge (top band from the top, bottom band to the bottom).
   const by = column ? area.y + Math.max(0, (area.h - bh) / 2) : z.side === "top" ? area.y : area.y + Math.max(0, area.h - bh);
-  const drawn = await drawBlock(items, bx, by, align, gold, goldDark);
+  const drawn = await drawBlock(items, bx, by, align, gold, goldDark, pal);
 
   // Shade.
   const shade = column
-    ? `<linearGradient id="sh" x1="${z.side === "left" ? 0 : 1}" y1="0" x2="${z.side === "left" ? 1 : 0}" y2="0"><stop offset="0" stop-color="${navy}" stop-opacity="${strong.toFixed(2)}"/><stop offset="${(colW / w).toFixed(2)}" stop-color="${navy}" stop-opacity="${(strong * 0.88).toFixed(2)}"/><stop offset="${Math.min(1, (colW / w) * 1.45).toFixed(2)}" stop-color="${navy}" stop-opacity="0"/></linearGradient>`
+    ? `<linearGradient id="sh" x1="${z.side === "left" ? 0 : 1}" y1="0" x2="${z.side === "left" ? 1 : 0}" y2="0"><stop offset="0" stop-color="${navy}" stop-opacity="${strong.toFixed(2)}"/><stop offset="${(colW / w).toFixed(2)}" stop-color="${navy}" stop-opacity="${(strong * 0.88).toFixed(2)}"/><stop offset="${Math.min(1, (colW / w) * (ratio > 1.5 ? 1.45 : 1.28)).toFixed(2)}" stop-color="${navy}" stop-opacity="0"/></linearGradient>`
     : `<linearGradient id="sh" x1="0" y1="${z.side === "top" ? 0 : 1}" x2="0" y2="${z.side === "top" ? 1 : 0}"><stop offset="0" stop-color="${navy}" stop-opacity="${strong.toFixed(2)}"/><stop offset="${(bandH / h).toFixed(2)}" stop-color="${navy}" stop-opacity="${(strong * 0.85).toFixed(2)}"/><stop offset="${Math.min(1, (bandH / h) * 1.35).toFixed(2)}" stop-color="${navy}" stop-opacity="0"/></linearGradient>`;
-  const vig = `<radialGradient id="vg" cx="0.5" cy="0.5" r="0.75"><stop offset="0.6" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.38"/></radialGradient>`;
+  // Soft edge in the theme's own colour (a black vignette made pictures look heavy).
+  const vig = `<radialGradient id="vg" cx="0.5" cy="0.5" r="0.75"><stop offset="0.6" stop-color="${pal.vig}" stop-opacity="0"/><stop offset="1" stop-color="${pal.vig}" stop-opacity="${pal.vigOpacity}"/></radialGradient>`;
   // The legal line (RERA number: mandatory in Maharashtra / UAE) must always read: a soft dark fade at the bottom.
   const footH = Math.round(m + fineSize * 5);
   const foot = `<linearGradient id="ft" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${navy}" stop-opacity="0"/><stop offset="0.55" stop-color="${navy}" stop-opacity="0.72"/><stop offset="1" stop-color="${navy}" stop-opacity="0.9"/></linearGradient>`;
   let svg = defs(gold, goldLight, goldDeep).replace("</defs>", `${shade}${vig}${foot}</defs>`) + `<rect width="${w}" height="${h}" fill="url(#vg)"/><rect width="${w}" height="${h}" fill="url(#sh)"/>${f.fine ? `<rect y="${h - footH}" width="${w}" height="${footH}" fill="url(#ft)"/>` : ""}`;
-  // Gold frame.
-  svg += `<rect x="${m}" y="${m}" width="${w - 2 * m}" height="${h - 2 * m}" rx="${Math.round(m * 0.8)}" fill="none" stroke="${gold}" stroke-opacity="0.75" stroke-width="${Math.max(1.5, Math.min(w, h) * 0.0025).toFixed(1)}"/>`;
+  // Gold frame: a line and a fine inner line (double frame, as the references).
+  const fw = Math.max(1.5, Math.min(w, h) * 0.0025), fi = Math.max(4, Math.round(Math.min(w, h) * 0.008));
+  svg += `<rect x="${m}" y="${m}" width="${w - 2 * m}" height="${h - 2 * m}" rx="${Math.round(m * 0.8)}" fill="none" stroke="${gold}" stroke-opacity="0.8" stroke-width="${fw.toFixed(1)}"/>`;
+  svg += `<rect x="${m + fi}" y="${m + fi}" width="${w - 2 * (m + fi)}" height="${h - 2 * (m + fi)}" rx="${Math.max(1, Math.round(m * 0.8) - fi)}" fill="none" stroke="${gold}" stroke-opacity="0.4" stroke-width="1"/>`;
   svg += drawn.svg;
   // Legal line, bottom, inside the frame (on the text side in columns; centred in bands).
   if (f.fine) {
@@ -378,7 +450,7 @@ async function renderOne(photo: Buffer, shape: Shape, f: CreativeFacts, L: Prepa
     const anchor = column ? (z.side === "left" ? "start" : "end") : "middle";
     let fs = fineSize; const maxFw = column ? colW - pad : w - 2 * (m + pad);
     while (fs > 8 && (await textWidth(f.fine, SANS, fs)) > maxFw) fs--;
-    svg += `<text x="${fx.toFixed(1)}" y="${(h - m - fineSize * 0.6).toFixed(1)}" text-anchor="${anchor}" font-family="${SANS}" font-size="${fs}" fill="#ffffff" fill-opacity="0.95">${esc(f.fine)}</text>`;
+    svg += `<text x="${fx.toFixed(1)}" y="${(h - m - fineSize * 0.6).toFixed(1)}" text-anchor="${anchor}" font-family="${SANS}" font-size="${fs}" fill="${pal.key === "ivory" ? pal.text : "#ffffff"}" fill-opacity="0.95">${esc(f.fine)}</text>`;
   }
 
   // Nothing outside the frame (last check: every text box inside the inner frame).
@@ -446,7 +518,7 @@ async function renderOne(photo: Buffer, shape: Shape, f: CreativeFacts, L: Prepa
   const blowUp = Math.max(w / ((srcMeta.width ?? w) * 0.88), h / ((srcMeta.height ?? h) * 0.88));
   const fill = Math.min(1, u / u0);
   const score = 4 * fill + 2 * (1 - Math.min(1, calm / 70)) + (logoState === "plain" ? 1 : logoState === "box" ? -0.6 : 0) - (blowUp > 1.6 ? 1.2 : blowUp > 1.25 ? 0.5 : 0);
-  const why = `text ${Math.round(fill * 100)}% · background calm ${Math.round((1 - Math.min(1, calm / 70)) * 100)}% · logo ${logoState} · photo ${blowUp > 1.25 ? `enlarged ×${blowUp.toFixed(1)}` : "sharp"}`;
+  const why = `look ${pal.key} · text ${Math.round(fill * 100)}% · background calm ${Math.round((1 - Math.min(1, calm / 70)) * 100)}% · logo ${logoState} · photo ${blowUp > 1.25 ? `enlarged ×${blowUp.toFixed(1)}` : "sharp"}`;
   // HD: no colour subsampling (keeps text and gold edges crisp), high quality.
   return { bytes: await sharp(full).composite(layers).jpeg({ quality: 93, chromaSubsampling: "4:4:4", mozjpeg: true }).toBuffer(), score, why };
 }

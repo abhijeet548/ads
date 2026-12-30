@@ -71,7 +71,8 @@ const NAV_GROUPS: NavGroup[] = [
       { name: "Ads Assistant", href: "/chat", info: "Talk to the AI: make, change or optimise campaigns, ask about results. Attach photos, videos, PDFs or Excel." },
       { name: "Campaigns", href: "/factory", info: "Everything the AI built or manages: what needs you, what is being built, what is live" },
       { name: "Performance", href: "/dashboard", info: "Spend, clicks and leads across your ad accounts" },
-      { name: "Account status", href: "/account-status", info: "Active, suspended, cancelled Google Ads accounts per MCC, and a dated + timed log of every change (today, last 7 days, any dates)" },
+      // Owner (30 Dec 2026): Account status is followed in the team's CRM now, so it is not in the menu or search. The page
+      // (/account-status) and its daily check stay: Appeals, Landing pages and Campaigns use the same account list.
       { name: "Library", href: "/library", info: "Photos, videos and files for ads, by project. Attach new ones right in the chat." },
     ],
   },
@@ -156,7 +157,7 @@ function getBreadcrumb(path: string, searchStr?: string): { section: string; tit
     ["/landing-pages/fix", "Landing pages", "Pages to fix"], ["/landing-pages/report", "Landing pages", "Report"], ["/landing-pages/all", "Landing pages", "All pages"],
     ["/landing-pages/setup", "Landing pages", "Setup"], ["/landing-pages", "Landing pages", "Overview"],
     ["/dashboard", "Work", "Performance"], ["/factory", "Work", "Campaigns"], ["/chat", "Work", "Ads Assistant"], ["/library", "Work", "Library"],
-    ["/connections", "Setup", "Ad accounts"], ["/account-status", "Work", "Account status"], ["/skills", "Setup", "AI rules & memory"], ["/team", "Setup", "Team"],
+    ["/connections", "Setup", "Ad accounts"], ["/skills", "Setup", "AI rules & memory"], ["/team", "Setup", "Team"],
     ["/settings", "Account", "My account"], ["/docs", "Account", "Help"],
     ["/prompts", "Advanced", "Prompt library"], ["/setup", "Advanced", "Use from Claude / ChatGPT"],
   ];

@@ -38,9 +38,11 @@ const G = {
   aud: "Audience (Demand Gen, YouTube, Performance Max)",
   yt: "YouTube campaigns",
   pmax: "Performance Max campaigns",
+  tgt: "Age, gender and devices (YouTube + Performance Max)",
   display: "Display campaigns",
   rules: "Campaign process notes (per campaign type)",
 };
+const TGT = (path: string) => ["google_video", "google_pmax"].map((k) => pb(k, `defaults.targeting.${path}`));
 const AUD_TARGETS = (path: string) => ["google_demandgen", "google_video", "google_pmax"].map((k) => pb(k, `defaults.process.audienceTypes.${path}`));
 const CHANNELS: [string, string][] = [["youtubeInFeed", "YouTube in-feed"], ["youtubeInStream", "YouTube in-stream"], ["youtubeShorts", "YouTube Shorts"], ["discover", "Discover"], ["gmail", "Gmail"], ["maps", "Google Maps"], ["display", "Display Network"]];
 
@@ -106,6 +108,15 @@ export const SETTINGS: SettingDef[] = ([
   { id: "yt.shorts.total", group: G.yt, kind: "number", unit: "₹ total", min: 1, max: 10000000, targets: [pb("google_video", "defaults.videoTypes.shorts.totalBudget")], label: "YouTube 3 Shorts: campaign total budget", help: "Used when the brief gives no total budget." },
 
   // Performance Max
+  // Team doc "Performance and youtube age group and devices setting" (30 Dec 2026).
+  { id: "tgt.ageMin", group: G.tgt, kind: "number", min: 18, max: 65, targets: TGT("ageMin"), label: "Age from", help: "Google's age steps: 18, 25, 35, 45, 55, 65." },
+  { id: "tgt.ageMax", group: G.tgt, kind: "number", min: 24, max: 99, targets: TGT("ageMax"), label: "Age to", help: "24, 34, 44, 54, 64, or 99 for 65 and over." },
+  { id: "tgt.ageUnknown", group: G.tgt, kind: "toggle", targets: TGT("includeUnknownAge"), label: "Also age Unknown" },
+  { id: "tgt.genders", group: G.tgt, kind: "list", maxItems: 2, targets: TGT("genders"), label: "Genders", help: "Female, Male." },
+  { id: "tgt.genderUnknown", group: G.tgt, kind: "toggle", targets: TGT("includeUnknownGender"), label: "Also gender Unknown" },
+  { id: "tgt.devices", group: G.tgt, kind: "list", maxItems: 4, targets: TGT("devices"), label: "Devices", help: "Computers, Mobile phones, Tablets, TV screens: the ones not listed are switched off." },
+  { id: "tgt.os", group: G.tgt, kind: "list", maxItems: 20, targets: TGT("operatingSystems"), label: "Operating systems", help: "e.g. Android 17.0+, iOS 26.0+, MacOS. Performance Max: Google's API does not take these, so the review lists them to tick in Google Ads." },
+  { id: "tgt.models", group: G.tgt, kind: "list", maxItems: 300, targets: TGT("deviceModels"), label: "Device models", help: "As Google Ads shows them, e.g. PIXEL 9, Galaxy S24 (SM-S921B), iPhone 17 Pro. Names Google's API lists only by code (iPhones) and all models on Performance Max are listed in the review to tick by hand." },
   { id: "pmax.budget", group: G.pmax, kind: "number", unit: "₹ / day", min: 1, max: 1000000, targets: [pb("google_pmax", "defaults.briefDefaults.dailyBudget")], label: "Daily budget when the brief gives none" },
   { id: "pmax.perShape", group: G.pmax, kind: "number", min: 1, max: 6, targets: [pb("google_pmax", "defaults.demandGen.imagesPerShape")], label: "Images per size" },
   { id: "pmax.goal", group: G.pmax, kind: "toggle", targets: [pb("google_pmax", "defaults.pmax.leadFormGoal")], label: "Goal only 'Submit lead forms'" },

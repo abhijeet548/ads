@@ -213,7 +213,7 @@ export function CampaignRow({ run, accounts, playbooks, pendingChanges, onOpen }
             {[typeName(run, playbooks), accountLabel(run.adAccountId, run.platform, accounts), budget].filter(Boolean).join(" · ")}
           </div>
           <div className={`mt-1 text-xs ${s.tone === "red" ? "text-red-700 dark:text-red-400" : s.tone === "amber" ? "text-amber-800 dark:text-amber-300" : "text-muted-foreground"}`}>
-            {suspended ? <span className="text-red-700 dark:text-red-400">Google suspended this ad account: it cannot run until Google lifts it (see Account status). Remove it with "Don't use it" if not needed.</span>
+            {suspended ? <span className="text-red-700 dark:text-red-400">Google suspended this ad account: it cannot run until Google lifts it (Appeals helps ask Google to lift it). Remove it with "Don't use it" if not needed.</span>
               : run.status === "needs_input" || run.status === "failed" ? (run.errorPlain?.plain ?? run.error?.slice(0, 160) ?? s.next) : s.next}
           </div>
           {run.progress && <div className="mt-1.5"><BuildProgress p={run.progress} compact /></div>}

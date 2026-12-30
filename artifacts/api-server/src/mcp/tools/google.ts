@@ -1996,8 +1996,13 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       urls: z.array(z.string().min(4).max(200)).max(50).default([]).describe("Sites the target people browse (portal or competitor pages)"),
       apps: z.array(z.string().min(3).max(150)).max(100).default([]).describe("Apps the target people use: Android package names, e.g. 'com.timesgroup.magicbricks' (text after ' - ' is dropped)"),
       inMarket: z.array(z.string().min(3).max(80)).max(5).default([]).describe("In-market segment names to add when Google has them, e.g. 'Residential Properties'"),
+      ageMin: z.coerce.number().int().min(18).max(65).optional().describe("Demand Gen: only people this age and older (18, 25, 35, 45, 55, 65)"),
+      ageMax: z.coerce.number().int().min(24).max(99).optional().describe("Demand Gen: only people this age and younger (24, 34, 44, 54, 64; 99 = 65+)"),
+      includeUnknownAge: z.boolean().optional(),
+      genders: z.array(z.string()).max(2).optional().describe("Demand Gen: only these genders (Female, Male)"),
+      includeUnknownGender: z.boolean().optional(),
     },
-    async ({ customerId, adGroupId, assetGroupId, audienceName: givenName, searchTerms, urls, apps, inMarket }) => {
+    async ({ customerId, adGroupId, assetGroupId, audienceName: givenName, searchTerms, urls, apps, inMarket, ageMin, ageMax, includeUnknownAge, genders, includeUnknownGender }) => {
       if (!adGroupId && !assetGroupId) return { content: [{ type: "text" as const, text: "Give adGroupId (Demand Gen) or assetGroupId (Performance Max)." }], isError: true };
       const audienceName = (givenName ?? "").trim() || (adGroupId ? `Demand Gen audience ${adGroupId}` : `PMax audience signal ${assetGroupId}`);
       const account = await getGoogleAccount(auth.userId);
@@ -2061,11 +2066,17 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
           if (customAudience) segments.unshift({ customAudience: { customAudience } });
         }
         if (!segments.length) return { content: [{ type: "text" as const, text: `No audience made: give search terms, sites or an in-market segment Google has.${missing.length ? ` Not found in Google's API: ${missing.join(", ")} (add by hand in Google Ads).` : ""}` }], isError: true };
+        // Team (30 Dec 2026, YouTube): age and gender sit in the Demand Gen audience (Google takes them nowhere else there).
+        const G2: Record<string, string> = { female: "FEMALE", male: "MALE" };
+        const gs = (genders ?? []).map((g) => G2[g.trim().toLowerCase()]).filter(Boolean);
+        const demo: any[] = [];
+        if (adGroupId && (ageMin || ageMax)) demo.push({ age: { ageRanges: [{ minAge: ageMin ?? 18, ...(ageMax && ageMax < 65 ? { maxAge: ageMax } : {}) }], includeUndetermined: !!includeUnknownAge } });
+        if (adGroupId && gs.length) demo.push({ gender: { genders: gs, includeUndetermined: !!includeUnknownGender } });
         let au: any = null; let auErr: any = null;
         for (const name of [audienceName, `${audienceName} (${new Date().toISOString().slice(0, 10)})`, `${audienceName} (${Date.now() % 100000})`]) {
           try {
             au = await callGoogleApi(account.accessToken, `customers/${cleanId}/audiences:mutate`, "POST", {
-              operations: [{ create: { name, description: `Made by the campaign engine (${adGroupId ? "Demand Gen" : "Performance Max"})`, dimensions: [{ audienceSegments: { segments } }] } }],
+              operations: [{ create: { name, description: `Made by the campaign engine (${adGroupId ? "Demand Gen" : "Performance Max"})`, dimensions: [{ audienceSegments: { segments } }, ...demo] } }],
             }, loginCustomerId);
             break;
           } catch (e: any) { auErr = e; if (!/DUPLICATE|already|exists|NAME/i.test(String(e?.message ?? e))) break; }
@@ -2087,6 +2098,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
           throw e;
         }
         return { content: [{ type: "text" as const, text: JSON.stringify({ audience_resource_name: audience, custom_audience: customAudience ?? null, segment: usedType || null, search_terms: terms.length, urls: sites.length, apps: appIds.length, in_market: found,
+          ...(demo.length ? { demographics: `${ageMin || ageMax ? `age ${ageMin ?? 18} to ${ageMax && ageMax < 65 ? ageMax : "65+"}${includeUnknownAge ? " + unknown" : ""}` : ""}${gs.length ? `${ageMin || ageMax ? ", " : ""}${gs.map((g) => g.toLowerCase()).join(" + ")}${includeUnknownGender ? " + unknown" : ""}` : ""}` } : {}),
           ...(missing.length ? { in_market_not_found: missing, to_do_by_hand: `Google's API does not offer ${missing.map((m) => `"${m}"`).join(", ")} in this account yet: add ${missing.length > 1 ? "them" : "it"} once by hand in Google Ads → this ad group's audience → Interests & detailed demographics (search for the name). After that, later campaigns in this account get ${missing.length > 1 ? "them" : "it"} automatically.` } : {}) }) }] };
       } catch (e: any) {
         return { content: [{ type: "text" as const, text: formatApiError("Google Ads", e) }], isError: true };
@@ -2199,6 +2211,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       targetCpv: z.coerce.number().positive().optional(),
       networks: z.string().max(300).optional(),
       keepSame: z.string().max(300).optional(),
+      targeting: z.record(z.unknown()).optional().describe("The team's age, gender and devices (playbook defaults.targeting)"),
       callToActionText: z.string().max(10).optional(),
     },
     async (args) => {
@@ -2247,6 +2260,25 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         ...searches.map((q) => `find more: https://www.youtube.com/results?search_query=${encodeURIComponent(q)}&sp=CAM%253D (sorted by view count)`),
       ]);
       const savedAudience = a.audienceName && `Add saved audience → "${a.audienceName}" (made by the panel; Your data and custom segments → search this name)`;
+      // Team doc (30 Dec 2026): age, gender and devices for every YouTube campaign.
+      const tg = (a.targeting ?? {}) as Record<string, any>;
+      const devicesStep = () => {
+        const dev = clean(tg.devices);
+        if (!dev.length && !clean(tg.operatingSystems).length && !clean(tg.deviceModels).length) return;
+        const all = ["Computers", "Mobile phones", "Tablets", "TV screens"];
+        add("Devices → Set specific targeting for devices", [
+          ...(dev.length ? [`Tick only: ${dev.join(", ")} (${all.filter((d) => !dev.some((x) => x.toLowerCase() === d.toLowerCase())).join(", ")} off)`] : []),
+          ...(clean(tg.operatingSystems).length ? [`Operating systems: only ${clean(tg.operatingSystems).map((o) => o.replace(/\+$/, " to current")).join("; ")}`] : []),
+          ...(clean(tg.deviceModels).length ? [`Device models (${clean(tg.deviceModels).length}): ${clean(tg.deviceModels).join(", ")}`] : []),
+        ]);
+      };
+      const demoStep = () => {
+        if (!tg.ageMin && !tg.ageMax && !clean(tg.genders).length) return;
+        add("Demographics (ad group)", [
+          ...(clean(tg.genders).length ? [`Gender: ${clean(tg.genders).join(" + ")}${tg.includeUnknownGender ? " + Unknown" : " (Unknown off)"}`] : []),
+          ...(tg.ageMin || tg.ageMax ? [`Age: ${tg.ageMin ?? 18} to ${Number(tg.ageMax ?? 99) >= 65 ? "65+" : tg.ageMax}${tg.includeUnknownAge ? " + Unknown" : " (Unknown off)"}`] : []),
+        ]);
+      };
       const finish = () => add(`Click Create campaign, then at once set the campaign to Paused${a.customerId ? ` (account ${a.customerId})` : ""}; switch it on only after the review.`);
       const cpv = a.targetCpv ?? 2;
 
@@ -2263,7 +2295,9 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         add(`Bid strategy: ${a.bidStrategy ?? "Fixed CPM"}`);
         budgetStep();
         add(`Networks: ${a.networks ?? "YouTube, Google TV and Video partners: all ticked"}`);
+        devicesStep();
         add(`Ad group name: ${a.campaignName} (same as the campaign name)`);
+        demoStep();
         add(`Demographics: ${t.demographics ?? "everything ticked except Unknown"}`);
         add(`Topics (Content → Topics → Search): add these ${topics.length}`, topics);
         videoStep();
@@ -2284,8 +2318,10 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         add(`Bid strategy: ${a.bidStrategy ?? "Target CPV"}`);
         budgetStep();
         add(`Networks: ${a.networks ?? "keep as Google shows"}`);
+        devicesStep();
         relatedStep();
         add(`Ad group name: ${a.campaignName} (same as the campaign name)`);
+        demoStep();
         const disc = [
           savedAudience,
           a.audienceType && `Discovery audience: ${a.audienceType}`,
@@ -2307,8 +2343,10 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         budgetStep();
         add(`Networks: ${a.networks ?? "YouTube only; Video partners on the Google Display Network off"}`);
         relatedStep();
+        devicesStep();
         add(`Additional settings: keep the same${a.keepSame ? ` (${a.keepSame})` : ""}`);
         add(`Ad group name: ${a.campaignName} (same as the campaign name)`);
+        demoStep();
         add("Audience", [...clean(a.audienceGroups), a.audienceName && `Custom segment already made by the panel: "${a.audienceName}" (Add saved audience / Your data and custom segments → search this name)`]);
         add("Keywords (Content → Keywords): paste these, one per line", kws.length ? kws : ["the project's name, builder + project, typology + area"]);
         add("Topics (Content → Topics → Search): add these", clean(a.topics));
@@ -3407,6 +3445,130 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         });
       }
       return { content: [{ type: "text" as const, text: JSON.stringify({ done, failed, message: failed.length ? `${done.length} part(s) set, ${failed.length} need a manual check in Google Ads.` : `Display targeting set (${done.length} parts).` }) }], isError: done.length === 0 && failed.length > 0 };
+    }
+  );
+
+  server.tool(
+    "google_set_demographics_devices",
+    "Set the team's age, gender and device targeting on a Performance Max or Demand Gen (YouTube) campaign: age range (e.g. 35 to 54) and genders without Unknown, only some devices (e.g. Computers + Mobile phones), operating systems (e.g. Android 17.0+, iOS 26.0+, MacOS) and phone models. Sets what Google's API allows for that campaign type and lists the rest to set by hand in Google Ads (Performance Max: operating systems and phone models; Demand Gen: age and gender go in the audience). Spends nothing; the campaign stays as it is (paused).",
+    {
+      customerId: z.string().optional(),
+      campaignId: z.string().describe("Performance Max or Demand Gen campaign ID"),
+      ageMin: z.coerce.number().int().min(18).max(65).optional().describe("Youngest age to show to: 18, 25, 35, 45, 55 or 65"),
+      ageMax: z.coerce.number().int().min(24).max(99).optional().describe("Oldest age: 24, 34, 44, 54, 64 or 99 (65 and over)"),
+      includeUnknownAge: z.boolean().optional(),
+      genders: z.array(z.string()).max(2).optional().describe("Genders to show to: Female, Male"),
+      includeUnknownGender: z.boolean().optional(),
+      devices: z.array(z.string()).max(4).optional().describe("Devices to show on: Computers, Mobile phones, Tablets, TV screens (the others are excluded)"),
+      operatingSystems: z.array(z.string()).max(20).optional().describe("e.g. 'Android 17.0+', 'iOS 26.0+', 'MacOS'"),
+      deviceModels: z.array(z.string()).max(300).optional().describe("Phone models as Google Ads shows them, e.g. 'PIXEL 9', 'Galaxy S24 (SM-S921B)', 'iPhone 17 Pro'"),
+    },
+    async (a) => {
+      const account = await getGoogleAccount(auth.userId);
+      if (!account) return noAccount();
+      const cleanId = (a.customerId ?? account.googleCustomerId ?? "").replace(/-/g, "");
+      if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits, e.g. 123-456-7890). There is no default account: ask the user which account to use (google_list_accounts lists them)." }], isError: true };
+      const login = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
+      const cid = a.campaignId.replace(/\D/g, "");
+      const camp = `customers/${cleanId}/campaigns/${cid}`;
+      const gaql = async (query: string) => ((await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:searchStream`, "POST", { query }, login)) as any[]).flatMap((b: any) => b.results ?? []);
+      const mutate = (operations: unknown[]) => callGoogleApi(account.accessToken, `customers/${cleanId}/campaignCriteria:mutate`, "POST", { operations }, login);
+      const done: string[] = [], byHand: string[] = [], failed: string[] = [];
+      const dup = (e: any) => /DUPLICATE|already exists|ALREADY_EXISTS/i.test(String(e?.message ?? e));
+      try {
+        const [c] = await gaql(`SELECT campaign.advertising_channel_type, campaign.name FROM campaign WHERE campaign.id = ${cid}`);
+        const type = String(c?.campaign?.advertisingChannelType ?? "");
+        if (!type) return { content: [{ type: "text" as const, text: `Campaign ${cid} not found in account ${cleanId}.` }], isError: true };
+        const pmax = type === "PERFORMANCE_MAX", dg = type === "DEMAND_GEN";
+
+        // Age + gender. Demand Gen: Google takes them only inside the ad group's audience (the audience step sets them).
+        const AGES: [string, number, number][] = [["AGE_RANGE_18_24", 18, 24], ["AGE_RANGE_25_34", 25, 34], ["AGE_RANGE_35_44", 35, 44], ["AGE_RANGE_45_54", 45, 54], ["AGE_RANGE_55_64", 55, 64], ["AGE_RANGE_65_UP", 65, 99]];
+        const GENDER: Record<string, string> = { female: "FEMALE", male: "MALE" };
+        const wantG = (a.genders ?? []).map((g) => GENDER[g.trim().toLowerCase()]).filter(Boolean);
+        if (a.ageMin || a.ageMax || wantG.length) {
+          const min = a.ageMin ?? 18, max = a.ageMax ?? 99;
+          const label = `Age ${min} to ${max >= 65 ? "65+" : max}${a.includeUnknownAge ? " + Unknown" : " (Unknown off)"}; ${wantG.length ? wantG.map((g) => g[0] + g.slice(1).toLowerCase()).join(" + ") : "all genders"}${a.includeUnknownGender ? " + Unknown" : " (Unknown off)"}`;
+          if (dg) done.push(`${label}: goes in the ad group's audience (Demand Gen takes age and gender only there; the audience step sets it)`);
+          else {
+            const ages = AGES.filter(([, lo, hi]) => hi < min || lo > max).map(([t]) => t);
+            if (!a.includeUnknownAge) ages.push("AGE_RANGE_UNDETERMINED");
+            const genders = wantG.length ? ["FEMALE", "MALE"].filter((g) => !wantG.includes(g)) : [];
+            if (!a.includeUnknownGender) genders.push("UNDETERMINED");
+            const ops = [...ages.map((t) => ({ create: { campaign: camp, negative: true, ageRange: { type: t } } })), ...genders.map((t) => ({ create: { campaign: camp, negative: true, gender: { type: t } } }))];
+            let ok = 0; const errs: string[] = [];
+            for (const op of ops) { try { await mutate([op]); ok++; } catch (e) { if (dup(e)) ok++; else errs.push(String((e as any)?.message ?? e).slice(0, 160)); } }
+            if (errs.length) failed.push(`${label}: ${errs[0]}`); else done.push(`${label} (${ok} exclusion${ok === 1 ? "" : "s"})`);
+          }
+        }
+
+        // Devices: the ones not listed get -100% (Google keeps one criterion per device; it cannot be removed, only changed).
+        const DEV: Record<string, [string, number, string]> = {
+          computers: ["DESKTOP", 30000, "Computers"], computer: ["DESKTOP", 30000, "Computers"], desktop: ["DESKTOP", 30000, "Computers"],
+          "mobile phones": ["MOBILE", 30001, "Mobile phones"], mobile: ["MOBILE", 30001, "Mobile phones"], phones: ["MOBILE", 30001, "Mobile phones"],
+          tablets: ["TABLET", 30002, "Tablets"], tablet: ["TABLET", 30002, "Tablets"], "tv screens": ["CONNECTED_TV", 30004, "TV screens"], tv: ["CONNECTED_TV", 30004, "TV screens"],
+        };
+        if (a.devices?.length) {
+          const want = new Set(a.devices.map((d) => DEV[d.trim().toLowerCase()]?.[0]).filter(Boolean));
+          const off = Object.values(DEV).filter(([t], i, arr) => !want.has(t) && arr.findIndex((x) => x[0] === t) === i);
+          const errs: string[] = [];
+          for (const [t, id, name] of off) {
+            try { await mutate([{ update: { resourceName: `${camp.replace("/campaigns/", "/campaignCriteria/")}~${id}`, bidModifier: 0 }, updateMask: "bid_modifier" }]); }
+            catch { try { await mutate([{ create: { campaign: camp, device: { type: t }, bidModifier: 0 } }]); } catch (e) { errs.push(`${name}: ${String((e as any)?.message ?? e).slice(0, 120)}`); } }
+          }
+          const names = [...want].map((t) => Object.values(DEV).find((d) => d[0] === t)![2]);
+          if (errs.length) failed.push(`Devices: ${errs.join("; ")}`); else done.push(`Devices: only ${names.join(" + ")} (${off.map((d) => d[2]).join(", ")} off)`);
+        }
+
+        // Operating systems and phone models: Demand Gen takes them on the campaign; Performance Max only in Google Ads itself.
+        if (a.operatingSystems?.length) {
+          if (pmax) byHand.push(`Operating systems (Settings → Devices → Operating systems): ${a.operatingSystems.join(", ")}`);
+          else {
+            const rows = (await gaql("SELECT operating_system_version_constant.resource_name, operating_system_version_constant.name, operating_system_version_constant.os_major_version, operating_system_version_constant.os_minor_version, operating_system_version_constant.operator_type FROM operating_system_version_constant"))
+              .map((r: any) => r.operatingSystemVersionConstant);
+            const ops: unknown[] = []; const miss: string[] = [];
+            for (const want of a.operatingSystems) {
+              const w = want.trim().toLowerCase();
+              const m = w.match(/^(android|ios|i os|apple ios)\s*(\d+)(?:\.(\d+))?/);
+              const hit = /mac/.test(w) ? rows.find((r: any) => /^macintosh$/i.test(r.name) || /^mac ?os/i.test(r.name))
+                : m ? rows.find((r: any) => (m[1] === "android" ? /^android$/i.test(r.name) : /ios/i.test(r.name)) && Number(r.osMajorVersion) === Number(m[2]) && Number(r.osMinorVersion ?? 0) === Number(m[3] ?? 0) && r.operatorType === (/\+|and (up|newer)|current/.test(w) || !/=/.test(w) ? "GREATER_THAN_EQUALS_TO" : "EQUALS_TO"))
+                : null;
+              if (hit) ops.push({ create: { campaign: camp, operatingSystemVersion: { operatingSystemVersionConstant: hit.resourceName } } }); else miss.push(want);
+            }
+            let ok = 0; for (const op of ops) { try { await mutate([op]); ok++; } catch (e) { if (dup(e)) ok++; else failed.push(`Operating system: ${String((e as any)?.message ?? e).slice(0, 140)}`); } }
+            if (ok) done.push(`Operating systems: ${a.operatingSystems.filter((o) => !miss.includes(o)).join(", ")}`);
+            if (miss.length) byHand.push(`Operating systems Google's API does not list: ${miss.join(", ")}`);
+          }
+        }
+        if (a.deviceModels?.length) {
+          if (pmax) byHand.push(`Device models (Settings → Devices → Device models), ${a.deviceModels.length}: ${a.deviceModels.join(", ")}`);
+          else {
+            const all = (await gaql("SELECT mobile_device_constant.resource_name, mobile_device_constant.name FROM mobile_device_constant")).map((r: any) => r.mobileDeviceConstant);
+            const key = (x: string) => x.toLowerCase().replace(/[^a-z0-9+]/g, "");
+            const byKey = new Map<string, string[]>();
+            for (const d of all) { const k = key(String(d.name ?? "")); byKey.set(k, [...(byKey.get(k) ?? []), d.resourceName]); }
+            // "Galaxy S24 (SM-S921B)": Google lists Samsung phones by the model code in brackets ("sm-s921b", sometimes "sm s921b").
+            const ids = new Set<string>(); const miss: string[] = [];
+            for (const want of a.deviceModels) {
+              const code = want.match(/\(([^)]+)\)/)?.[1];
+              const hits = byKey.get(key(want)) ?? (code ? byKey.get(key(code)) : undefined);
+              if (hits?.length) hits.forEach((h) => ids.add(h)); else miss.push(want);
+            }
+            let ok = 0;
+            for (let i = 0; i < [...ids].length; i += 50) {
+              const part = [...ids].slice(i, i + 50).map((rn) => ({ create: { campaign: camp, mobileDevice: { mobileDeviceConstant: rn } } }));
+              try { await mutate(part); ok += part.length; } catch (e) {
+                for (const op of part) { try { await mutate([op]); ok++; } catch (e2) { if (dup(e2)) ok++; else { failed.push(`Device model: ${String((e2 as any)?.message ?? e2).slice(0, 140)}`); break; } } }
+              }
+            }
+            if (ok) done.push(`Device models: ${a.deviceModels.length - miss.length} of ${a.deviceModels.length} set (${ok} Google entries)`);
+            if (miss.length) byHand.push(`Device models Google's API lists only by code (pick them by name in Google Ads → Settings → Devices → Device models): ${miss.join(", ")}`);
+          }
+        }
+        const message = `${done.length} part(s) set${byHand.length ? `; ${byHand.length} to set by hand in Google Ads before switching the campaign on` : ""}${failed.length ? `; ${failed.length} failed (check in Google Ads)` : ""}.`;
+        return { content: [{ type: "text" as const, text: JSON.stringify({ campaign_type: type, done, to_do_by_hand: byHand, failed, message }) }], ...(failed.length && !done.length ? { isError: true } : {}) };
+      } catch (e: any) {
+        return { content: [{ type: "text" as const, text: formatApiError("Google Ads", e) }], isError: true };
+      }
     }
   );
 

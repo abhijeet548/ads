@@ -165,8 +165,10 @@ export async function executeSteps(opts: {
       }
 
       // Parts a tool could not set (team settings, display targeting): kept for the reviewer's checklist.
-      const j = (result.json ?? {}) as { settings?: unknown; failed?: unknown };
-      const partNotes = [...(Array.isArray(j.settings) ? j.settings : []).filter((x) => /NOT set/.test(String(x))), ...(Array.isArray(j.failed) ? j.failed : [])].map(String);
+      // Also what Google's API cannot set (to_do_by_hand: device models, operating systems on Performance Max, segments only in Google Ads).
+      const j = (result.json ?? {}) as { settings?: unknown; failed?: unknown; to_do_by_hand?: unknown };
+      const byHand = Array.isArray(j.to_do_by_hand) ? j.to_do_by_hand : typeof j.to_do_by_hand === "string" && j.to_do_by_hand ? [j.to_do_by_hand] : [];
+      const partNotes = [...(Array.isArray(j.settings) ? j.settings : []).filter((x) => /NOT set/.test(String(x))), ...(Array.isArray(j.failed) ? j.failed : []), ...byHand.map((x) => `set by hand in Google Ads before switching on: ${String(x)}`)].map(String);
       if (partNotes.length) entities.buildNotes = [...new Set([...((entities.buildNotes as string[] | undefined) ?? []), ...partNotes.map((n) => `${step.title}: ${n}`)])];
 
       if (step.save) {

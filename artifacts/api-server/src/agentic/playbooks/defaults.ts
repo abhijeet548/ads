@@ -608,6 +608,40 @@ const googleDemandGen: PlaybookDefinition = {
 // images + logo, sitelinks, message and all assets, keywords (search themes) and negatives like Search, the audience like
 // Discovery, locations like Search, ₹200 a day.
 const dgDefaults = googleDemandGen.defaults as Record<string, any>;
+// Team doc "Performance and youtube age group and devices setting" (30 Dec 2026): every YouTube and Performance Max
+// campaign shows only to these people and devices. The build sets what Google's API allows per campaign type and lists
+// the rest to tick by hand (Performance Max: operating systems + device models). Changeable in Team settings.
+const TEAM_TARGETING = {
+  ageMin: 35, ageMax: 54, includeUnknownAge: false,
+  genders: ["Female", "Male"], includeUnknownGender: false,
+  devices: ["Computers", "Mobile phones"],
+  operatingSystems: ["Android 17.0+", "iOS 26.0+", "MacOS"],
+  deviceModels: [
+    "PIXEL 9", "PIXEL 9A", "PIXEL 9 PRO", "PIXEL 9 PRO XL", "Galaxy S24 (SC-51E)", "Galaxy S24 (SM-S921B)", "Galaxy S24 (SM-S921N)",
+    "Galaxy S24 (SM-S921U)", "Galaxy S24 (SM-S921U1)", "Galaxy S24 (SM-S921W)", "Galaxy S24+ (SM-S926B)", "Galaxy S24+ (SM-S926N)",
+    "Galaxy S24+ (SM-S926U)", "Galaxy S24+ (SM-S926U1)", "Galaxy S24 FE (SM-S721B)", "Galaxy S24 FE (SM-S721N)", "Galaxy S24 FE (SM-S721U)",
+    "Galaxy S24 FE (SM-S721W)", "Galaxy S24 Ultra (SM-S9280)", "Galaxy S24 Ultra (SM-S928B)", "Galaxy S24 Ultra (SM-S928N)",
+    "Galaxy S24 Ultra (SM-S928U)", "Galaxy S24 Ultra (SM-S928U1)", "Galaxy S24 Ultra (SM-S928W)", "Galaxy S25 (SC-51F)", "Galaxy S25 (SM-S931B)",
+    "Galaxy S25 (SM-S931N)", "Galaxy S25 (SM-S931U)", "Galaxy S25 (SM-S931U1)", "Galaxy S25 (SM-S931W)", "Galaxy S25 (SM-S931Z)",
+    "Galaxy S25+ (SM-S936B)", "Galaxy S25+ (SM-S936N)", "Galaxy S25+ (SM-S936U)", "Galaxy S25+ (SM-S936U1)", "Galaxy S25 Edge (SM-S937B)",
+    "Galaxy S25 Edge (SM-S937N)", "Galaxy S25 Edge (SM-S937U)", "Galaxy S25 FE (SM-S731B)", "Galaxy S25 FE (SM-S731U1)", "Galaxy S25 FE (SM-S731W)",
+    "Galaxy S25 Ultra (SM-S938B)", "Galaxy S25 Ultra (SM-S938N)", "Galaxy S25 Ultra (SM-S938U)", "Galaxy S25 Ultra (SM-S938U1)",
+    "Galaxy S25 Ultra (SM-S938W)", "Galaxy S26 (SM-S942B)", "Galaxy S26 (SM-S942N)", "Galaxy S26 (SM-S942U)", "Galaxy S26+ (SM-S947B)",
+    "Galaxy S26+ (SM-S947N)", "Galaxy S26+ (SM-S947U)", "Galaxy S26 Ultra (SM-S948B)", "Galaxy S26 Ultra (SM-S948N)", "Galaxy S26 Ultra (SM-S948U)",
+    "Galaxy S26 Ultra (SM-S948U1)", "iPhone 17", "iPhone 17 Air", "iPhone 17 Pro", "iPhone 17 Pro Max", "iPhone 18 Pro", "iPhone 18 Pro Max",
+    "iPhone Duo",
+  ],
+};
+const targetingStep = {
+  id: "targeting", title: "Set age, gender and devices (team settings)", tool: "google_set_demographics_devices", optional: true,
+  args: {
+    customerId: "{{brief.adAccountId}}", campaignId: "{{entities.campaignId}}",
+    ageMin: "{{defaults.targeting.ageMin}}", ageMax: "{{defaults.targeting.ageMax}}", includeUnknownAge: "{{defaults.targeting.includeUnknownAge}}",
+    genders: "{{defaults.targeting.genders}}", includeUnknownGender: "{{defaults.targeting.includeUnknownGender}}",
+    devices: "{{defaults.targeting.devices}}", operatingSystems: "{{defaults.targeting.operatingSystems}}", deviceModels: "{{defaults.targeting.deviceModels}}",
+  },
+};
+
 const googlePmax: PlaybookDefinition = {
   description: "Performance Max (team doc: Search + Discovery): creatives + photos in 3 shapes → campaign (Leads: Submit lead forms, Maximize conversions) + asset group named as the campaign (12-15 headlines, 5 long headlines, 5 descriptions, images, logo) → locations as Search → search themes → audience signal as Discovery → sitelinks, callouts, snippet, price, promotion, call, WhatsApp → negatives.",
   status: "stable",
@@ -618,6 +652,7 @@ const googlePmax: PlaybookDefinition = {
     // Team doc: "campaign ka budget 200rs hona chahiye" (used when the brief gives no budget).
     briefDefaults: { dailyBudget: 200 },
     pmax: { leadFormGoal: true },
+    targeting: TEAM_TARGETING,
     process: {
       appliesTo: "real_estate", firstHeadlineBrand: true, exactNames: true,
       // Like Search: locations, PIN radius, sitelink anchors, price / promotion, RERA callout, the team negatives only.
@@ -676,6 +711,7 @@ const googlePmax: PlaybookDefinition = {
     },
     { ...googleCampaignLocations, when: "spec.locationIds" },
     ...googleSearch.buildSteps.filter((st) => st.id === "location_exclusions"),
+    targetingStep,
     {
       id: "search_themes", title: "Add search themes (keywords)", tool: "google_add_pmax_search_themes", when: "spec.searchThemes", optional: true,
       args: { customerId: G, campaignId: "{{entities.campaignId}}", themes: "{{spec.searchThemes}}" },
@@ -709,6 +745,7 @@ const googleVideo: PlaybookDefinition = {
       // Owner (30 Dec 2026): a numbered YouTube campaign follows its number, as Demand Gen's audience types: YouTube 1, 4, 7 = 1 Skippable;
       // 2, 5, 8 = 2 In-feed; 3, 6, 9 = 3 Shorts. A type the user names wins; neither = the combined Video views campaign (₹0.40 a view, ₹500 a day).
       youtubeFormat: "views", youtubeFormatCycle: ["skippable", "infeed", "shorts"] },
+    targeting: TEAM_TARGETING,
     demandGen: {
       ...dgDefaults.demandGen,
       // The ad is always a video ad: the engine makes the videos when no YouTube link is given.
@@ -735,7 +772,7 @@ const googleVideo: PlaybookDefinition = {
         dailyBudget: 500,
         budgetType: "daily",
         networks: "YouTube only: Google TV off, Video partners on the Google Display Network off",
-        keepSame: "Devices: all eligible; Frequency capping: none; Ad schedule: all day; Third-party measurement: none",
+        keepSame: "Frequency capping: none; Ad schedule: all day; Third-party measurement: none",
         relatedVideos: true, keywords: true, placements: true,
         topics: ["Real Estate", "Real Estate Listings", "Residential Sales", "Property Development", "Home Financing"],
         audienceGroups: [
@@ -760,7 +797,7 @@ const googleVideo: PlaybookDefinition = {
         bidStrategy: "Fixed CPM (Google's quote for this reservation; nothing to type)",
         budgetType: "total",
         networks: "YouTube, Google TV and Video partners on the Google Display Network: all ticked",
-        demographics: "Gender, Age, Parental status and Household income: everything ticked except Unknown",
+        demographics: "Parental status and Household income: everything ticked except Unknown (age and gender: the team's, above)",
         topicsByKind: {
           residential: ["Real Estate", "Real Estate Listings", "Residential Sales", "New Homes & Custom Homes", "Home Financing"],
           commercial: ["Real Estate", "Real Estate Listings", "Commercial Properties", "Property Development", "Commercial Lending"],
@@ -822,7 +859,12 @@ const googleVideo: PlaybookDefinition = {
     ...googleDemandGen.buildSteps.filter((st) => st.id === "ad_group").map((st) => ({
       ...st, title: "Create ad group (YouTube only), named as the campaign", args: { ...st.args, adGroupName: "{{spec.campaignName}}", channels: "{{defaults.videoTypes[spec.youtubeFormat].channels}}" },
     })),
-    ...googleDemandGen.buildSteps.filter((st) => ["audience", "video_ad", "sitelinks"].includes(st.id)),
+    targetingStep,
+    ...googleDemandGen.buildSteps.filter((st) => st.id === "audience").map((st) => ({
+      ...st, args: { ...st.args, ageMin: "{{defaults.targeting.ageMin}}", ageMax: "{{defaults.targeting.ageMax}}", includeUnknownAge: "{{defaults.targeting.includeUnknownAge}}",
+        genders: "{{defaults.targeting.genders}}", includeUnknownGender: "{{defaults.targeting.includeUnknownGender}}" },
+    })),
+    ...googleDemandGen.buildSteps.filter((st) => ["video_ad", "sitelinks"].includes(st.id)),
     {
       id: "video_views_plan", title: "Write the YouTube campaign sheet (for Google Ads)", tool: "google_video_views_plan", optional: true,
       args: {
@@ -835,7 +877,7 @@ const googleVideo: PlaybookDefinition = {
         format: "{{spec.youtubeFormat}}", type: "{{defaults.videoTypes[spec.youtubeFormat]}}", projectKind: "{{spec.projectKind}}",
         totalBudget: "{{brief.totalBudget}}", startDate: "{{brief.startDate}}", endDate: "{{brief.endDate}}",
         audienceInMarket: "{{spec.audienceInMarket}}", audienceApps: "{{spec.audienceApps}}", audienceType: "{{defaults.process.audienceTypes[spec.audienceType].label}}",
-        callToActionText: "{{defaults.demandGen.adCta}}",
+        callToActionText: "{{defaults.demandGen.adCta}}", targeting: "{{defaults.targeting}}",
       },
       save: { key: "videoViewsPlan", from: "plan" },
     },

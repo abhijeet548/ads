@@ -275,6 +275,7 @@ export const PROMPT_LIBRARY: LibraryPrompt[] = [
   { tool: "google_add_call_extension", category: "Extensions", text: "Add a call extension with phone +91 98765 43210 to my 'Pune 2 BHK' campaign" },
   { tool: "google_add_message_extension", category: "Extensions", text: "Add a WhatsApp message asset so people can message +91 98765 43210 from my 'Pune 2 BHK' ads" },
   { tool: "google_set_display_targeting", category: "Targeting", text: "On my paused display campaign 'Pune Display', show ads only on our team's news and finance sites, exclude the junk site list, English only, no TV screens, Android 14+ and iOS 17+" },
+  { tool: "google_set_demographics_devices", category: "Targeting", text: "On my paused Performance Max campaign 'Tribeca Trump PMax' in account 123-456-7890, set our team's age and devices: age 35 to 54 and Female + Male without Unknown, only Computers and Mobile phones, Android 17.0+, iOS 26.0+ and MacOS, and tell me what I must still tick by hand" },
   { tool: "google_attach_audience", category: "Audiences", text: "Attach my 'Website visitors 30 days' remarketing list to the 'Pune 2 BHK' campaign in observation mode" },
   { tool: "google_search_user_lists", category: "Audiences", text: "Find my remarketing and customer lists that have 'visitors' in the name" },
   { tool: "google_list_campaign_audiences", category: "Audiences", text: "Show which audiences are attached to my 'Pune 2 BHK' campaign" },

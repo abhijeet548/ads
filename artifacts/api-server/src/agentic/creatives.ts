@@ -38,7 +38,9 @@ const isHex = (c?: string) => /^#[0-9a-f]{6}$/i.test(c ?? "");
  * (dusk / night / sky photos). Boxes are framed with a thin gold double line and filled with the theme's own colour.
  */
 export interface Palette {
-  key: "ivory" | "emerald" | "midnight";
+  key: "ivory" | "pearl" | "emerald" | "midnight";
+  /** Light look (cream / white paper, dark text) or dark look (deep colour, light text). */
+  light: boolean;
   /** Shade / paper colour behind the text. */
   bg: string;
   /** Box fill (price, type). */
@@ -55,26 +57,37 @@ export interface Palette {
   vig: string; vigOpacity: number;
 }
 export const PALETTES: Record<Palette["key"], Palette> = {
-  ivory: { key: "ivory", bg: "#f6efe3", box: "#fffaf1", name: "url(#ink)", text: "#3b2a1a", soft: "#6b5640", shadow: false, ctaFill: "#3b2a1a", ctaText: "#f3dca4", vig: "#e9dcc6", vigOpacity: 0.35 },
-  emerald: { key: "emerald", bg: "#0d3326", box: "#0f3d2d", name: "url(#gold)", text: "#ffffff", soft: "#e9dfc6", shadow: true, ctaFill: "url(#gold)", ctaText: "#1f1806", vig: "#06211a", vigOpacity: 0.4 },
-  midnight: { key: "midnight", bg: "#14244d", box: "#182b5a", name: "url(#gold)", text: "#ffffff", soft: "#e6e0cf", shadow: true, ctaFill: "url(#gold)", ctaText: "#1f1806", vig: "#0b1633", vigOpacity: 0.4 },
+  ivory: { key: "ivory", light: true, bg: "#f6efe3", box: "#fffaf1", name: "url(#ink)", text: "#3b2a1a", soft: "#6b5640", shadow: false, ctaFill: "#3b2a1a", ctaText: "#f3dca4", vig: "#e9dcc6", vigOpacity: 0.35 },
+  // Owner (31 Dec 2026, The Lincoln creatives): "mostly light, only dark when required". Pearl = white paper, deep navy
+  // text, gold lines: the light look for cool photos (sky, glass, blue-grey towers), where cream would look yellow.
+  pearl: { key: "pearl", light: true, bg: "#f5f7fa", box: "#ffffff", name: "#1d2b45", text: "#1d2b45", soft: "#4a5873", shadow: false, ctaFill: "#1d2b45", ctaText: "#f3dca4", vig: "#e1e6ed", vigOpacity: 0.3 },
+  emerald: { key: "emerald", light: false, bg: "#0d3326", box: "#0f3d2d", name: "url(#gold)", text: "#ffffff", soft: "#e9dfc6", shadow: true, ctaFill: "url(#gold)", ctaText: "#1f1806", vig: "#06211a", vigOpacity: 0.4 },
+  midnight: { key: "midnight", light: false, bg: "#14244d", box: "#182b5a", name: "url(#gold)", text: "#ffffff", soft: "#e6e0cf", shadow: true, ctaFill: "url(#gold)", ctaText: "#1f1806", vig: "#0b1633", vigOpacity: 0.4 },
 };
 
 /**
- * Picks the look from the photo behind the text (real pixels, nothing fixed): a bright part → Ivory; a dark one →
- * Emerald when it is mostly greenery, Midnight when it is sky / dusk / night; otherwise by the developer's colour.
+ * Picks the look (owner, 31 Dec 2026: "mostly light, only dark when required"): a light look for every photo that is
+ * not itself dark; Ivory (cream) on warm / neutral colours, Pearl (white) on cool ones. A dark look only when the whole
+ * photo is dark (night, dusk, deep shade), where a light band would look pasted on: Emerald for greenery, else Midnight.
+ * `want` = the eye's (or the user's) choice: "light" / "dark" or a look's name.
  */
-export function pickPalette(rgb: { r: number; g: number; b: number }, accent?: string): Palette {
-  const l = (0.2126 * rgb.r + 0.7152 * rgb.g + 0.0722 * rgb.b) / 255;
-  // Bright, or a light warm / neutral room (beige, wood, marble): cream paper.
-  if (l >= 0.52 || (l >= 0.42 && rgb.r >= rgb.b * 0.98 && Math.abs(rgb.g - rgb.b) < 18)) return PALETTES.ivory;
-  if (rgb.g > rgb.b * 1.04 && rgb.g >= rgb.r * 0.95) return PALETTES.emerald;
-  if (rgb.b > rgb.g * 1.02 && rgb.b > rgb.r) return PALETTES.midnight;
-  if (isHex(accent)) {
-    const [r, g, b] = [1, 3, 5].map((i) => parseInt(accent!.slice(i, i + 2), 16));
-    if (g > b && g > r) return PALETTES.emerald;
-  }
-  return PALETTES.midnight;
+export const DARK_PHOTO = 0.3;
+export function pickPalette(zone: { r: number; g: number; b: number }, photoLum: number, want?: string): Palette {
+  if (want && want in PALETTES) return PALETTES[want as Palette["key"]];
+  const cool = zone.b > zone.r * 1.04 && zone.b >= zone.g * 0.98;
+  const light = want === "light" || (want !== "dark" && photoLum >= DARK_PHOTO);
+  if (light) return cool ? PALETTES.pearl : PALETTES.ivory;
+  return zone.g > zone.b * 1.04 && zone.g >= zone.r * 0.95 ? PALETTES.emerald : PALETTES.midnight;
+}
+
+/** A brand colour is used as the gold only when it is a warm gold / bronze (a blue or red logo colour made blue-gold titles). */
+export function warmGold(hex?: string): boolean {
+  if (!isHex(hex)) return false;
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex!.slice(i, i + 2), 16) / 255);
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  if (d < 0.15) return false;
+  const hue = mx === r ? (60 * ((g - b) / d) + 360) % 360 : mx === g ? 60 * ((b - r) / d) + 120 : 60 * ((r - g) / d) + 240;
+  return hue >= 28 && hue <= 55;
 }
 
 export function creativeFacts(brief: Brief, opts: { cta?: string; disclaimer?: string; accent?: string; reraLabel?: string } = {}): CreativeFacts | null {
@@ -177,7 +190,7 @@ async function buildBlock(f: CreativeFacts, maxW: number, u: number, gold: strin
   }
   if (f.builder) {
     const b = await fitLines(`by ${f.builder}`, SERIF, Math.round(u * 0.5), Math.round(u * 0.36), maxW, 1, { italic: true });
-    items.push({ kind: "text", ...b, family: SERIF, italic: true, fill: pal.key === "ivory" ? pal.soft : gold, gapBefore: u * 0.22 });
+    items.push({ kind: "text", ...b, family: SERIF, italic: true, fill: pal.light ? pal.soft : gold, gapBefore: u * 0.22 });
   }
   items.push({ kind: "rule", width: Math.min(maxW, u * 6), gapBefore: u * 0.45 });
   if (f.place) {
@@ -268,17 +281,17 @@ async function drawBlock(items: Item[], x: number, y: number, align: "start" | "
       const bx = left(it.w);
       // Price card in the theme's colour, framed by a gold double line (outer line + fine inner line).
       const r = it.h * 0.16, ins = Math.max(3, it.h * 0.07);
-      out.push(`<rect x="${bx.toFixed(1)}" y="${cy.toFixed(1)}" width="${it.w.toFixed(1)}" height="${it.h.toFixed(1)}" rx="${r.toFixed(1)}" fill="${pal.box}" fill-opacity="${pal.key === "ivory" ? 0.96 : 0.9}" stroke="${gold}" stroke-width="2"/>`);
+      out.push(`<rect x="${bx.toFixed(1)}" y="${cy.toFixed(1)}" width="${it.w.toFixed(1)}" height="${it.h.toFixed(1)}" rx="${r.toFixed(1)}" fill="${pal.box}" fill-opacity="${pal.light ? 0.96 : 0.9}" stroke="${gold}" stroke-width="2"/>`);
       out.push(`<rect x="${(bx + ins).toFixed(1)}" y="${(cy + ins).toFixed(1)}" width="${(it.w - 2 * ins).toFixed(1)}" height="${(it.h - 2 * ins).toFixed(1)}" rx="${Math.max(1, r - ins).toFixed(1)}" fill="none" stroke="${gold}" stroke-opacity="0.55" stroke-width="1"/>`);
       const mid = bx + it.w / 2;
       out.push(`<text x="${mid.toFixed(1)}" y="${(cy + it.labelSize * 1.55).toFixed(1)}" text-anchor="middle" font-family="${SANS}" letter-spacing="${(it.labelSize * 0.3).toFixed(1)}" font-size="${it.labelSize}" font-weight="700" fill="${pal.soft}">${esc(it.label)}</text>`);
-      out.push(`<text x="${mid.toFixed(1)}" y="${(cy + it.labelSize * 1.5 + it.valueSize * 1.12).toFixed(1)}" text-anchor="middle" font-family="${SERIF}" font-weight="700" font-size="${it.valueSize}" fill="${pal.key === "ivory" ? "url(#ink)" : "url(#gold)"}">${esc(it.value)}</text>`);
+      out.push(`<text x="${mid.toFixed(1)}" y="${(cy + it.labelSize * 1.5 + it.valueSize * 1.12).toFixed(1)}" text-anchor="middle" font-family="${SERIF}" font-weight="700" font-size="${it.valueSize}" fill="${pal.light ? pal.name : "url(#gold)"}">${esc(it.value)}</text>`);
       boxes.push({ x: bx, y: cy, w: it.w, h: it.h });
       cy += it.h;
     } else {
       const bx = left(it.w);
-      out.push(`<rect x="${bx.toFixed(1)}" y="${cy.toFixed(1)}" width="${it.w.toFixed(1)}" height="${it.h.toFixed(1)}" rx="${(it.h / 2).toFixed(1)}" fill="${pal.ctaFill}"${pal.key === "ivory" ? ` stroke="${gold}" stroke-width="1.5"` : ""}/>`);
-      out.push(`<text x="${(bx + it.w / 2).toFixed(1)}" y="${(cy + it.h * 0.67).toFixed(1)}" text-anchor="middle" font-family="${SANS}" font-weight="700" letter-spacing="${(it.size * 0.06).toFixed(1)}" font-size="${it.size}" fill="${pal.key === "ivory" ? pal.ctaText : goldDark}">${esc(it.text)}</text>`);
+      out.push(`<rect x="${bx.toFixed(1)}" y="${cy.toFixed(1)}" width="${it.w.toFixed(1)}" height="${it.h.toFixed(1)}" rx="${(it.h / 2).toFixed(1)}" fill="${pal.ctaFill}"${pal.light ? ` stroke="${gold}" stroke-width="1.5"` : ""}/>`);
+      out.push(`<text x="${(bx + it.w / 2).toFixed(1)}" y="${(cy + it.h * 0.67).toFixed(1)}" text-anchor="middle" font-family="${SANS}" font-weight="700" letter-spacing="${(it.size * 0.06).toFixed(1)}" font-size="${it.size}" fill="${pal.light ? pal.ctaText : goldDark}">${esc(it.text)}</text>`);
       boxes.push({ x: bx, y: cy, w: it.w, h: it.h });
       cy += it.h;
     }
@@ -363,26 +376,31 @@ export async function renderCreative(photo: Buffer, shape: Shape, f: CreativeFac
  * bigger text, a calmer background behind it, the logo plain on the picture, a sharp (not blown-up) photo. The score
  * also orders a project's creatives, so the ad gets the best one of each size.
  */
+/** A drawn creative: the picture, the engine's own score, why, and the side / look it used (for the eye's fixes). */
+export interface Drawn { bytes: Buffer; score: number; why: string; side?: "left" | "right" | "top" | "bottom"; look?: string }
+/** The eye's fixes for one picture: look ("light" / "dark" / a look's name), the subject's spot (0-1) to keep in the crop, text side. */
+export interface RenderOpts { look?: string; focus?: { x: number; y: number }; side?: "left" | "right" | "top" | "bottom" }
 export async function renderCreativeBest(photo: Buffer, shape: Shape, f: CreativeFacts, logoIn?: PreparedLogo | Buffer | null,
-  redraw?: (w: number, h: number) => Promise<Buffer>, qr?: QrMark | null): Promise<{ bytes: Buffer; score: number; why: string }> {
+  redraw?: (w: number, h: number) => Promise<Buffer>, qr?: QrMark | null, opt: RenderOpts = {}): Promise<Drawn> {
   const L = !logoIn ? null : Buffer.isBuffer(logoIn) ? await prepareLogo(logoIn).catch(() => null) : logoIn;
   const { w, h } = SHAPES[shape];
   // A drawn picture is made for one layout only (drawing again costs time / AI credit).
-  if (redraw) return renderOne(photo, shape, f, L, redraw, undefined, qr);
-  const sides = w / h >= 0.95 ? (["left", "right"] as const) : (["top", "bottom"] as const);
-  const tries = (await Promise.all(sides.map((sd) => renderOne(photo, shape, f, L, undefined, sd, qr).catch((e: Error) => e)))).filter((t): t is { bytes: Buffer; score: number; why: string } => !(t instanceof Error));
-  if (!tries.length) return renderOne(photo, shape, f, L, undefined, undefined, qr); // throws the real reason
+  if (redraw) return renderOne(photo, shape, f, L, redraw, undefined, qr, opt);
+  const all: ("left" | "right" | "top" | "bottom")[] = w / h >= 0.95 ? ["left", "right"] : ["top", "bottom"];
+  const sides = opt.side && all.includes(opt.side) ? [opt.side] : all;
+  const tries = (await Promise.all(sides.map((sd) => renderOne(photo, shape, f, L, undefined, sd, qr, opt).catch((e: Error) => e)))).filter((t): t is Drawn => !(t instanceof Error));
+  if (!tries.length) return renderOne(photo, shape, f, L, undefined, undefined, qr, opt); // throws the real reason
   return tries.sort((a, b) => b.score - a.score)[0];
 }
 
 async function renderOne(photo: Buffer, shape: Shape, f: CreativeFacts, L: PreparedLogo | null,
-  redraw?: (w: number, h: number) => Promise<Buffer>, forceSide?: "left" | "right" | "top" | "bottom", qr?: QrMark | null): Promise<{ bytes: Buffer; score: number; why: string }> {
+  redraw?: (w: number, h: number) => Promise<Buffer>, forceSide?: "left" | "right" | "top" | "bottom", qr?: QrMark | null, opt: RenderOpts = {}): Promise<Drawn> {
   const { w, h } = SHAPES[shape];
   const ratio = w / h;
   const column = ratio >= 0.95; // 1.91:1 and 1:1
   const m = Math.round(Math.min(w, h) * 0.055); // frame margin
   const pad = Math.round(Math.min(w, h) * 0.075); // text margin inside the frame
-  const accent = isHex(f.accent) && lum(f.accent!) > 0.35 && lum(f.accent!) < 0.85 ? f.accent! : "#d9ad5b";
+  const accent = warmGold(f.accent) && lum(f.accent!) > 0.35 && lum(f.accent!) < 0.85 ? f.accent! : "#d9ad5b";
   let gold = accent, goldLight = "#f7e4a8", goldDeep = "#a8792e";
   const goldDark = "#241a08";
   const fineSize = Math.max(12, Math.round(Math.min(w, h) * 0.019));
@@ -394,6 +412,16 @@ async function renderOne(photo: Buffer, shape: Shape, f: CreativeFacts, L: Prepa
     const meta = await sharp(src).rotate().toBuffer({ resolveWithObject: true });
     const tw = Math.round(meta.info.width * 0.06), th = Math.round(meta.info.height * 0.06);
     if (meta.info.width - 2 * tw > 300 && meta.info.height - 2 * th > 300) base = sharp(meta.data).extract({ left: tw, top: th, width: meta.info.width - 2 * tw, height: meta.info.height - 2 * th });
+  }
+  // The crop keeps the subject the eye pointed at; without it, "attention" (the busiest, most colourful part).
+  if (opt.focus && !redraw) {
+    const b = await base.toBuffer({ resolveWithObject: true });
+    const sc = Math.max(w / b.info.width, h / b.info.height);
+    const cw = Math.min(b.info.width, Math.round(w / sc)), ch = Math.min(b.info.height, Math.round(h / sc));
+    const fx = Math.max(0, Math.min(1, opt.focus.x)), fy = Math.max(0, Math.min(1, opt.focus.y));
+    const left = Math.max(0, Math.min(b.info.width - cw, Math.round(fx * b.info.width - cw / 2)));
+    const top = Math.max(0, Math.min(b.info.height - ch, Math.round(fy * b.info.height - ch / 2)));
+    base = sharp(b.data).extract({ left, top, width: cw, height: ch });
   }
   const full = await base.resize(w, h, { fit: "cover", position: sharp.strategy.attention }).modulate({ saturation: 1.2, brightness: 1.02 }).linear(1.1, -10).sharpen({ sigma: 0.8 }).jpeg({ quality: 95 }).toBuffer();
 
@@ -410,9 +438,10 @@ async function renderOne(photo: Buffer, shape: Shape, f: CreativeFacts, L: Prepa
   const strong = Math.min(0.95, 0.82 + Math.max(0, z.sd - 25) / 160);
   // The look from the real colours behind the text (team references: ivory, emerald, midnight; never black).
   const zone = column ? { x: z.side === "left" ? 0 : w - colW, y: 0, w: colW, h } : { x: 0, y: z.side === "top" ? 0 : h - bandH, w, h: bandH };
-  const pal = pickPalette(await meanRgb(full, zone.x, zone.y, zone.w, zone.h), f.accent);
+  const whole = await meanRgb(full, 0, 0, w, h);
+  const pal = pickPalette(await meanRgb(full, zone.x, zone.y, zone.w, zone.h), (0.2126 * whole.r + 0.7152 * whole.g + 0.0722 * whole.b) / 255, opt.look);
   // On cream paper the gold goes a shade deeper so lines and frames still read.
-  if (pal.key === "ivory") { gold = "#b0843a"; goldLight = "#d9b46a"; goldDeep = "#8a6428"; }
+  if (pal.light) { gold = "#b0843a"; goldLight = "#d9b46a"; goldDeep = "#8a6428"; }
   const navy = pal.bg;
 
   // Text area.
@@ -455,7 +484,7 @@ async function renderOne(photo: Buffer, shape: Shape, f: CreativeFacts, L: Prepa
     const anchor = column ? (z.side === "left" ? "start" : "end") : "middle";
     let fs = fineSize; const maxFw = column ? colW - pad : w - 2 * (m + pad);
     while (fs > 8 && (await textWidth(f.fine, SANS, fs)) > maxFw) fs--;
-    svg += `<text x="${fx.toFixed(1)}" y="${(h - m - fineSize * 0.6).toFixed(1)}" text-anchor="${anchor}" font-family="${SANS}" font-size="${fs}" fill="${pal.key === "ivory" ? pal.text : "#ffffff"}" fill-opacity="0.95">${esc(f.fine)}</text>`;
+    svg += `<text x="${fx.toFixed(1)}" y="${(h - m - fineSize * 0.6).toFixed(1)}" text-anchor="${anchor}" font-family="${SANS}" font-size="${fs}" fill="${pal.light ? pal.text : "#ffffff"}" fill-opacity="0.95">${esc(f.fine)}</text>`;
   }
 
   // Nothing outside the frame (last check: every text box inside the inner frame).
@@ -525,7 +554,7 @@ async function renderOne(photo: Buffer, shape: Shape, f: CreativeFacts, L: Prepa
   const score = 4 * fill + 2 * (1 - Math.min(1, calm / 70)) + (logoState === "plain" ? 1 : logoState === "box" ? -0.6 : 0) - (blowUp > 1.6 ? 1.2 : blowUp > 1.25 ? 0.5 : 0);
   const why = `look ${pal.key} · text ${Math.round(fill * 100)}% · background calm ${Math.round((1 - Math.min(1, calm / 70)) * 100)}% · logo ${logoState} · photo ${blowUp > 1.25 ? `enlarged ×${blowUp.toFixed(1)}` : "sharp"}`;
   // HD: no colour subsampling (keeps text and gold edges crisp), high quality.
-  return { bytes: await sharp(full).composite(layers).jpeg({ quality: 93, chromaSubsampling: "4:4:4", mozjpeg: true }).toBuffer(), score, why };
+  return { bytes: await sharp(full).composite(layers).jpeg({ quality: 93, chromaSubsampling: "4:4:4", mozjpeg: true }).toBuffer(), score, why, side: z.side, look: pal.key };
 }
 
 /**

@@ -199,7 +199,7 @@ export async function processJob(job: Job): Promise<void> {
           // regulator's QR / number: make it again with the compliance check.
           if (started?.reused && started.job.status === "done" && complianceRegion({ ...req, city: req.city }) && !(started.job.result as CreativeResult | null)?.compliance)
             started = await startCreativeJob(run.userId, req, { fresh: true }).catch(() => started);
-          const job = started ? (started.job.status === "running" ? await waitCreativeJob(started.job.id, (video ? 14 : 6) * 60_000) : started.job) : null;
+          const job = started ? (started.job.status === "running" ? await waitCreativeJob(started.job.id, (video ? 16 : 10) * 60_000) : started.job) : null;
           const r = job?.status === "done" ? (job.result as CreativeResult) : null;
           if (video && r) {
             // The ad is a video ad: no image uploads (they would sit unused in the account); the logo is still needed.
@@ -220,7 +220,7 @@ export async function processJob(job: Job): Promise<void> {
             await log("info", `Creative notes: ${r.notes.join(" ")}`);
             // Kept on the run: the validate stage stops the build when a mandatory item (UAE / Maharashtra QR, number) is missing.
             nb = { ...nb, creativeJobId: job!.id } as Brief;
-          } else if (job) await log("info", `Creatives not made: ${job.status === "running" ? "still being made after 6 minutes; the plain photos are used" : job.error ?? "no result"}`);
+          } else if (job) await log("info", `Creatives not made: ${job.status === "running" ? "still being made after 10 minutes; the plain photos are used" : job.error ?? "no result"}`);
         }
         // The ad's image limit holds even when only plain photos were found (team: never more than 4 images).
         if (CREATIVE_KINDS.has(def.specKind) && dg.imagesPerShape) {

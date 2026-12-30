@@ -8,7 +8,8 @@ import { logger } from "../lib/logger.js";
 import { fetchPublicBytes, fetchPublicPage } from "../lib/safeFetch.js";
 import { findLandingMedia, imageSize, SHAPES, storeImage, storePng, storeVideo, type Shape } from "./landingMedia.js";
 import { renderVideo, videoAvailable, VIDEO_SHAPES, type VideoShape } from "./videoEngine.js";
-import { creativeFacts, fitReadyCreative, renderCreativeBest, type CreativeFacts, type QrMark } from "./creatives.js";
+import { creativeFacts, fitReadyCreative, renderCreativeBest, type CreativeFacts, type QrMark, type RenderOpts } from "./creatives.js";
+import { eyePhotos, eyeReview, type PhotoEye } from "./creativeEye.js";
 import { prepareLogo } from "./logoPrep.js";
 import { representativePhotos } from "./stockPhotos.js";
 import { aiImage, aiImageAvailable, illustration, scenePrompts, type Aspect, type SceneFacts } from "./imageGen.js";
@@ -94,7 +95,7 @@ const words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w
 /** Uploads that are a regulator's QR code (never used as photos). */
 const QR_NAME = /\bqr\b|qr[\s_-]?code|rera|permit|trakheesi/i;
 
-interface Pic { url: string; bytes: Buffer; w: number; h: number; from: CreativeSource; hash: bigint; q?: number }
+interface Pic { url: string; bytes: Buffer; w: number; h: number; from: CreativeSource; hash: bigint; q?: number; eye?: PhotoEye }
 
 /**
  * How good a photo is for an ad (0-1): sharp, well exposed, colourful, big enough. Pictures that are mostly white or
@@ -227,7 +228,7 @@ const POLICY_NOTES = [
 ];
 
 /** Bump when the look of the creatives changes (creatives.ts). */
-const CREATIVE_DESIGN = "premium-2026-12-30-looks";
+const CREATIVE_DESIGN = "premium-2026-12-31-eye-light";
 /** Bump when the look of the videos changes (videoEngine.ts). */
 const VIDEO_DESIGN = "video-2026-12-25a";
 
@@ -375,9 +376,13 @@ export async function runCreativeJob(id: string): Promise<void> {
     const creatives = { landscape: [], square: [], portrait: [], tall: [] } as Record<Shape, string[]>;
     // Each creative's quality score (creatives.ts renderCreativeBest): every size is ordered best first at the end.
     const scores = { landscape: [], square: [], portrait: [], tall: [] } as Record<Shape, number[]>;
-    const draw = async (shape: Shape, label: string, bytes: Buffer, f: CreativeFacts, redraw?: (w: number, h: number) => Promise<Buffer>) => {
-      const r = await renderCreativeBest(bytes, shape, f, logoBytes, redraw, qrMark);
-      creatives[shape].push(await storeImage(userId, project, label, r.bytes)); scores[shape].push(r.score);
+    // Every drawn creative is kept in memory until the eye has looked at it; only the final ones are saved.
+    interface Made { shape: Shape; label: string; bytes: Buffer; score: number; f: CreativeFacts; photo?: Pic; opt: RenderOpts; side?: string; look?: string; eye?: number; problems?: string[]; redraw?: (w: number, h: number) => Promise<Buffer> }
+    const drawnAll: Made[] = [];
+    const draw = async (shape: Shape, label: string, bytes: Buffer, f: CreativeFacts, redraw?: (w: number, h: number) => Promise<Buffer>, photo?: Pic) => {
+      const opt: RenderOpts = photo?.eye?.focusX != null && photo.eye.focusY != null ? { focus: { x: photo.eye.focusX, y: photo.eye.focusY } } : {};
+      const r = await renderCreativeBest(bytes, shape, f, logoBytes, redraw, qrMark, opt);
+      drawnAll.push({ shape, label, bytes: r.bytes, score: r.score, f, photo, opt, side: r.side, look: r.look, redraw });
     };
     const shapes = Object.keys(SHAPES) as Shape[];
     let source: CreativeSource = "drawn artistic impression"; let made = false; const photos: string[] = []; let realSlots = 0, repSlots = 0;
@@ -386,6 +391,29 @@ export async function runCreativeJob(id: string): Promise<void> {
     const rank: CreativeSource[] = ["your uploads", "project website", "developer's project page", "brochure (PDF)"];
     // Within a source, the best photos first (sharp, well lit, colourful; not plans / blank walls).
     pics.sort((a, b) => rank.indexOf(a.from) - rank.indexOf(b.from) || (b.q ?? 0.5) - (a.q ?? 0.5) || b.w * b.h - a.w * a.h);
+    // The eye: which photos are this project's real pictures, sharp enough for an ad, and where the subject is.
+    const eyeNotes: string[] = [];
+    let eyeOn = false;
+    if (pics.length) {
+      note(`Looking at the ${Math.min(pics.length, 12)} photo(s) as a designer (Claude)`);
+      const looked = pics.slice(0, 12);
+      const seen = await eyePhotos(userId, req.project, looked.map((p) => p.bytes)).catch(() => null);
+      if (seen) {
+        eyeOn = true;
+        for (const v of seen) looked[v.n - 1].eye = v;
+        const notProject = looked.filter((p) => p.eye && p.eye.project === false);
+        const good = looked.filter((p) => p.eye && p.eye.project !== false && p.eye.usable);
+        const weak = looked.filter((p) => p.eye && p.eye.project !== false && !p.eye.usable);
+        // Plans, maps, logos and other non-project pictures never go behind the text. Blurry / weak project photos only
+        // when there are not enough good ones (a real project photo still beats a stock picture).
+        const keep = good.length >= Math.min(count, 2) ? good : [...good, ...weak.sort((a, b) => (b.eye!.quality) - (a.eye!.quality))];
+        const out = looked.filter((p) => !keep.includes(p));
+        pics.splice(0, pics.length, ...keep.sort((a, b) => (b.eye!.usable ? 1 : 0) - (a.eye!.usable ? 1 : 0) || b.eye!.quality - a.eye!.quality || rank.indexOf(a.from) - rank.indexOf(b.from)));
+        eyeNotes.push(`Photos checked by eye: ${good.length} good${weak.length ? `, ${weak.length} weak (${[...new Set(weak.map((p) => p.eye!.reason).filter(Boolean))].slice(0, 3).join("; ")})` : ""}${notProject.length ? `, ${notProject.length} not project photos (${[...new Set(notProject.map((p) => p.eye!.kind).filter(Boolean))].join(", ")})` : ""}.`);
+        if (out.length) log.push(`Eye left out: ${out.map((p) => `${p.url.split("/").pop()} (${p.eye?.kind ?? "?"}, ${p.eye?.reason ?? "not good enough"})`).join("; ")}`);
+        if (!good.length && weak.length) eyeNotes.push("None of the project photos is sharp enough for a premium ad: the best ones were used. Upload the developer's high-resolution renders (brochure or the sales team) and make the creatives again.");
+      } else eyeNotes.push("The eye (Claude) was not available, so the photos and creatives were checked by the engine's own rules only.");
+    }
     const used: CreativeSource[] = [];
     let slot = 0;
     // The pictures behind the text (never the user's finished creatives, which carry their own text): for the videos.
@@ -404,9 +432,15 @@ export async function runCreativeJob(id: string): Promise<void> {
     // 2. Real photos with the facts on them.
     if (slot < count && pics.length) {
       note(`Making ${Math.min(count - slot, pics.length)} creatives in 4 sizes from ${pics.length} photo(s)`);
-      for (const p of pics.slice(0, count - slot)) {
-        photos.push(p.url); slot++; videoPhotos.push(p.bytes);
-        for (const shape of shapes) await draw(shape, `Creative ${slot} · ${facts.project} (${SHAPES[shape].label})`, p.bytes, facts);
+      const n = Math.min(count - slot, pics.length);
+      const chosen = pics.slice(0, n);
+      // Each size gets the photos whose shape fits it best (a portrait photo cut to 1.91:1 becomes a thin, enlarged strip).
+      const pool = pics.slice(0, n + 2);
+      const fit = (p: Pic, shape: Shape) => (p.eye?.quality ?? (p.q ?? 0.5) * 10) - 4 * Math.abs(Math.log((p.w / p.h) / (SHAPES[shape].w / SHAPES[shape].h)));
+      const per = Object.fromEntries(shapes.map((sh) => [sh, [...pool].sort((a, b) => fit(b, sh) - fit(a, sh)).slice(0, n)])) as Record<Shape, Pic[]>;
+      for (let k = 0; k < n; k++) {
+        photos.push(chosen[k].url); slot++; videoPhotos.push(chosen[k].bytes);
+        for (const shape of shapes) { const p = per[shape][k]; await draw(shape, `Creative ${slot} · ${facts.project} (${SHAPES[shape].label})`, p.bytes, facts, undefined, p); }
       }
       used.push(...[...new Set(pics.slice(0, count).map((p) => p.from))]);
     }
@@ -426,7 +460,7 @@ export async function runCreativeJob(id: string): Promise<void> {
       const repFacts = { ...facts, fine: /artistic impression/i.test(facts.fine ?? "") ? facts.fine!.replace(/artistic impression/i, "Representative image") : ["Representative image", facts.fine].filter(Boolean).join(" · ") };
       for (const p of repPics) {
         photos.push(p.url); slot++; repSlots++; videoPhotos.push(p.bytes);
-        for (const shape of shapes) await draw(shape, `Creative ${slot} · ${facts.project} · representative (${SHAPES[shape].label})`, p.bytes, repFacts);
+        for (const shape of shapes) await draw(shape, `Creative ${slot} · ${facts.project} · representative (${SHAPES[shape].label})`, p.bytes, repFacts, undefined, p);
       }
       if (repPics.length) { used.push("free photo (representative)"); sourceUrls.push(...repPics.map((p) => p.url)); note(`${repPics.length} free real photo(s) from the built-in library`); }
     }
@@ -459,6 +493,56 @@ export async function runCreativeJob(id: string): Promise<void> {
       }
     }
     source = used[0] ?? "drawn artistic impression";
+    // The eye's review of every finished creative; a weak one is drawn again once with the fix it names.
+    if (drawnAll.length && eyeOn !== null) {
+      note(`Reviewing the ${drawnAll.length} finished creatives as an art director (Claude)`);
+      const ids = drawnAll.map((m, i) => `${m.shape[0].toUpperCase()}${i + 1}`);
+      const rev = await eyeReview(userId, req.project, drawnAll.map((m, i) => ({ id: ids[i], label: `${SHAPES[m.shape].label}, ${m.label}`, bytes: m.bytes }))).catch(() => null);
+      if (rev) {
+        eyeOn = true;
+        for (const r of rev) { const i = ids.indexOf(r.id); if (i >= 0) { drawnAll[i].eye = r.score; drawnAll[i].problems = r.problems; } }
+        const redo: { i: number; m: (typeof drawnAll)[number] }[] = [];
+        const other = (sd?: string) => ({ left: "right", right: "left", top: "bottom", bottom: "top" } as Record<string, RenderOpts["side"]>)[sd ?? ""];
+        for (const r of rev) {
+          const i = ids.indexOf(r.id); const m = drawnAll[i];
+          if (i < 0 || r.score >= 7 || !r.fix || r.fix === "keep") continue;
+          let photo = m.photo, bytes = m.photo?.bytes; const opt: RenderOpts = { ...m.opt };
+          if (r.fix === "light" || r.fix === "dark") opt.look = r.fix;
+          else if (r.fix === "other-side") opt.side = other(m.side);
+          else if (r.fix === "other-photo") {
+            const usedHere = new Set(drawnAll.filter((x) => x.shape === m.shape).map((x) => x.photo));
+            photo = pics.find((p) => !usedHere.has(p) && p.eye?.usable !== false) ?? pics.find((p) => !usedHere.has(p));
+            bytes = photo?.bytes;
+            if (photo?.eye?.focusX != null && photo.eye.focusY != null) opt.focus = { x: photo.eye.focusX, y: photo.eye.focusY }; else delete opt.focus;
+          }
+          if (!bytes || m.redraw) continue;
+          const d = await renderCreativeBest(bytes, m.shape, m.f, logoBytes, undefined, qrMark, opt).catch(() => null);
+          if (d) redo.push({ i, m: { ...m, bytes: d.bytes, score: d.score, side: d.side, look: d.look, photo, opt } });
+        }
+        if (redo.length) {
+          note(`Drawing ${redo.length} weak creative(s) again with the fixes, and looking once more`);
+          const again = await eyeReview(userId, req.project, redo.map((x, k) => ({ id: `R${k + 1}`, label: `${SHAPES[x.m.shape].label}, ${x.m.label}`, bytes: x.m.bytes }))).catch(() => null);
+          for (const [k, x] of redo.entries()) {
+            const s2 = again?.find((r) => r.id === `R${k + 1}`);
+            if (s2 && s2.score > (drawnAll[x.i].eye ?? 0)) drawnAll[x.i] = { ...x.m, eye: s2.score, problems: s2.problems };
+          }
+        }
+        const avg = drawnAll.reduce((a, m) => a + (m.eye ?? 0), 0) / drawnAll.length;
+        const weakOnes = drawnAll.filter((m) => (m.eye ?? 10) < 6);
+        eyeNotes.push(`Creatives reviewed by eye: average ${avg.toFixed(1)}/10${redo.length ? `, ${redo.length} drawn again with the eye's fix` : ""}${weakOnes.length ? `; still weak: ${weakOnes.map((m) => `${m.label} (${(m.problems ?? []).slice(0, 2).join(", ")})`).slice(0, 4).join("; ")}` : ""}.`);
+      }
+    }
+    // Saved now (only the final versions). Weak ones are left out when the size still has enough good ones: under 6
+    // when 2+ score 6 or more, else under 4 when one scores 4 or more.
+    const dropped: string[] = [];
+    for (const shape of shapes) {
+      const mine = drawnAll.filter((m) => m.shape === shape);
+      const good = mine.filter((m) => (m.eye ?? 10) >= 6);
+      const keepers = good.length >= 2 ? good : mine.some((m) => (m.eye ?? 10) >= 4) ? mine.filter((m) => (m.eye ?? 10) >= 4) : mine;
+      dropped.push(...mine.filter((m) => !keepers.includes(m)).map((m) => `${m.label} (${(m.problems ?? []).slice(0, 2).join(", ") || `eye ${m.eye}/10`})`));
+      for (const m of keepers) { creatives[shape].push(await storeImage(userId, project, m.label, m.bytes)); scores[shape].push(m.eye != null ? m.eye * 10 + m.score : m.score); }
+    }
+    if (dropped.length) eyeNotes.push(`Left out by the eye: ${dropped.join("; ")}.`);
     // Best first in every size (the ad uses the first one of each size; the user's own ready creatives stay first).
     for (const shape of shapes) {
       const order = creatives[shape].map((u, i) => ({ u, s: scores[shape][i] ?? 0, i })).sort((a, b) => b.s - a.s || a.i - b.i);
@@ -484,6 +568,7 @@ export async function runCreativeJob(id: string): Promise<void> {
       }
     }
     const notes = [
+      ...eyeNotes,
       ...videoNotes,
       `Pictures from: ${[...new Set([source, ...used])].join(" + ")}${sourceUrls.length ? ` (${sourceUrls.slice(0, 4).join(", ")})` : ""}. Branding: ${brandFrom ? `logo from ${brandFrom}` : "no logo found"}${accent ? `, colour ${accent}` : ""}.`,
       ...(made && !realSlots && !repSlots ? [`No photo of this project was found on your uploads, the project's pages, the developer's website or a brochure, so these are artistic impressions made from the brief${source === "AI artistic impression" ? " with an AI image model (they may carry an invisible AI watermark; keep it)" : " (drawn; add a Gemini key in Campaigns → Settings → AI keys for photo-like renders)"}. Upload real renders or the brochure when you get them and make the creatives again.`] : []),

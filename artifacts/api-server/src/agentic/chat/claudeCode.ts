@@ -337,6 +337,34 @@ export async function runBrainWork(cc: CcIdentity, onProgress: (step: string) =>
 }
 
 /**
+ * Claude Code's eye: one question with pictures (JPEG / PNG bytes sent inside the message, no file access, no tools,
+ * no connector). Used by the creative engine to look at project photos and finished creatives as a designer would.
+ * Runs as the first person whose Claude is available; null when none is (the engine then keeps its own checks).
+ */
+export async function claudeLook(people: { actorId: string; email: string }[], system: string, parts: ({ text: string } | { image: Buffer; mime?: string })[], timeoutMs = 8 * 60_000): Promise<string | null> {
+  const content = parts.map((p) => "image" in p
+    ? { type: "image", source: { type: "base64", media_type: p.mime ?? "image/jpeg", data: p.image.toString("base64") } }
+    : { type: "text", text: p.text });
+  const line = JSON.stringify({ type: "user", message: { role: "user", content } }) + "\n";
+  for (const p of people) {
+    const id = await ccIdentity(p).catch(() => null);
+    if (!id) continue;
+    let result: any = null;
+    try {
+      await run(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--strict-mcp-config",
+        "--disallowedTools", "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Read,Glob,Grep,Task", "--append-system-prompt", system],
+        line, (e) => { if (e.type === "result") result = e; }, await childEnv(id, ""), timeoutMs, await personDir(p.actorId));
+    } catch (e) {
+      logger.warn({ err: (e as Error).message.slice(0, 300) }, "claudeLook failed");
+      continue;
+    }
+    if (result && !result.is_error && result.result) return String(result.result);
+    if (result?.is_error) logger.warn({ err: String(result.result ?? "").slice(0, 300) }, "claudeLook: Claude answered with an error");
+  }
+  return null;
+}
+
+/**
  * One question to Claude Code, no tools and no connector (text in, text out), for panel features that need the AI on
  * facts the server already collected (e.g. the appeal helper). Runs as the person, else the workspace owner.
  * Returns null when Claude Code is not available for them (the caller then uses the saved AI keys).

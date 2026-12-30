@@ -14,8 +14,16 @@ import { askConfirm, askText } from "@/components/ask";
 export interface MediaFile {
   fileId: string; name: string; mime: string; size: number; url?: string; project?: string; createdAt?: string; mine?: boolean;
   /** Library context (from GET /files). */
-  by?: string; from?: "chat" | "library" | "landing"; chatId?: string; chatTitle?: string; usedIn?: { id: string; name: string; status: string }[];
+  by?: string; from?: "chat" | "library" | "landing" | "made"; chatId?: string; chatTitle?: string;
+  /** Campaigns that use the file, and (panel-made files) the campaign it was made for. */
+  usedIn?: CampaignUse[]; madeFor?: CampaignUse[];
 }
+export interface CampaignUse { id: string; name: string; status: string; platform?: string; accountId?: string; accountName?: string }
+const fmtAcc = (id?: string) => (id && /^\d{10}$/.test(id) ? `${id.slice(0, 3)}-${id.slice(3, 6)}-${id.slice(6)}` : id ?? "");
+const accLabel = (u: CampaignUse) => [u.accountName && u.accountName.replace(/-/g, "") !== u.accountId ? u.accountName : null, fmtAcc(u.accountId)].filter(Boolean).join(" · ");
+const FROM_LABEL = { all: "All sources", library: "Uploaded", chat: "From a chat", landing: "From the landing page", made: "Made by the panel" } as const;
+type From = keyof typeof FROM_LABEL;
+const campaignsOf = (f: MediaFile) => [...new Map([...(f.usedIn ?? []), ...(f.madeFor ?? [])].map((u) => [u.id, u])).values()];
 
 const MB = 1024 * 1024;
 export const MEDIA_ACCEPT = "image/png,image/jpeg,image/webp,image/gif,video/mp4,video/quicktime,video/webm";
@@ -96,6 +104,9 @@ export function MediaLibrary({ initialQuery = "" }: { initialQuery?: string }) {
   const projects = useRecentProjects();
   const [q, setQ] = useState(initialQuery);
   const [kind, setKind] = useState<Kind>("all");
+  const [from, setFrom] = useState<From>("all");
+  const [account, setAccount] = useState("");
+  const [use, setUse] = useState<"all" | "used" | "unused">("all");
   const [project, setProject] = useState("");
   const [busy, setBusy] = useState(0);
   const [drag, setDrag] = useState(false);
@@ -141,11 +152,17 @@ export function MediaLibrary({ initialQuery = "" }: { initialQuery?: string }) {
   const all = data?.files ?? [];
   const needle = q.trim().toLowerCase();
   const counts = { all: all.length, photo: all.filter((f) => kindOf(f) === "photo").length, video: all.filter((f) => kindOf(f) === "video").length, doc: all.filter((f) => kindOf(f) === "doc").length, noproject: all.filter((f) => isMedia(f.mime) && !f.project).length };
+  const accounts = [...new Map(all.flatMap((f) => campaignsOf(f)).filter((u) => u.accountId).map((u) => [u.accountId!, accLabel(u)])).entries()].sort((x, y) => x[1].localeCompare(y[1]));
+  const fromCounts = Object.fromEntries((Object.keys(FROM_LABEL) as From[]).map((k) => [k, k === "all" ? all.length : all.filter((f) => (f.from ?? "library") === k).length])) as Record<From, number>;
   const files = all.filter((f) => (kind === "all" || (kind === "noproject" ? isMedia(f.mime) && !f.project : kindOf(f) === kind))
-    && (!needle || f.name.toLowerCase().includes(needle) || (f.project ?? "").toLowerCase().includes(needle) || (f.chatTitle ?? "").toLowerCase().includes(needle)));
+    && (from === "all" || (f.from ?? "library") === from)
+    && (!account || campaignsOf(f).some((u) => u.accountId === account))
+    && (use === "all" || (use === "used" ? (f.usedIn?.length ?? 0) > 0 : (f.usedIn?.length ?? 0) === 0))
+    && (!needle || f.name.toLowerCase().includes(needle) || (f.project ?? "").toLowerCase().includes(needle) || (f.chatTitle ?? "").toLowerCase().includes(needle)
+      || campaignsOf(f).some((u) => `${u.name} ${u.accountName ?? ""} ${u.accountId ?? ""} ${fmtAcc(u.accountId)}`.toLowerCase().includes(needle))));
   // Page through files grouped by project (no-project files last), 40 a page.
   const sorted = [...files].sort((x, y) => (x.project ? 0 : 1) - (y.project ? 0 : 1) || (x.project ?? "").localeCompare(y.project ?? ""));
-  const paged = usePaged(sorted, 40, `${needle}|${kind}`);
+  const paged = usePaged(sorted, 40, `${needle}|${kind}|${from}|${account}|${use}`);
   const groups = new Map<string, MediaFile[]>();
   for (const f of paged.shown) { const k = f.project ?? ""; groups.set(k, [...(groups.get(k) ?? []), f]); }
   const KINDS: [Kind, string][] = [["all", "All"], ["photo", "Photos"], ["video", "Videos"], ["doc", "Documents"], ["noproject", "Needs a project"]];
@@ -174,7 +191,7 @@ export function MediaLibrary({ initialQuery = "" }: { initialQuery?: string }) {
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
         <div className="relative flex-1">
           <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by project, file name or chat" className="pl-8" aria-label="Search files" />
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by project, campaign, account, file name or chat" className="pl-8" aria-label="Search files" />
         </div>
         <div className="flex flex-wrap gap-1">
           {KINDS.map(([k, l]) => (counts[k] || k === "all") ? (
@@ -182,6 +199,20 @@ export function MediaLibrary({ initialQuery = "" }: { initialQuery?: string }) {
               className={k === "noproject" && kind !== k ? "border-amber-400 text-amber-800 dark:text-amber-300" : undefined}>{l} <span className="ml-1 opacity-70">{counts[k]}</span></Button>
           ) : null)}
         </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <select className="h-8 rounded-md border bg-background px-2" value={from} onChange={(e) => setFrom(e.target.value as From)} aria-label="Where the file came from">
+          {(Object.keys(FROM_LABEL) as From[]).filter((k) => k === "all" || fromCounts[k]).map((k) => <option key={k} value={k}>{FROM_LABEL[k]} ({fromCounts[k]})</option>)}
+        </select>
+        <select className="h-8 max-w-[18rem] rounded-md border bg-background px-2" value={account} onChange={(e) => setAccount(e.target.value)} aria-label="Ad account">
+          <option value="">All ad accounts</option>
+          {accounts.map(([id, l]) => <option key={id} value={id}>{l}</option>)}
+        </select>
+        <select className="h-8 rounded-md border bg-background px-2" value={use} onChange={(e) => setUse(e.target.value as "all" | "used" | "unused")} aria-label="Used in a campaign">
+          <option value="all">Used or not</option><option value="used">Used in a campaign</option><option value="unused">Not used yet</option>
+        </select>
+        {(from !== "all" || account || use !== "all") && <Button size="sm" variant="ghost" onClick={() => { setFrom("all"); setAccount(""); setUse("all"); }}>Clear filters</Button>}
       </div>
 
       {counts.noproject > 0 && kind !== "noproject" && (
@@ -209,6 +240,9 @@ export function MediaLibrary({ initialQuery = "" }: { initialQuery?: string }) {
                 </button>
                 <div className="truncate text-muted-foreground" title={`${f.by ?? ""} · ${when(f.createdAt)}`}>{f.by ?? "—"} · {when(f.createdAt)}</div>
                 <div className="flex min-w-0 flex-wrap gap-1">
+                  {f.from === "made" && <span className="inline-flex items-center gap-1 rounded bg-violet-100 px-1.5 py-0.5 text-violet-800 dark:bg-violet-950/60 dark:text-violet-300" title="Made by the panel's creative engine">Made by panel</span>}
+                  {f.from === "landing" && <span className="rounded bg-sky-100 px-1.5 py-0.5 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300" title="Taken from the project's landing page">Landing page</span>}
+                  {campaignsOf(f)[0] && <span className="block w-full truncate text-muted-foreground" title={campaignsOf(f).map((u) => `${u.name} (${accLabel(u)})`).join("\n")}>{campaignsOf(f)[0].name}{accLabel(campaignsOf(f)[0]) ? ` · ${accLabel(campaignsOf(f)[0])}` : ""}{campaignsOf(f).length > 1 ? ` +${campaignsOf(f).length - 1}` : ""}</span>}
                   {f.from === "chat" && <span className="inline-flex max-w-full items-center gap-1 truncate rounded bg-muted px-1.5 py-0.5" title={f.chatTitle ? `From the chat "${f.chatTitle}"` : "Attached in a chat"}><MessageSquare className="h-3 w-3 shrink-0" /><span className="truncate">{f.chatTitle ? f.chatTitle : "From a chat"}</span></span>}
                   {isMedia(f.mime) && ((f.usedIn?.length ?? 0) > 0
                     ? <span className="inline-flex items-center gap-1 rounded bg-emerald-100 px-1.5 py-0.5 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"><CheckCircle2 className="h-3 w-3" />In {f.usedIn!.length} campaign{f.usedIn!.length > 1 ? "s" : ""}</span>
@@ -232,7 +266,7 @@ export function MediaLibrary({ initialQuery = "" }: { initialQuery?: string }) {
           {open && <>
             <DialogHeader>
               <DialogTitle className="pr-6">{open.name}</DialogTitle>
-              <DialogDescription>{kindOf(open) === "photo" ? "Photo" : kindOf(open) === "video" ? "Video" : "Document"} · {fmtSize(open.size)} · uploaded by {open.by ?? "—"} on {when(open.createdAt)}</DialogDescription>
+              <DialogDescription>{kindOf(open) === "photo" ? "Photo" : kindOf(open) === "video" ? "Video" : "Document"} · {fmtSize(open.size)} · {open.from === "made" ? "made" : "added"} by {open.by ?? "—"} on {when(open.createdAt)}</DialogDescription>
             </DialogHeader>
             {isMedia(open.mime) && open.url
               ? (isVideo(open.mime) ? <video src={open.url} controls playsInline className="max-h-[50dvh] w-full rounded-lg bg-black" /> : <img src={open.url} alt={open.name} className="max-h-[50dvh] w-full rounded-lg bg-muted object-contain" />)
@@ -240,11 +274,15 @@ export function MediaLibrary({ initialQuery = "" }: { initialQuery?: string }) {
             <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[9rem_1fr]">
               <dt className="text-muted-foreground">Project</dt><dd className="min-w-0"><ProjectBadge project={open.project} />{isMedia(open.mime) && !open.project && <span className="ml-2 text-xs text-amber-700 dark:text-amber-300">Not used in ads until it has a project.</span>}</dd>
               <dt className="text-muted-foreground">Where it came from</dt>
-              <dd className="min-w-0">{open.from === "chat" ? (open.chatId ? <Link href={`/chat?c=${open.chatId}`} className="inline-flex items-center gap-1 text-primary underline"><MessageSquare className="h-3.5 w-3.5 shrink-0" />{open.chatTitle}</Link> : "Attached in a chat") : open.from === "landing" ? "Taken by the engine from the project's landing page (cropped to Google's shape)" : "Uploaded here in the Library"}</dd>
+              <dd className="min-w-0">{open.from === "chat" ? (open.chatId ? <Link href={`/chat?c=${open.chatId}`} className="inline-flex items-center gap-1 text-primary underline"><MessageSquare className="h-3.5 w-3.5 shrink-0" />{open.chatTitle}</Link> : "Attached in a chat") : open.from === "landing" ? "Taken by the engine from the project's landing page (cropped to Google's shape)" : open.from === "made" ? "Made by the panel's creative engine (designed from the project's photos, logo and facts)" : "Uploaded here in the Library"}</dd>
+              {(open.madeFor?.length ?? 0) > 0 && <>
+                <dt className="text-muted-foreground">Made for</dt>
+                <dd className="min-w-0"><ul className="space-y-0.5">{open.madeFor!.map((u) => <li key={u.id}><Link href={`/factory?run=${u.id}`} className="text-primary underline">{u.name}</Link>{accLabel(u) && <span className="text-muted-foreground"> · {accLabel(u)}</span>}</li>)}</ul></dd>
+              </>}
               {isMedia(open.mime) && <>
                 <dt className="text-muted-foreground">Used in</dt>
                 <dd className="min-w-0">{(open.usedIn?.length ?? 0) === 0 ? "No campaign yet." : (
-                  <ul className="space-y-0.5">{open.usedIn!.map((u) => <li key={u.id}><Link href="/factory?tab=campaigns" className="text-primary underline">{u.name}</Link></li>)}</ul>)}</dd>
+                  <ul className="space-y-0.5">{open.usedIn!.map((u) => <li key={u.id}><Link href={`/factory?run=${u.id}`} className="text-primary underline">{u.name}</Link>{accLabel(u) && <span className="text-muted-foreground"> · {accLabel(u)}</span>}<span className="text-xs text-muted-foreground"> · {u.status.replace(/_/g, " ")}</span></li>)}</ul>)}</dd>
               </>}
               {open.url && <><dt className="text-muted-foreground">Link</dt><dd className="min-w-0 break-all font-mono text-xs">{open.url}</dd></>}
             </dl>

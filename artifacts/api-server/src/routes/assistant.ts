@@ -70,22 +70,34 @@ router.get("/files", async (req, res) => {
   const sids = [...new Set(rows.map((f) => f.sessionId).filter(Boolean) as string[])];
   const chats = new Map(sids.length ? (await db.select({ id: chatSessions.id, title: chatSessions.title, userId: chatSessions.userId }).from(chatSessions).where(inArray(chatSessions.id, sids))).map((c) => [c.id, c]) : []);
   const access = await accessOf(a.actorId);
-  const { rows: runs } = await pool.query<{ id: string; status: string; platform: string; ad_account_id: string | null; name: string; brief: string }>(
-    `SELECT id, status, platform, ad_account_id, COALESCE(brief->>'campaignName', brief->>'projectName', brief->>'product', 'Campaign') AS name, brief::text AS brief
-     FROM agent_runs WHERE user_id = $1 AND status NOT IN ('discarded','cancelled','rejected')`, [a.workspaceId]);
-  const used = new Map<string, { id: string; name: string; status: string }[]>();
+  const { rows: runs } = await pool.query<{ id: string; status: string; platform: string; ad_account_id: string | null; name: string; brief: string; job: string | null; account_name: string | null }>(
+    `SELECT r.id, r.status, r.platform, r.ad_account_id, COALESCE(r.spec->>'campaignName', r.brief->>'campaignName', r.brief->>'projectName', r.brief->>'product', 'Campaign') AS name,
+       r.brief::text AS brief, r.brief->>'creativeJobId' AS job, s.name AS account_name
+     FROM agent_runs r LEFT JOIN ad_account_status s ON s.workspace_id = r.user_id AND s.platform = r.platform AND s.account_id = r.ad_account_id
+     WHERE r.user_id = $1 AND r.status NOT IN ('discarded','cancelled','rejected')`, [a.workspaceId]);
+  type Use = { id: string; name: string; status: string; platform: string; accountId?: string; accountName?: string };
+  const used = new Map<string, Use[]>();
+  const madeFor = new Map<string, Use[]>();
+  // Pictures and videos the creative engine made (its jobs' results), and the campaign each job was made for.
+  const { rows: jobs } = await pool.query<{ id: string; result: unknown }>(`SELECT id, result FROM creative_jobs WHERE user_id = ANY($1) AND result IS NOT NULL`, [ids]);
+  const jobUrls = new Map(jobs.map((j) => [j.id, new Set(JSON.stringify(j.result).match(/https?:\/\/[^"\\\s]+\/uploads\/[^"\\\s]+/g) ?? [])]));
+  const made = new Set([...jobUrls.values()].flatMap((x) => [...x]));
   for (const r of runs) {
     if (!runAllowed(access, { platform: r.platform, adAccountId: r.ad_account_id })) continue;
-    for (const u of new Set(r.brief.match(/https?:\/\/[^"\\\s]+/g) ?? [])) used.set(u, [...(used.get(u) ?? []), { id: r.id, name: r.name, status: r.status }]);
+    const u0: Use = { id: r.id, name: r.name, status: r.status, platform: r.platform, accountId: r.ad_account_id ?? undefined, accountName: r.account_name ?? undefined };
+    for (const u of new Set(r.brief.match(/https?:\/\/[^"\\\s]+/g) ?? [])) used.set(u, [...(used.get(u) ?? []), u0]);
+    for (const u of (r.job && jobUrls.get(r.job)) || []) madeFor.set(u, [...(madeFor.get(u) ?? []), u0]);
   }
+  const MADE_NAME = /^(Creative \d+|Video|AI|Drawn|Brochure|QR) · /;
   res.json({ files: rows.map((f) => {
     const chat = f.sessionId ? chats.get(f.sessionId) : undefined;
     return {
       fileId: f.id, name: f.name, mime: f.mime, size: f.size, url: f.publicUrl ?? undefined, project: f.project ?? undefined, createdAt: f.createdAt,
       mine: f.userId === a.actorId, by: people.get(f.userId) ?? "Someone",
       // "chat" = uploaded in a chat; the title only for your own chats (others' chats stay private).
-      from: f.sessionId ? "chat" : f.name.startsWith("Landing page · ") ? "landing" : "library", chatId: chat && chat.userId === a.actorId ? chat.id : undefined, chatTitle: chat && chat.userId === a.actorId ? chat.title : undefined,
+      from: f.sessionId ? "chat" : f.name.startsWith("Landing page · ") ? "landing" : (f.publicUrl && made.has(f.publicUrl)) || MADE_NAME.test(f.name) ? "made" : "library", chatId: chat && chat.userId === a.actorId ? chat.id : undefined, chatTitle: chat && chat.userId === a.actorId ? chat.title : undefined,
       usedIn: f.publicUrl ? (used.get(f.publicUrl) ?? []).slice(0, 10) : [],
+      madeFor: f.publicUrl ? (madeFor.get(f.publicUrl) ?? []).slice(0, 10) : [],
     };
   }) });
 });

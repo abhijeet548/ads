@@ -10,8 +10,9 @@ export default function LibraryPage() {
       <div>
         <h1 className="flex items-center gap-2 text-2xl font-semibold"><Images className="h-6 w-6" /> Library</h1>
         <p className="text-sm text-muted-foreground">
-          All photos, videos and files your team uploaded, grouped by project. A photo or video is only ever used in campaigns of its own project.
-          You can also attach files directly in the chat.
+          All photos, videos and files of your team, grouped by project: uploaded ones, the ones taken from landing pages and the creatives
+          and videos the panel made. Each shows the campaign and ad account it is used in or was made for; filter by source, account or use.
+          A photo or video is only ever used in campaigns of its own project.
         </p>
       </div>
       <MediaLibrary key={q} initialQuery={q} />

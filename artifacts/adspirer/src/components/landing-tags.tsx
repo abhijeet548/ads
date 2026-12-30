@@ -110,19 +110,24 @@ function ApplyAllButton({ count }: { count: number }) {
 /** Landing pages overview: what automatic tagging did (one place: here and the button per website in Pages to fix). */
 function AutoApplyCard() {
   const { data } = useApply();
+  const [n, setN] = useState(30);
+  const [open, setOpen] = useState<Set<string>>(new Set());
   if (!data || (!data.sites.length && !data.log.length)) return null;
+  const rank = (m: Managed) => (m.status === "problem" ? 0 : m.status === "running" ? 1 : m.status === "queued" ? 2 : m.auto ? 3 : 4);
+  const list = [...data.sites].sort((a, b) => rank(a) - rank(b) || a.website.localeCompare(b.website));
   const t = (s: string) => data.totals.find((x) => x.state === s)?.n ?? 0;
   return (
     <div className="space-y-2 rounded-xl border p-4 text-sm">
       <p className="font-medium">Automatic tagging</p>
       <p className="text-muted-foreground">{data.sites.filter((x) => x.auto).length} website(s) kept up to date · {t("applied")} page(s) carry our tag ({data.totals.find((x) => x.state === "applied")?.live_ok ?? 0} seen live) · {t("ok")} already fine · {t("skipped")} left alone · {t("failed")} failed. Checked every 2 hours; the tag is put back when a new upload removed it.</p>
       <div className="space-y-2">
-        {data.sites.map((m) => (
-          <details key={`${m.bucket}/${m.folder}`} className="rounded-lg border">
+        {list.slice(0, n).map((m) => (
+          <details key={`${m.bucket}/${m.folder}`} className="rounded-lg border" onToggle={(e) => { const o = (e.currentTarget as HTMLDetailsElement).open; setOpen((x) => { const y = new Set(x); if (o) y.add(m.bucket); else y.delete(m.bucket); return y; }); }}>
             <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 p-2"><span className="font-medium">{m.website}{m.folder ? `/${m.folder}` : ""}</span><AutoApplyButton bucket={m.bucket} folder={m.folder} site={m.website} /><ChevronDown className="ml-auto h-4 w-4" /></summary>
-            <div className="border-t p-2"><AppliedPages bucket={m.bucket} /></div>
+            {open.has(m.bucket) && <div className="border-t p-2"><AppliedPages bucket={m.bucket} /></div>}
           </details>
         ))}
+        {list.length > n && <Button size="sm" variant="ghost" onClick={() => setN(n + 100)}>Show more ({list.length - n} websites left)</Button>}
       </div>
       {data.log.length > 0 && <details><summary className="cursor-pointer text-xs text-muted-foreground">Record of changes ({data.log.length})</summary>
         <ul className="mt-1 max-h-60 space-y-0.5 overflow-auto text-xs">{data.log.map((l, i) => <li key={i}>{when(l.at)} · {l.action} · {l.bucket}{l.objectName ? `/${l.objectName}` : ""} · {l.detail} · {l.actor}</li>)}</ul></details>}
@@ -538,12 +543,54 @@ export function LandingFix() {
     return [...m.entries()].filter(([k, ps]) => !q.trim() || `${k} ${ps.map((p) => p.accounts.map((a) => a.id).join(" ")).join(" ")}`.includes(q.trim().toLowerCase().replace(/-/g, "")))
       .sort((a, b) => b[1].length - a[1].length);
   }, [data, q]);
+  // Owner (30 Dec): pick websites with checkboxes (select all / shift-click a range), then Apply / Undo on the selection.
+  const apply = useApply();
+  const managed = useMemo(() => new Map((apply.data?.sites ?? []).map((m) => [m.bucket, m])), [apply.data]);
+  const [show, setShow] = useState<"all" | "todo" | "on" | "busy" | "problem">("all");
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [lastIdx, setLastIdx] = useState<number | null>(null);
+  const [bulk, setBulk] = useState<string | null>(null);
+  const stateOf = (bucket: string) => { const m = managed.get(bucket); return !m || !m.auto ? "todo" : m.status === "problem" ? "problem" : m.status === "queued" || m.status === "running" ? "busy" : "on"; };
+  const shown = useMemo(() => (group !== "need" || show === "all" ? sites : sites.filter(([, ps]) => stateOf(ps[0].bucket) === show)), [sites, show, group, managed]);
   if (ov.isLoading) return <p className="text-sm text-muted-foreground">Loading…</p>;
   if (!id) return <NoCheck />;
   const toggle = (k: string) => { const n = new Set(done); if (n.has(k)) n.delete(k); else n.add(k); setDone(n); try { localStorage.setItem(`lt-done-${id}`, JSON.stringify([...n])); } catch { /* private mode */ } };
   const grp = (g: string) => ov.data?.summary.find((r) => r.g === g)?.n ?? 0;
+  const bucketOf = (ps: Page[]) => ps[0].bucket;
+  const shownBuckets = shown.map(([, ps]) => bucketOf(ps));
+  const selShown = shownBuckets.filter((b) => sel.has(b));
+  const allSel = shownBuckets.length > 0 && selShown.length === shownBuckets.length;
+  const pick = (i: number, b: string, shift: boolean) => {
+    const n = new Set(sel); const on = !n.has(b);
+    if (shift && lastIdx !== null) { const [a, z] = [Math.min(lastIdx, i), Math.max(lastIdx, i)]; shownBuckets.slice(a, z + 1).forEach((x) => (on ? n.add(x) : n.delete(x))); }
+    else if (on) n.add(b); else n.delete(b);
+    setSel(n); setLastIdx(i);
+  };
+  const count = (st: string) => sites.filter(([, ps]) => stateOf(bucketOf(ps)) === st).length;
+  async function applySelected() {
+    const list = selShown.filter((b) => stateOf(b) !== "on" && stateOf(b) !== "busy");
+    if (!list.length) { toast({ title: "Nothing to start", description: "The selected websites are already on." }); return; }
+    if (!(await askConfirm({ title: `Apply the tag on ${list.length} selected website(s)?`, description: "Each page is backed up, written only if unchanged, read back and checked live; pages that are fine or cannot be tagged safely are left alone with the reason. Kept up to date afterwards (every 2 hours). Undo works per website. Spends nothing, changes no campaign.", confirmLabel: `Apply on ${list.length}` }))) return;
+    setBulk("Starting…");
+    try { const r = await call<{ queued: number }>("/landing-tags/apply", { method: "POST", body: JSON.stringify({ sites: list.map((bucket) => ({ bucket })) }) }); toast({ title: "Started", description: `${r.queued} website(s) queued; the status shows on each row.` }); setSel(new Set()); }
+    catch (e) { toast({ title: "Not started", description: (e as Error).message, variant: "destructive" }); }
+    finally { setBulk(null); void apply.refetch(); }
+  }
+  async function undoSelected() {
+    const list = selShown.filter((b) => managed.get(b)?.auto);
+    if (!list.length) { toast({ title: "Nothing to undo", description: "None of the selected websites is on." }); return; }
+    if (!(await askConfirm({ title: `Undo the tag on ${list.length} selected website(s)?`, description: "Our tag part is taken off every page of these websites (the page builder's own code stays) and automatic upkeep stops for them.", confirmLabel: `Undo ${list.length}` }))) return;
+    let ok = 0, bad = 0;
+    for (const [i, b] of list.entries()) {
+      setBulk(`Undoing ${i + 1} of ${list.length}…`);
+      const m = managed.get(b)!;
+      try { await call("/landing-tags/apply/undo", { method: "POST", body: JSON.stringify({ bucket: b, folder: m.folder }) }); ok++; } catch { bad++; }
+    }
+    setBulk(null); setSel(new Set()); void apply.refetch();
+    toast({ title: "Undo finished", description: `${ok} website(s) undone${bad ? `, ${bad} failed (try again)` : ""}.`, variant: bad ? "destructive" : undefined });
+  }
   const TEXT = {
-    need: "Press Apply automatically on a website: the panel puts the tag on its pages and keeps it there (Undo takes it off). Or paste the code into the page builder's Conversion section yourself. Tick a website when it is done (only for you, to keep track).",
+    need: "Tick websites (or Select all; shift-click ticks a range) and press Apply on selected: the panel puts the tag on their pages and keeps it there. Undo takes it off again. Or open a website and copy the code into the page builder yourself.",
     gtm: "These pages use Google Tag Manager. Add the Google Ads conversion tag inside Tag Manager for that website, not on the page.",
     noconv: "The Google Ads account behind these pages has no lead conversion. Create one in Google Ads (Goals → Conversions → New → Website), then run a new check.",
   } as const;
@@ -574,13 +621,40 @@ export function LandingFix() {
         </div>
       )}
       {!data ? <p className="text-sm text-muted-foreground">Loading…</p> : !sites.length ? <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">{q ? "Nothing matches." : "Nothing here: well done."}</p> : <>
-        <p className="text-xs text-muted-foreground">{sites.length.toLocaleString()} website(s) · {done.size ? `${[...done].filter((k) => sites.some(([s]) => s === k)).length} ticked as done` : "none ticked yet"}</p>
+        {group === "need" ? <div className="sticky top-0 z-10 space-y-2 rounded-xl border bg-background/95 p-2 backdrop-blur">
+          <div className="flex flex-wrap items-center gap-1">
+            {([["all", "All", sites.length], ["todo", "Not on yet", count("todo")], ["on", "On", count("on")], ["busy", "Working", count("busy")], ["problem", "Problem", count("problem")]] as const).map(([k, l, n]) => (
+              <Button key={k} size="sm" variant={show === k ? "secondary" : "ghost"} className="h-7" onClick={() => { setShow(k); setLastIdx(null); }}>{l} ({n.toLocaleString()})</Button>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <label className="flex cursor-pointer items-center gap-2">
+              <input type="checkbox" className="h-4 w-4" checked={allSel} ref={(el) => { if (el) el.indeterminate = selShown.length > 0 && !allSel; }}
+                onChange={() => { const n = new Set(sel); shownBuckets.forEach((b) => (allSel ? n.delete(b) : n.add(b))); setSel(n); }} aria-label="Select all" />
+              Select all {shownBuckets.length.toLocaleString()}
+            </label>
+            <span className="text-xs text-muted-foreground">{selShown.length ? `${selShown.length.toLocaleString()} selected` : "none selected"}</span>
+            {selShown.length > 0 && <>
+              <Button size="sm" className="h-7" disabled={!!bulk} onClick={() => void applySelected()}><CheckCircle2 className="mr-1 h-3 w-3" />Apply on selected ({selShown.filter((b) => stateOf(b) === "todo" || stateOf(b) === "problem").length})</Button>
+              <Button size="sm" variant="outline" className="h-7" disabled={!!bulk} onClick={() => void undoSelected()}>Undo on selected ({selShown.filter((b) => managed.get(b)?.auto).length})</Button>
+              <Button size="sm" variant="ghost" className="h-7" onClick={() => setSel(new Set())}>Clear</Button>
+            </>}
+            {bulk && <span className="inline-flex items-center gap-1 text-xs"><Loader2 className="h-3 w-3 animate-spin" />{bulk}</span>}
+          </div>
+        </div> : <p className="text-xs text-muted-foreground">{sites.length.toLocaleString()} website(s) · {done.size ? `${[...done].filter((k) => sites.some(([s]) => s === k)).length} ticked as done` : "none ticked yet"}</p>}
+        {group === "need" && !shown.length && <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">No website in this filter.</p>}
         <div className="space-y-2">
-          {sites.slice(0, limit).map(([site, ps]) => (
-            <details key={site} className={cn("group rounded-xl border", done.has(site) && "opacity-60")}>
+          {shown.slice(0, limit).map(([site, ps], idx) => (
+            <details key={site} className={cn("group rounded-xl border", group === "need" ? sel.has(bucketOf(ps)) && "border-primary/60 bg-primary/5" : done.has(site) && "opacity-60")}>
               <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 p-3 text-sm">
-                <input type="checkbox" className="h-4 w-4" checked={done.has(site)} onChange={() => toggle(site)} onClick={(e) => e.stopPropagation()} aria-label={`Done: ${site}`} />
+                {group === "need"
+                  ? <input type="checkbox" className="h-4 w-4" checked={sel.has(bucketOf(ps))} onChange={() => undefined} onClick={(e) => { e.stopPropagation(); pick(idx, bucketOf(ps), e.shiftKey); }} aria-label={`Select ${site}`} />
+                  : <input type="checkbox" className="h-4 w-4" checked={done.has(site)} onChange={() => toggle(site)} onClick={(e) => e.stopPropagation()} aria-label={`Done: ${site}`} />}
                 <span className="font-medium">{site}</span>
+                {group === "need" && (() => { const st = stateOf(bucketOf(ps)); const m = managed.get(bucketOf(ps)); return (
+                  <span className={cn("rounded px-1.5 py-0.5 text-[11px]", st === "on" ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300" : st === "problem" ? "bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300" : st === "busy" ? "bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300" : "bg-muted text-muted-foreground")}>
+                    {st === "busy" && <Loader2 className="mr-1 inline h-3 w-3 animate-spin" />}{st === "todo" ? "Not on yet" : MSTATE[m?.status ?? ""] ?? st}{st === "on" && m?.counts ? ` · ${m.counts.written ?? 0} written` : ""}
+                  </span>); })()}
                 <span className="text-xs text-muted-foreground">{ps.length} page{ps.length === 1 ? "" : "s"} · account {[...new Set(ps.flatMap((p) => p.accounts.map((a) => fmtId(a.id))))].join(", ")}</span>
                 <ChevronDown className="ml-auto h-4 w-4 transition group-open:rotate-180" />
               </summary>
@@ -605,7 +679,7 @@ export function LandingFix() {
             </details>
           ))}
         </div>
-        {sites.length > limit && <Button size="sm" variant="ghost" onClick={() => setLimit(limit + 100)}>Show more ({sites.length - limit} websites left)</Button>}
+        {shown.length > limit && <Button size="sm" variant="ghost" onClick={() => setLimit(limit + 100)}>Show more ({shown.length - limit} websites left)</Button>}
       </>}
     </div>
   );

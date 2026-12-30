@@ -89,7 +89,7 @@ export const SETTINGS: SettingDef[] = ([
   { id: "aud.nri.terms", group: G.aud, kind: "list", maxItems: 50, targets: AUD_TARGETS("nri.termTemplates"), label: "Type 3: NRI search terms", help: "Used after your own NRI keywords. {project}, {builder}, {typology} (e.g. 3 BHK), {location1} (the project's area, e.g. Kokapet) and {location2} or {city} (the city) are filled in; a term with an unknown part is left out." },
 
   // YouTube
-  { id: "yt.cpv", group: G.yt, kind: "number", unit: "₹", min: 0.1, max: 100, targets: [pb("google_video", "defaults.videoTypes.views.targetCpv")], label: "Video views (combined): target cost per view" },
+  { id: "yt.cpv", group: G.yt, kind: "number", unit: "₹", min: 0.01, max: 100, targets: [pb("google_video", "defaults.videoTypes.views.targetCpv")], label: "Video views (combined): target cost per view" },
   { id: "yt.topics", group: G.yt, kind: "list", maxItems: 30, targets: [pb("google_video", "defaults.videoTypes.views.topics")], label: "Video views (combined): topics" },
   { id: "yt.audience", group: G.yt, kind: "list", maxItems: 20, targets: [pb("google_video", "defaults.videoTypes.views.audienceGroups")], label: "Video views (combined): audience groups" },
   ...CHANNELS.slice(0, 3).map(([k, name]): SettingDef => ({ id: `yt.ch.${k}`, group: G.yt, kind: "toggle", targets: [pb("google_video", `defaults.videoTypes.views.channels.${k}`)], label: `Video views (combined): show on ${name}` })),

@@ -699,13 +699,16 @@ const googlePmax: PlaybookDefinition = {
 // scripts: "Video campaigns cannot be created"), so the panel builds the closest one it can, a Demand Gen video
 // campaign shown only on YouTube (PAUSED), and writes the step-by-step sheet for the Video views campaign itself.
 const googleVideo: PlaybookDefinition = {
-  description: "YouTube campaign (team docs): Demand Gen video campaign on YouTube only, on the chosen format (in-stream, in-feed and / or Shorts) → logo → ad group named as the campaign → audience (custom segment) → video ad (\"Contact us\") → the setup sheet for the team's YouTube campaign (Video views combined; 1 Skippable reservation; 2 In-feed; 3 Shorts), which only Google Ads itself can create.",
+  description: "YouTube campaign (team docs): Demand Gen video campaign on YouTube only, on the chosen format (in-stream, in-feed and / or Shorts) → logo → ad group named as the campaign → audience (custom segment) → video ad (\"Contact us\") → the setup sheet for the team's YouTube campaign (1 Skippable reservation; 2 In-feed; 3 Shorts, picked by the campaign's number as Demand Gen's audience types; else the combined Video views campaign), which only Google Ads itself can create.",
   status: "stable",
   specKind: "google_demandgen",
   requiredBriefFields: ["adAccountId", "businessName", "product", "landingPageUrl", "dailyBudget", "locations"],
   defaults: {
     // Same team process as Demand Gen (names, audience types 1-3, project radius, PIN radius), but: views, not leads.
-    process: { ...dgDefaults.process, targetCpa: undefined, biddingStrategy: "MAXIMIZE_CLICKS", youtubeFormat: "views" },
+    process: { ...dgDefaults.process, targetCpa: undefined, biddingStrategy: "MAXIMIZE_CLICKS",
+      // Owner (30 Dec 2026): a numbered YouTube campaign follows its number, as Demand Gen's audience types: YouTube 1, 4, 7 = 1 Skippable;
+      // 2, 5, 8 = 2 In-feed; 3, 6, 9 = 3 Shorts. A type the user names wins; neither = the combined Video views campaign (₹0.40 a view, ₹500 a day).
+      youtubeFormat: "views", youtubeFormatCycle: ["skippable", "infeed", "shorts"] },
     demandGen: {
       ...dgDefaults.demandGen,
       // The ad is always a video ad: the engine makes the videos when no YouTube link is given.
@@ -722,12 +725,14 @@ const googleVideo: PlaybookDefinition = {
     videoTypes: {
       // Team doc "Creating Youtube Campaign" (26 Dec 2026).
       views: {
-        label: "Video views (skippable in-stream + in-feed + Shorts)",
+        label: "Video views (combined: skippable in-stream + in-feed + Shorts), the default",
         goal: "YouTube reach, views, and engagements → Video views → campaign type Video (buy: Auction)",
         adFormats: ["Skippable in-stream ads", "In-feed ads", "Shorts ads"],
         languages: "All languages",
         bidStrategy: "Target CPV",
-        targetCpv: 2,
+        targetCpv: 0.4,
+        // Owner (30 Dec 2026): the default campaign at ₹0.40 per view and ₹500 a day.
+        dailyBudget: 500,
         budgetType: "daily",
         networks: "YouTube only: Google TV off, Video partners on the Google Display Network off",
         keepSame: "Devices: all eligible; Frequency capping: none; Ad schedule: all day; Third-party measurement: none",
@@ -806,7 +811,7 @@ const googleVideo: PlaybookDefinition = {
     ...googleDemandGen.rules.filter((r) => !/^DG2 |^DG3 |^DG8 |^DG6 /.test(r)),
     "YT1 YouTube campaign (team doc 26 Dec 2026): Google does not let the API or scripts create Video (Video views, Target CPV) campaigns. The panel builds a Demand Gen video campaign shown only on YouTube (skippable in-stream, in-feed, Shorts; no Discover, Gmail, Maps, Display), PAUSED, with Maximize clicks, and writes the step-by-step sheet for the Video views campaign (goal, formats, locations, budget, Target CPV, networks, related videos, ad group name = campaign name, audience, keywords, topics, placements, CPV bid) for the team to create in Google Ads.",
     "YT2 Ad group name = campaign name (engine). The ad is a video ad from the YouTube links (brief.youtubeVideoUrls); without them the engine makes the videos and the build asks for their YouTube links. Locations on the campaign with Presence (engine).",
-    "YT4 The team's three YouTube campaigns (team docs 30 Dec 2026), picked by brief.youtubeFormat: 1 skippable = Skippable in-stream only, bought by Reservation (fixed CPM, Standard reach), campaign group frequency target 3 a week, YouTube + Google TV + video partners, demographics without Unknown, 4-5 topics and the in-market segment by project kind; 2 infeed = In-feed only, Video views, campaign group 'Increase reach', campaign total ₹500 with an end date, related videos, the Discovery audience, target CPV ₹5; 3 shorts = as 2 with Shorts only and the project's keywords. Campaign group and ad group named as the campaign. None of these can be made by software: the sheet lists the steps; the Demand Gen stand-in shows on the same YouTube format only. No type given = the combined Video views campaign (YT1).",
+    "YT4 The team's three YouTube campaigns (team docs 30 Dec 2026), picked by brief.youtubeFormat, else by the campaign's number as Demand Gen's audience types (YouTube 1, 4, 7 = 1; 2, 5, 8 = 2; 3, 6, 9 = 3): 1 skippable = Skippable in-stream only, bought by Reservation (fixed CPM, Standard reach), campaign group frequency target 3 a week, YouTube + Google TV + video partners, demographics without Unknown, 4-5 topics and the in-market segment by project kind; 2 infeed = In-feed only, Video views, campaign group 'Increase reach', campaign total ₹500 with an end date, related videos, the Discovery audience, target CPV ₹5; 3 shorts = as 2 with Shorts only and the project's keywords. Campaign group and ad group named as the campaign. None of these can be made by software: the sheet lists the steps; the Demand Gen stand-in shows on the same YouTube format only. No type and no number = the combined Video views campaign (YT1) at target CPV ₹0.40 and ₹500 a day (owner, 30 Dec 2026).",
     "YT3 Keywords, placements and the custom segment come from audienceSearchTerms (the project's names, nearby competing projects, typology + area) and audienceUrls (the project's own pages and portal pages); only real URLs from research.",
   ],
   research: googleDemandGen.research,

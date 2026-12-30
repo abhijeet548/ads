@@ -101,11 +101,12 @@ export const BriefSchema = z.object({
   youtubeVideoUrls: z.array(z.string().url()).max(5).optional(),
   // YouTube playbook: which of the team's YouTube campaigns (team docs 30 Dec 2026). 1 skippable = Skippable in-stream,
   // Reservation (fixed CPM); 2 infeed = In-feed only, Video views (target CPV); 3 shorts = Shorts only, Video views;
-  // views = the older combined Video views campaign (in-stream + in-feed + Shorts). The steps live in the playbook.
+  // None given: the number in the campaign name picks it, as Demand Gen's audience types (owner, 30 Dec 2026):
+  // _youtube_01 / 04 / 07 → 1, 02 / 05 / 08 → 2, 03 / 06 / 09 → 3. views = the combined Video views campaign (the default).
   youtubeFormat: z.preprocess((v) => {
     if (v == null || (typeof v === "string" && !v.trim())) return undefined;
     const t = String(v).toLowerCase();
-    return /short|\b3\b/.test(t) ? "shorts" : /feed|discovery|\b2\b/.test(t) ? "infeed" : /skip|stream|reserv|cpm|\b1\b/.test(t) ? "skippable" : /view|all|combined/.test(t) ? "views" : t;
+    return /short|\b3\b/.test(t) ? "shorts" : /feed|discovery|\b2\b/.test(t) ? "infeed" : /skip|stream|reserv|cpm|\b1\b/.test(t) ? "skippable" : /view|all|combined|default/.test(t) ? "views" : undefined;
   }, z.enum(["views", "skippable", "infeed", "shorts"]).optional()),
   /** Campaign total budget (whole campaign, with an end date), in the account currency: YouTube sheets. */
   totalBudget: z.preprocess((v) => typeof v === "string" ? (v.trim() === "" ? undefined : Number(v.replace(/[^\d.]/g, ""))) : v, z.number().positive().optional()),
@@ -191,6 +192,15 @@ export type Brief = z.infer<typeof BriefSchema>;
 export function discoveryNumber(b: { campaignName?: string | null; audienceName?: string | null; notes?: string | null; product?: string | null }, extra: string[] = []): number | null {
   for (const t of [b.campaignName, b.audienceName, ...extra, b.notes, b.product]) {
     const m = String(t ?? "").match(/(?:demand|discovery|dg)[\s_-]*(?:gen[\s_-]*)?(?:type[\s_-]*)?0*(\d{1,2})(?!\d)/i);
+    if (m && Number(m[1]) > 0) return Number(m[1]);
+  }
+  return null;
+}
+
+/** The YouTube campaign's number ("tribeca_trump_youtube_02" → 2), like discoveryNumber for Demand Gen. */
+export function youtubeNumber(b: { campaignName?: string | null; adGroupName?: string | null; notes?: string | null }, extra: string[] = []): number | null {
+  for (const t of [b.campaignName, b.adGroupName, ...extra, b.notes]) {
+    const m = String(t ?? "").match(/(?:youtube|yt)[\s_-]*(?:type[\s_-]*)?0*(\d{1,2})(?!\d)/i);
     if (m && Number(m[1]) > 0) return Number(m[1]);
   }
   return null;

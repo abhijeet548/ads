@@ -1,5 +1,5 @@
 
-import { discoveryNumber, type Brief } from "../types.js";
+import { discoveryNumber, youtubeNumber, type Brief } from "../types.js";
 import type { Research } from "./researcher.js";
 import { defaultNegatives } from "../playbooks/presets.js";
 import { kwKey, kwSingKey, singular } from "./kwKey.js";
@@ -57,6 +57,8 @@ export interface ProcessConfig {
   audienceFromBrief?: boolean;
   /** YouTube playbook: the team's YouTube campaign type when the brief names none (key of defaults.videoTypes). */
   youtubeFormat?: string;
+  /** YouTube type by the number in the campaign name (1, 4, 7 → [0]; 2, 5, 8 → [1]; 3, 6, 9 → [2]), as audienceTypeCycle. */
+  youtubeFormatCycle?: string[];
   /** Demand Gen audience types (team doc "Audience for demand"): brief.audienceType picks one; text and lists live in the playbook. */
   audienceTypes?: Record<string, AudienceTypeConfig>;
   /** Type by campaign number when the brief gives none: number n → cycle[(n-1) % length]. */
@@ -94,6 +96,18 @@ export function audienceTypeFor(config: ProcessConfig, brief: Brief, spec: Recor
   const cycle = config.audienceTypeCycle ?? [];
   const typeKey = brief.audienceType ?? (num && cycle.length ? cycle[(num - 1) % cycle.length] : undefined) ?? "brand";
   return { num, typeKey, type: config.audienceTypes?.[typeKey] ?? { label: "Brand keywords + project URLs", brandKeywords: true, urls: true } };
+}
+
+const YT_NAMES: Record<string, string> = { views: "Video views (combined)", skippable: "1 Skippable", infeed: "2 In-feed", shorts: "3 Shorts" };
+/** The YouTube type: the one given, else by the campaign's number (as Demand Gen's audience types), else the playbook's default. */
+export function youtubeFormatFor(config: ProcessConfig, brief: Brief, spec: Record<string, unknown>): { format: string; note: string } {
+  const label = (f: string) => YT_NAMES[f] ?? f;
+  if (brief.youtubeFormat) return { format: brief.youtubeFormat, note: `${label(brief.youtubeFormat)} (as given)` };
+  const num = youtubeNumber(brief, [String(spec.campaignName ?? ""), String(spec.adGroupName ?? "")]);
+  const cycle = config.youtubeFormatCycle ?? [];
+  if (num && cycle.length) { const f = cycle[(num - 1) % cycle.length]; return { format: f, note: `${label(f)} (YouTube campaign ${num}: 1, 4, 7 = type 1; 2, 5, 8 = type 2; 3, 6, 9 = type 3)` }; }
+  const f = config.youtubeFormat ?? cycle[0] ?? "skippable";
+  return { format: f, note: `${label(f)} (no type and no YouTube number in the campaign name: the team default)` };
 }
 
 export interface AudienceTypeConfig {
@@ -152,16 +166,18 @@ export function applyProcess(config: ProcessConfig | undefined, brief: Brief, sp
   if (!config || !specIn || typeof specIn !== "object") return { spec: specIn, notes: [] };
   // YouTube playbook: the team's YouTube type is set for every brief (its build steps need it), real estate or not.
   if (config.youtubeFormat && config.appliesTo && vertical(brief) !== config.appliesTo) {
-    const spec = { ...(specIn as Record<string, any>), youtubeFormat: brief.youtubeFormat ?? config.youtubeFormat, projectKind: projectKindOf(brief) };
-    return { spec, notes: [`YouTube campaign type: ${spec.youtubeFormat}${brief.youtubeFormat ? "" : " (none given: the team default)"}`] };
+    const yt = youtubeFormatFor(config, brief, specIn as Record<string, unknown>);
+    const spec = { ...(specIn as Record<string, any>), youtubeFormat: yt.format, projectKind: projectKindOf(brief) };
+    return { spec, notes: [`YouTube campaign type: ${yt.note}`] };
   }
   if (config.appliesTo && vertical(brief) !== config.appliesTo) return { spec: specIn, notes: [] };
   const spec = structuredClone(specIn) as Record<string, any>;
   const notes: string[] = [];
   if (config.youtubeFormat) {
-    spec.youtubeFormat = brief.youtubeFormat ?? config.youtubeFormat;
+    const yt = youtubeFormatFor(config, brief, spec);
+    spec.youtubeFormat = yt.format;
     spec.projectKind = projectKindOf(brief);
-    notes.push(`YouTube campaign type: ${spec.youtubeFormat}${brief.youtubeFormat ? "" : " (none given: the team default)"}; project kind ${spec.projectKind}`);
+    notes.push(`YouTube campaign type: ${yt.note}; project kind ${spec.projectKind}`);
   }
   const builder = slug(brief.builderName ?? brief.businessName ?? "");
   const project = slug(brief.projectName ?? brief.product ?? "");

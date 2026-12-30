@@ -2209,7 +2209,8 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       const format = a.format ?? "views";
       const kind = a.projectKind ?? "residential";
       const cur = (a.currency ?? "INR").toUpperCase();
-      const money = (n: number) => (cur === "INR" ? `₹${n.toLocaleString("en-IN")}` : `${cur} ${n}`);
+      // ₹0.40, ₹500, ₹1,00,000: two decimals only when the amount has paise.
+      const money = (n: number) => { const t = Number.isInteger(n) ? n.toLocaleString("en-IN") : n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); return cur === "INR" ? `₹${t}` : `${cur} ${t}`; };
       const clean = (l?: unknown) => [...new Set((Array.isArray(l) ? l : []).map((x) => String(x).replace(/\s+/g, " ").trim()).filter((x) => x.length > 1))];
       const searches = clean(a.relatedVideoSearches).filter((q) => !/^(property)$/i.test(q));
       const videos = clean(a.youtubeVideos);

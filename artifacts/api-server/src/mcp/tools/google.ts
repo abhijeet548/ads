@@ -2008,6 +2008,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         const loginCustomerId = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
         const segments: any[] = [];
         const found: string[] = [];
+        const missing: string[] = [];
         // In-market segments by name (read only); names Google does not have are skipped.
         for (const name of inMarket) {
           const q = `SELECT user_interest.user_interest_id, user_interest.name FROM user_interest WHERE user_interest.taxonomy_type = 'IN_MARKET' AND user_interest.name LIKE '%${name.replace(/['\\%_]/g, " ").trim()}%' LIMIT 20`;
@@ -2018,6 +2019,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
           const rank = (u: any) => { const n = String(u.name ?? "").toLowerCase(); return n === want ? 0 : /for sale/.test(n) ? 1 : /rent/.test(n) && !/rent/.test(want) ? 9 : 5; };
           const hit = all.sort((a: any, b: any) => rank(a) - rank(b))[0];
           if (hit?.userInterestId && !found.includes(hit.name)) { segments.push({ userInterest: { userInterestCategory: `customers/${cleanId}/userInterests/${hit.userInterestId}` } }); found.push(hit.name); }
+          else if (!hit) missing.push(name.trim());
         }
         const terms = [...new Set(searchTerms.map((t) => t.trim().toLowerCase()).filter(Boolean))];
         const sites = [...new Set(urls.map((u) => u.trim()).filter(Boolean))];
@@ -2039,7 +2041,7 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
           customAudience = ca.results?.[0]?.resourceName;
           if (customAudience) segments.unshift({ customAudience: { customAudience } });
         }
-        if (!segments.length) return { content: [{ type: "text" as const, text: "No audience made: give search terms, sites or an in-market segment Google has." }], isError: true };
+        if (!segments.length) return { content: [{ type: "text" as const, text: `No audience made: give search terms, sites or an in-market segment Google has.${missing.length ? ` Not found in Google's API: ${missing.join(", ")} (add by hand in Google Ads).` : ""}` }], isError: true };
         let au: any = null; let auErr: any = null;
         for (const name of [audienceName, `${audienceName} (${new Date().toISOString().slice(0, 10)})`, `${audienceName} (${Date.now() % 100000})`]) {
           try {
@@ -2058,7 +2060,8 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         else await callGoogleApi(account.accessToken, `customers/${cleanId}/assetGroupSignals:mutate`, "POST", {
           operations: [{ create: { assetGroup: `customers/${cleanId}/assetGroups/${assetGroupId}`, audience: { audience } } }],
         }, loginCustomerId);
-        return { content: [{ type: "text" as const, text: JSON.stringify({ audience_resource_name: audience, custom_audience: customAudience ?? null, segment: usedType || null, search_terms: terms.length, urls: sites.length, apps: appIds.length, in_market: found }) }] };
+        return { content: [{ type: "text" as const, text: JSON.stringify({ audience_resource_name: audience, custom_audience: customAudience ?? null, segment: usedType || null, search_terms: terms.length, urls: sites.length, apps: appIds.length, in_market: found,
+          ...(missing.length ? { in_market_not_found: missing, to_do_by_hand: `Google's API does not offer ${missing.map((m) => `"${m}"`).join(", ")}: add ${missing.length > 1 ? "them" : "it"} by hand in Google Ads → this ad group's audience → Interests & detailed demographics (search for the name).` } : {}) }) }] };
       } catch (e: any) {
         return { content: [{ type: "text" as const, text: formatApiError("Google Ads", e) }], isError: true };
       }
@@ -2238,8 +2241,8 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         add(`Topics (Content → Topics → Search): add these ${topics.length}`, topics);
         videoStep();
         add(`Audience for a ${kind} project`, [
-          ...(inMarket.length ? inMarket.map((s) => `In-market: ${s}`)
-            : [kind === "plots" ? "Google has no in-market segment for plots or land: the topic Lots & Land above covers plots" : "No in-market segment set for this kind of project"]),
+          ...(inMarket.length ? inMarket.map((s) => `In-market: ${s} (Interests & detailed demographics → search "${kind === "plots" ? "plots for sale" : s}")`)
+            : ["No in-market segment set for this kind of project (Team settings → YouTube 1 Skippable: in-market)"]),
           savedAudience,
         ]);
         if (t.reservationTerms) add("First reservation campaign in this account only: Google shows the Reservation terms; the account owner reads them and ticks I acknowledge and accept (stored once per account)");

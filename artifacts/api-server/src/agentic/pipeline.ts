@@ -1,4 +1,5 @@
 import { SPEC_GUIDE } from "./agents/specs.js";
+import { applyFocusToBrief } from "./searchFocus.js";
 import { platformEnabled, platformOffMessage } from "../lib/platformKeys.js";
 import { skillsBlock } from "./skills.js";
 import { db, agentRuns, agentApprovals, type AgentRun } from "@workspace/db";
@@ -132,6 +133,11 @@ export async function processJob(job: Job): Promise<void> {
           await log("info", `Reused existing account images (check them at review): ${reuse.reused.join(" | ")}`);
         }
         await updateRun(run.id, { brief: b, validation: { ...((run.validation as object) ?? {}), ...carry } });
+      }
+      // NRI Search campaign: NRI places with India excluded and the team's NRI keyword sheet (searchFocus.ts).
+      {
+        const f = applyFocusToBrief(b, def);
+        if (f.notes.length) { b = f.brief; await updateRun(run.id, { brief: b }); for (const n of f.notes) await log("info", n); }
       }
       // Trainer doc 19 Dec 2026: photos and logo may come from the project's own landing page when none were uploaded.
       // When the playbook does not need pictures to plan (Search), this runs AT THE SAME TIME as the AI plan below.

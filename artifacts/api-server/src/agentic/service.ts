@@ -1,4 +1,6 @@
 import { platformEnabled, platformOffMessage } from "../lib/platformKeys.js";
+import { byCurrency, focusConfig } from "./searchFocus.js";
+import { accountCurrency } from "../mcp/currency.js";
 import { checkBriefMedia } from "./mediaGuard.js";
 import { getAccountFacts, isAssetField, runPreflight } from "./accountChecks.js";
 import { randomUUID } from "crypto";
@@ -43,8 +45,10 @@ export function briefFingerprint(b: Partial<Brief>, typeKey: string, platform: s
   // Demand Gen types 1/2/3 (brand / brokers / nri) for the same project are separate campaigns, and so are campaigns
   // the user names differently (audienceName = the user's campaign / audience name).
   const n = /demand/i.test(typeKey) ? discoveryNumber(b) : null;
-  const extra = [b.audienceType && b.audienceType !== "brand" ? `${b.audienceType}${b.audienceRegion ? `-${b.audienceRegion}` : ""}` : "", norm(b.campaignName), norm(b.audienceName), n ? `dg${n}` : ""].filter(Boolean).join("+");
-  return [acct, typeKey, norm(b.businessName), norm(b.product), (b.locations ?? []).map(norm).sort().join(","), ...(extra ? [extra] : [])].join("|");
+  // Search: brand, NRI, Generic and competitor campaigns of one project are separate campaigns (an NRI run's places become "NRI").
+  const focus = b.campaignFocus && b.campaignFocus !== "brand" ? b.campaignFocus : "";
+  const extra = [focus, b.audienceType && b.audienceType !== "brand" ? `${b.audienceType}${b.audienceRegion ? `-${b.audienceRegion}` : ""}` : "", norm(b.campaignName), norm(b.audienceName), n ? `dg${n}` : ""].filter(Boolean).join("+");
+  return [acct, typeKey, norm(b.businessName), norm(b.product), focus === "nri" ? "nri" : (b.locations ?? []).map(norm).sort().join(","), ...(extra ? [extra] : [])].join("|");
 }
 
 /**
@@ -94,7 +98,10 @@ async function preSubmitChecks(userId: string, items: { index: number; brief: Br
     // Same type of campaign in the same account whose name contains the project/product: likely the same campaign.
     const want = keyWords(x.brief.product);
     // Only campaigns that came from the ad account (made outside the Factory); Factory runs are matched exactly above.
+    // Search: an imported BRAND_ campaign is not the project's NRI_ / GENERIC_ / COMP_ campaign, and the other way round.
+    const kindOf = (name: string) => /^\s*nri[\s_-]/i.test(name) ? "nri" : /^\s*generic[\s_-]/i.test(name) ? "generic" : /^\s*comp(etitor)?[\s_-]/i.test(name) ? "competitor" : "brand";
     const twin = want.length ? existing.find((e) => e.kind === "import" && e.adAccountId === x.brief.adAccountId && e.campaignType === x.key && e.platform === x.platform
+      && (x.key !== "google_search" || kindOf(String((e.entities as any)?.importedName ?? "")) === (x.brief.campaignFocus ?? "brand"))
       && !((x.brief.campaignName ?? x.brief.audienceName) && keyWords(String((e.entities as any)?.importedName ?? "")).join(" ") !== keyWords(x.brief.campaignName ?? x.brief.audienceName).join(" "))
       && (() => { const have = new Set(keyWords(String((e.entities as any)?.importedName ?? (e.brief as any)?.businessName ?? ""))); return want.every((w) => have.has(w)); })()) : undefined;
     if (twin) add(x.index, `Looks like an existing campaign in this account: "${(twin.brief as any)?.businessName}" (run ${twin.id.slice(0, 8)}). Edit or optimise that one; if you really want a separate campaign, set allowDuplicate = yes.`);
@@ -116,6 +123,17 @@ export async function prepareBriefs(userId: string, briefs: unknown[]) {
       if (!cache.has(preKey)) cache.set(preKey, await getActivePlaybook(userId, preKey));
       const bd = ((cache.get(preKey)?.definition as PlaybookDefinition | undefined)?.defaults as { briefDefaults?: Record<string, unknown> } | undefined)?.briefDefaults;
       if (bd) raw = { ...Object.fromEntries(Object.entries(bd).filter(([k]) => raw[k] === undefined || raw[k] === null || raw[k] === "")), ...Object.fromEntries(Object.entries(raw).filter(([, v]) => v !== undefined && v !== null && v !== "")) };
+    }
+    // NRI / Generic Search: the team's daily budget for the account's currency when the brief gives none (searchFocus.ts).
+    if (preKey && (raw.dailyBudget === undefined || raw.dailyBudget === null || raw.dailyBudget === "")) {
+      const focus = BriefSchema.shape.campaignFocus.safeParse(raw.campaignFocus);
+      const f = focus.success ? focusConfig(cache.get(preKey)?.definition as PlaybookDefinition | undefined, focus.data) : undefined;
+      if (f?.dailyBudget && typeof raw.adAccountId === "string") {
+        const cur = (typeof raw.currency === "string" && raw.currency) || await accountCurrency(userId, "google_ads", raw.adAccountId.replace(/-/g, ""));
+        const amount = byCurrency(f.dailyBudget, cur);
+        if (amount) raw = { ...raw, dailyBudget: amount };
+        else { rejected.push({ index: i, errors: [`dailyBudget: no team budget for ${focus.data} campaigns in ${cur ?? "this account's currency"} (set: ${Object.entries(f.dailyBudget).map(([c, v]) => `${c} ${v}`).join(", ")}); give a daily budget`] }); continue; }
+      }
     }
     const parsed = BriefSchema.safeParse(raw);
     if (!parsed.success) {

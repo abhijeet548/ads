@@ -1,4 +1,5 @@
 import type { BuildStep, PlaybookDefinition } from "../types.js";
+import { NRI_KEYWORD_LINES } from "../searchFocus.js";
 import { DISPLAY_DEFAULTS } from "./presets.js";
 
 /**
@@ -119,6 +120,8 @@ const SEARCH_PROCESS_RULES = [
   "T9 Brand assets (engine): business name (the builder; the project for trademark-listed builders), square logo and project photos WITHOUT text. Photos come from this project's panel uploads or, when none, from the project's own landing page (taken automatically; the reviewer checks no text and the RERA QR where needed). Never photos from elsewhere on the internet or from another project. Missing → say so in risks.",
   "T10 Not copied from the manual process on purpose: the 0.01 budget trick (campaigns are created PAUSED with the real budget and you switch them on in Google Ads), and BROAD match before switching to phrase (keywords are created as PHRASE directly).",
   "L1 Locations (engine): the team list for the city (Delhi, Noida, Gurgaon, Pune, Mumbai, Bangalore, Chennai, Lucknow, Hyderabad, Kerala, Himachal, Goa, Nagpur, Jaipur, Zirakpur/Punjab), the NRI list (brief.market = nri) or Dubai's include/exclude lists (brief.market = uae), plus the brief's own places. Add up to 25 more in the strategy's extraLocations: nearby cities buyers come from, posh areas and their pin codes.",
+  "N1 NRI campaign (brief.campaignFocus = nri, named NRI_{builder}_{project}_search): the engine targets the NRI countries with India excluded and gives the team's NRI keyword sheet as brief.adGroupPlan (use exactly those groups and keywords). Ads (T3 headline order incl. the pricing headlines H3 + H6), assets and settings exactly as the brand campaign; ad text may also speak to NRI buyers (e.g. \"NRI Friendly Payment Plan\") only where the sources support it.",
+  "G1 Generic campaign (brief.campaignFocus = generic, named GENERIC_{builder}_{project}_search): ONLY generic keywords, never the builder's or the project's name (the engine removes any that has them): typology + area / city (\"3 bhk flats in kokapet\", \"luxury apartments hyderabad\"), new launch / new / upcoming projects in the area, flats / apartments for sale in the area, ready to move or under construction as the sources say, price band in the area when the brief gives the price. One theme per ad group (T15). Ads, assets and settings as the brand campaign (the ads still show OUR project).",
   "C1 Competitor campaign (brief.campaignFocus = competitor) ONLY when the user asks: at least 15 competing projects within ~8 km with similar price, construction status and typology, one ad group per competitor project; competitor names only in keywords, the ad text always shows OUR project; no keyword insertion anywhere.",
 ];
 
@@ -145,6 +148,12 @@ const googleSearch: PlaybookDefinition = {
       locationPresets: true,
       reraCallout: true,
       competitorCampaignName: "COMP_{builder}_{project}_search",
+      // Team message 30 Dec 2026: two more Search campaigns per project. Budget / max CPC by the account's currency,
+      // used when the brief gives none (India = INR accounts, Dubai = AED accounts).
+      focus: {
+        nri: { campaignName: "NRI_{builder}_{project}_search", dailyBudget: { INR: 1000, AED: 100 }, maxCpc: { INR: 65, AED: 3 }, keywordLines: NRI_KEYWORD_LINES },
+        generic: { campaignName: "GENERIC_{builder}_{project}_search", dailyBudget: { INR: 700, AED: 25 }, maxCpc: { INR: 13, AED: 2 } },
+      },
     },
   },
   rules: [...GOOGLE_RULES, ...SEARCH_PROCESS_RULES],

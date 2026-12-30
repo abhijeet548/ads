@@ -1,4 +1,5 @@
 
+import { brandWordsIn, byCurrency, type FocusConfig, type FocusKind } from "../searchFocus.js";
 import { discoveryNumber, youtubeNumber, type Brief } from "../types.js";
 import type { Research } from "./researcher.js";
 import { defaultNegatives } from "../playbooks/presets.js";
@@ -79,6 +80,8 @@ export interface ProcessConfig {
   priceAndPromotion?: boolean;
   /** Name for competitor campaigns (brief.campaignFocus = competitor). */
   competitorCampaignName?: string;
+  /** NRI / Generic Search campaigns: name, budget and max CPC by currency, NRI keyword sheet (searchFocus.ts). */
+  focus?: Partial<Record<FocusKind, FocusConfig>>;
 }
 
 export const slug = (s: string) =>
@@ -185,7 +188,10 @@ export function applyProcess(config: ProcessConfig | undefined, brief: Brief, sp
   const projectOnly = builder && project.startsWith(builder + "_") ? project.slice(builder.length + 1) : project;
   const base = [builder, projectOnly].filter(Boolean).join("_");
 
-  const nameFormat = brief.campaignFocus === "competitor" ? (config.competitorCampaignName ?? config.campaignName) : config.campaignName;
+  const focusCfg = brief.campaignFocus === "nri" || brief.campaignFocus === "generic" ? config.focus?.[brief.campaignFocus] : undefined;
+  const nameFormat = brief.campaignFocus === "competitor" ? (config.competitorCampaignName ?? config.campaignName) : focusCfg?.campaignName ?? config.campaignName;
+  // NRI: the team's sheet already is the structure (group names and keywords), so the brand re-grouping is not applied.
+  const teamSheet = brief.campaignFocus === "nri" && !!focusCfg?.keywordLines?.length;
   if (nameFormat && builder && projectOnly) {
     const name = nameFormat.replace("{builder}", builder).replace("{project}", projectOnly);
     if (spec.campaignName !== name) { spec.campaignName = name; notes.push(`Campaign named by the team format: ${name}`); }
@@ -193,7 +199,16 @@ export function applyProcess(config: ProcessConfig | undefined, brief: Brief, sp
 
   const groups: any[] = Array.isArray(spec.adGroups) ? spec.adGroups : [];
 
-  if (config.adGroupPrefix && base && groups.length) {
+  if (brief.campaignFocus === "generic" && groups.length) {
+    // Generic: brand searches belong in BRAND_; a keyword naming the builder or the project is removed.
+    const removed: string[] = [];
+    for (const g of groups) if (Array.isArray(g.keywords)) g.keywords = g.keywords.filter((k: any) => { const hit = brandWordsIn(String(k?.text ?? ""), brief); if (hit) removed.push(String(k.text)); return !hit; });
+    const emptied = groups.filter((g) => !g.keywords?.length).map((g) => g.name);
+    for (const n of emptied) groups.splice(groups.findIndex((g) => g.name === n), 1);
+    if (removed.length) notes.push(`Generic campaign: ${removed.length} keyword(s) with the builder or project name removed (${removed.slice(0, 8).join(", ")}${removed.length > 8 ? " …" : ""})${emptied.length ? `; ad groups left empty and removed: ${emptied.join(", ")}` : ""}`);
+  }
+
+  if (config.adGroupPrefix && base && groups.length && !teamSheet) {
     // Same theme = same ad group: a second group that ends up with a used name is merged into the first (theming rule T14),
     // never kept as "<name>_2" with an overlapping theme.
     const byName = new Map<string, any>();
@@ -234,12 +249,12 @@ export function applyProcess(config: ProcessConfig | undefined, brief: Brief, sp
 
   if (config.priceAndPromotion) priceAndPromotion(spec, brief, research ?? null, notes);
 
-  if (config.themeSplit && builder && projectOnly && groups.length) {
+  if (config.themeSplit && builder && projectOnly && groups.length && !teamSheet) {
     const moved = themeSplitBrand(groups, brief, builder, projectOnly, base);
     if (moved.length) notes.push(`Brand keywords re-grouped by theme (team rule T11): ${moved.slice(0, 12).join("; ")}${moved.length > 12 ? " …" : ""}`);
   }
 
-  if (config.tightThemes && projectOnly && groups.length) {
+  if (config.tightThemes && projectOnly && groups.length && !teamSheet) {
     const r = tightenThemes(groups, brief, projectOnly);
     if (r.dupes.length) notes.push(`Singular + plural of the same keyword kept once (Google matches both): ${r.dupes.slice(0, 12).join("; ")}${r.dupes.length > 12 ? " …" : ""}`);
     if (r.moved.length) notes.push(`Tight theming, one search intent per ad group (team rule T15): ${r.moved.slice(0, 15).join("; ")}${r.moved.length > 15 ? " …" : ""}. New groups start with the ads of the group they came from: check their theme headlines at review.`);
@@ -390,10 +405,13 @@ export function applyProcess(config: ProcessConfig | undefined, brief: Brief, sp
 
   if ((spec.biddingStrategy ?? config.biddingStrategy) === "MANUAL_CPC" && groups.length) {
     const currency = (brief.currency ?? "").toUpperCase();
-    const amount = brief.maxCpc ?? (config.manualCpc && currency === config.manualCpc.currency.toUpperCase() ? config.manualCpc.amount : undefined);
+    const focusCpc = byCurrency(focusCfg?.maxCpc, currency);
+    const amount = brief.maxCpc ?? focusCpc ?? (!focusCfg && config.manualCpc && currency === config.manualCpc.currency.toUpperCase() ? config.manualCpc.amount : undefined);
     if (amount && amount > 0) {
       for (const g of groups) g.cpcBidMicros = Math.round(amount * 1_000_000);
-      notes.push(`Max CPC ${currency || ""} ${amount} on every ad group${brief.maxCpc ? " (from the brief)" : " (team default)"}`.replace("  ", " "));
+      notes.push(`Max CPC ${currency || ""} ${amount} on every ad group${brief.maxCpc ? " (from the brief)" : focusCpc ? ` (team default for ${brief.campaignFocus === "nri" ? "NRI" : "Generic"} campaigns)` : " (team default)"}`.replace("  ", " "));
+    } else if (focusCfg?.maxCpc) {
+      notes.push(`No team max CPC for ${brief.campaignFocus === "nri" ? "NRI" : "Generic"} campaigns in ${currency || "this currency"} (set: ${Object.entries(focusCfg.maxCpc).map(([c, v]) => `${c} ${v}`).join(", ")}): check the max CPC at review.`);
     } else if (config.manualCpc) {
       notes.push(`Team default CPC is ${config.manualCpc.currency} ${config.manualCpc.amount}, but this account uses ${currency || "an unknown currency"}: check the max CPC at review.`);
     }

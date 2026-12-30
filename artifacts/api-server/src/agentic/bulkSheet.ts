@@ -63,7 +63,7 @@ export const SHEET_FIELDS: { key: string; label: string }[] = [
   { key: "objective", label: "Objective" }, { key: "competitors", label: "Competitors (| between)" },
   { key: "startingPrice", label: "Starting price (e.g. ₹1.25 Cr*)" }, { key: "typology", label: "Typology (e.g. 2 & 3 BHK Apartments)" },
   { key: "amenities", label: "Amenities (| between)" }, { key: "nearbyPlaces", label: "Nearby places (| between)" },
-  { key: "market", label: "Market (india / nri / uae)" }, { key: "campaignFocus", label: "Campaign focus (brand / competitor)" },
+  { key: "market", label: "Market (india / nri / uae)" }, { key: "campaignFocus", label: "Campaign focus (brand / competitor / nri / generic)" },
   { key: "whatsappPhone", label: "WhatsApp number" },
   { key: "officialWebsite", label: "Official website" },
   { key: "typologyPrices", label: "Price per typology (| between)" },

@@ -1,4 +1,5 @@
 import "./lib/loadEnv.js";
+import { ensureApplyTables, startLandingKeeper } from "./agentic/landingApply.js";
 import { loadCredentials } from "./lib/loadCredentials.js";
 import { logger } from "./lib/logger.js";
 import { runMigrations } from "./lib/migrations.js";
@@ -23,7 +24,7 @@ async function main() {
   await seedDemoData();
   await seedDefaultPlaybooks();
   // Landing page tags: tables, and a scan cut short by a restart is marked failed (only this process runs scans).
-  await ensureLandingTagTables().then(closeStaleScans).catch((err) => logger.warn({ err }, "Landing page tag tables not ready"));
+  await ensureLandingTagTables().then(closeStaleScans).then(ensureApplyTables).catch((err) => logger.warn({ err }, "Landing page tag tables not ready"));
   // The team's settings (Campaigns → Settings → Team settings) on top of the new default versions.
   await syncTeamSettings({ rematerialize: true }).catch((err) => logger.warn({ err }, "Team settings not applied"));
   await seedKnowledge();
@@ -36,7 +37,7 @@ async function main() {
       process.exit(1);
     }
     logger.info({ port, host }, "Server listening");
-    if (process.env.AGENTIC_WORKERS_IN_API !== "false") startWorkers();
+    if (process.env.AGENTIC_WORKERS_IN_API !== "false") { startWorkers(); startLandingKeeper(); }
   });
 }
 

@@ -1,4 +1,5 @@
 import { progressFor, type RunProgress } from "../agentic/progress.js";
+import { applyPages, applySites, applyStatus, undoSite } from "../agentic/landingApply.js";
 import { platformEnabled, platformsOff } from "../lib/platformKeys.js";
 import { UNFINISHED, discardRuns } from "../agentic/discard.js";
 import { accessOf, accountAllowed, checkOperationsAccess, platformAllowed, runAllowed, type Access } from "../lib/access.js";
@@ -653,6 +654,33 @@ router.get("/landing-tags/scans/:id/pages", async (req, res) => {
   const rows = await scanPages(user.id, Number(req.params.id), typeof req.query.group === "string" ? req.query.group : undefined);
   if (!rows) { res.status(404).json({ error: "Scan not found" }); return; }
   res.json({ pages: rows });
+});
+// Owner (30 Dec 2026): one click puts the conversion tag on a website's pages and keeps it there (landingApply.ts):
+// backup, write only if unchanged, read back, live check, Undo. Admins with the Landing pages permission.
+router.get("/landing-tags/apply", async (req, res) => {
+  const user = await landingAdmin(req, res); if (!user) return;
+  res.json(await applyStatus(user.id));
+});
+router.get("/landing-tags/apply/pages", async (req, res) => {
+  const user = await landingAdmin(req, res); if (!user) return;
+  res.json({ pages: await applyPages(user.id, String(req.query.bucket ?? "")) });
+});
+router.post("/landing-tags/apply", async (req, res) => {
+  const user = await landingAdmin(req, res); if (!user) return;
+  if (user.role !== "admin" && user.role !== "owner") { res.status(403).json({ error: "Only an admin can change websites." }); return; }
+  const [me] = await db.select({ email: users.email }).from(users).where(eq(users.id, user.actorId)).limit(1);
+  const all = req.body?.all === true;
+  const sites = Array.isArray(req.body?.sites) ? req.body.sites.filter((x: any) => typeof x?.bucket === "string").map((x: any) => ({ bucket: x.bucket, folder: typeof x.folder === "string" ? x.folder : undefined })) : [];
+  const r = await applySites(user.id, me?.email ?? user.actorId, all ? "all-needed" : sites);
+  if (r.error) { res.status(400).json(r); return; }
+  res.json(r);
+});
+router.post("/landing-tags/apply/undo", async (req, res) => {
+  const user = await landingAdmin(req, res); if (!user) return;
+  if (user.role !== "admin" && user.role !== "owner") { res.status(403).json({ error: "Only an admin can change websites." }); return; }
+  const [me] = await db.select({ email: users.email }).from(users).where(eq(users.id, user.actorId)).limit(1);
+  try { res.json(await undoSite(user.id, me?.email ?? user.actorId, String(req.body?.bucket ?? ""), String(req.body?.folder ?? ""))); }
+  catch (e) { res.status(400).json({ error: (e as Error).message }); }
 });
 // Owner (30 Dec 2026): a button makes the team's lead conversion in one account (measures only, spends nothing),
 // for people with the Landing pages permission and access to that account; never when one exists already.

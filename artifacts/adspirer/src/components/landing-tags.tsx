@@ -31,6 +31,87 @@ async function call<T = any>(url: string, init?: RequestInit): Promise<T> {
   return j as T;
 }
 
+type Managed = { bucket: string; folder: string; website: string; auto: boolean; status: string; note: string | null; counts: null | Record<string, number>; addedBy: string | null; addedAt: string; lastRunAt: string | null };
+type ApplyStatus = { sites: Managed[]; totals: { state: string; n: number; live_ok: number }[]; log: { at: string; bucket: string; objectName: string | null; action: string; detail: string; actor: string }[] };
+type AppliedPage = { objectName: string; url: string; kind: string | null; state: string; reason: string; live: string | null; flags: string[]; times: number; appliedAt: string | null; checkedAt: string };
+const useApply = () => useQuery<ApplyStatus>({ queryKey: ["landing-apply"], queryFn: () => call("/landing-tags/apply"), refetchInterval: (q) => (q.state.data?.sites.some((x) => x.status === "queued" || x.status === "running") ? 5000 : 60_000) });
+const MSTATE: Record<string, string> = { queued: "Waiting to start", running: "Working now", on: "On: kept up to date", problem: "Problem", off: "Off (undone)" };
+
+/** Owner (30 Dec 2026): one click puts the tag on a website and keeps it there; Undo takes our part away again. */
+function AutoApplyButton({ bucket, folder, site }: { bucket: string; folder?: string; site: string }) {
+  const { toast } = useToast(); const qc = useQueryClient();
+  const st = useApply();
+  const m = st.data?.sites.find((x) => x.bucket === bucket && (folder === undefined || x.folder === folder));
+  const [busy, setBusy] = useState(false);
+  async function go(undo: boolean) {
+    if (!(await askConfirm(undo ? {
+      title: `Undo the tag on ${site}?`, description: "Our tag part is taken off every page of this website (the page builder's own code stays), and automatic upkeep stops.", confirmLabel: "Undo",
+    } : {
+      title: `Put the conversion tag on ${site}?`,
+      description: "The panel adds the account's Google tag to the ad and form pages and the lead event to the thank-you page, right before </head>. Each page is backed up first, written only if nobody changed it in between, read back and checked live. Pages with Tag Manager, iframe forms or no thank-you page are left alone with the reason. After this the panel checks the website every 2 hours and puts the tag back if a new upload removed it. It spends nothing and changes no campaign.",
+      confirmLabel: "Apply",
+    }))) return;
+    setBusy(true);
+    try {
+      const r = await call<{ queued?: number; removed?: number }>(undo ? "/landing-tags/apply/undo" : "/landing-tags/apply", { method: "POST", body: JSON.stringify(undo ? { bucket, folder: folder ?? m?.folder ?? "" } : { sites: [{ bucket, folder }] }) });
+      toast({ title: undo ? "Undone" : "Started", description: undo ? `Removed from ${r.removed ?? 0} page(s).` : "It runs now; the status updates here." });
+      void qc.invalidateQueries({ queryKey: ["landing-apply"] });
+    } catch (e) { toast({ title: "Not done", description: (e as Error).message, variant: "destructive" }); }
+    finally { setBusy(false); }
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      {(!m || !m.auto) && <Button size="sm" className="h-7" disabled={busy} onClick={() => void go(false)}>{busy ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <CheckCircle2 className="mr-1 h-3 w-3" />}Apply automatically</Button>}
+      {m && <span className={cn("rounded px-2 py-0.5 text-xs", m.status === "problem" ? "bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300" : m.status === "on" ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300" : "bg-muted")}>
+        {(m.status === "queued" || m.status === "running") && <Loader2 className="mr-1 inline h-3 w-3 animate-spin" />}{MSTATE[m.status] ?? m.status}{m.counts ? ` · ${m.counts.written ?? 0} written, ${m.counts.ok ?? 0} fine, ${m.counts.skipped ?? 0} left alone${m.counts.failed ? `, ${m.counts.failed} failed` : ""}` : ""}</span>}
+      {m?.note && <span className="text-xs text-muted-foreground">{m.note}</span>}
+      {m?.auto && <Button size="sm" variant="outline" className="h-7" disabled={busy} onClick={() => void go(true)}>Undo</Button>}
+    </div>
+  );
+}
+
+function AppliedPages({ bucket }: { bucket: string }) {
+  const { data } = useQuery<{ pages: AppliedPage[] }>({ queryKey: ["landing-apply-pages", bucket], queryFn: () => call(`/landing-tags/apply/pages?bucket=${encodeURIComponent(bucket)}`) });
+  if (!data) return <p className="text-xs text-muted-foreground">Loading…</p>;
+  if (!data.pages.length) return <p className="text-xs text-muted-foreground">No pages recorded yet.</p>;
+  return (
+    <ul className="space-y-1 text-xs">
+      {data.pages.map((p) => (
+        <li key={p.objectName} className="rounded bg-muted/30 p-2">
+          <a href={p.url} target="_blank" rel="noreferrer" className="break-all font-mono text-primary underline">{p.url}</a>
+          <span className="ml-2 font-medium">{p.state === "applied" ? "Tag on" : p.state === "ok" ? "Already fine" : p.state === "skipped" ? "Left alone" : p.state === "failed" ? "Failed" : p.state === "undone" ? "Undone" : p.state}</span>
+          {p.live && <span className="ml-2 text-muted-foreground">live: {p.live === "ok" ? "seen on the site" : p.live === "old" ? "not visible yet (cache)" : "site not reachable"}</span>}
+          <span className="block text-muted-foreground">{p.reason}{p.times > 1 ? ` · put back ${p.times - 1} time(s) after new uploads` : ""}</span>
+          {p.flags?.length > 0 && <span className="block text-amber-700 dark:text-amber-300">{p.flags.join(" · ")}</span>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Landing pages overview: what automatic tagging did (one place: here and the button per website in Pages to fix). */
+function AutoApplyCard() {
+  const { data } = useApply();
+  if (!data || (!data.sites.length && !data.log.length)) return null;
+  const t = (s: string) => data.totals.find((x) => x.state === s)?.n ?? 0;
+  return (
+    <div className="space-y-2 rounded-xl border p-4 text-sm">
+      <p className="font-medium">Automatic tagging</p>
+      <p className="text-muted-foreground">{data.sites.filter((x) => x.auto).length} website(s) kept up to date · {t("applied")} page(s) carry our tag ({data.totals.find((x) => x.state === "applied")?.live_ok ?? 0} seen live) · {t("ok")} already fine · {t("skipped")} left alone · {t("failed")} failed. Checked every 2 hours; the tag is put back when a new upload removed it.</p>
+      <div className="space-y-2">
+        {data.sites.map((m) => (
+          <details key={`${m.bucket}/${m.folder}`} className="rounded-lg border">
+            <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 p-2"><span className="font-medium">{m.website}{m.folder ? `/${m.folder}` : ""}</span><AutoApplyButton bucket={m.bucket} folder={m.folder} site={m.website} /><ChevronDown className="ml-auto h-4 w-4" /></summary>
+            <div className="border-t p-2"><AppliedPages bucket={m.bucket} /></div>
+          </details>
+        ))}
+      </div>
+      {data.log.length > 0 && <details><summary className="cursor-pointer text-xs text-muted-foreground">Record of changes ({data.log.length})</summary>
+        <ul className="mt-1 max-h-60 space-y-0.5 overflow-auto text-xs">{data.log.map((l, i) => <li key={i}>{when(l.at)} · {l.action} · {l.bucket}{l.objectName ? `/${l.objectName}` : ""} · {l.detail} · {l.actor}</li>)}</ul></details>}
+    </div>
+  );
+}
+
 /** The code to paste into the page builder's Conversion section (from the account's real Google Ads tag). */
 export function codeFor(p: Page): string {
       if (p.state !== "planned" || !p.plan) return "";
@@ -367,6 +448,7 @@ export function LandingOverview() {
         </div>
       )}
       {data.summaryScan ? <ResultCard data={data} /> : setupDone && <NoCheck />}
+      <AutoApplyCard />
       {(data.scans.find((x) => x.status === "failed" && x.id > (data.summaryScan ?? 0))) && (
         <p className="rounded-xl border border-red-300 p-3 text-sm text-red-800 dark:border-red-900 dark:text-red-300">The newest check did not finish: {data.scans.find((x) => x.status === "failed")?.error}. Start it again on <Link href="/landing-pages/setup" className="underline">Setup</Link>.</p>
       )}
@@ -443,7 +525,7 @@ export function LandingFix() {
   const toggle = (k: string) => { const n = new Set(done); if (n.has(k)) n.delete(k); else n.add(k); setDone(n); try { localStorage.setItem(`lt-done-${id}`, JSON.stringify([...n])); } catch { /* private mode */ } };
   const grp = (g: string) => ov.data?.summary.find((r) => r.g === g)?.n ?? 0;
   const TEXT = {
-    need: "Paste the code into the page builder's Conversion section of that page, then Publish. Tick a website when it is done (only for you, to keep track).",
+    need: "Press Apply automatically on a website: the panel puts the tag on its pages and keeps it there (Undo takes it off). Or paste the code into the page builder's Conversion section yourself. Tick a website when it is done (only for you, to keep track).",
     gtm: "These pages use Google Tag Manager. Add the Google Ads conversion tag inside Tag Manager for that website, not on the page.",
     noconv: "The Google Ads account behind these pages has no lead conversion. Create one in Google Ads (Goals → Conversions → New → Website), then run a new check.",
   } as const;
@@ -484,6 +566,7 @@ export function LandingFix() {
                 <ChevronDown className="ml-auto h-4 w-4 transition group-open:rotate-180" />
               </summary>
               <div className="space-y-3 border-t p-3">
+                {group === "need" && ps[0] && <AutoApplyButton bucket={ps[0].bucket} site={site} />}
                 {group === "noconv" && [...new Set(ps.flatMap((p) => p.accounts.map((a) => a.id)))].map((acc) => <LeadConvButton key={acc} accountId={acc} site={site} />)}
                 {ps.map((p) => {
                   const code = group === "need" ? codeFor(p) : "";

@@ -5,7 +5,7 @@ Account status → **Landing page tags** (owner / admin only). Code: `artifacts/
 ## Rules
 - Pages created or changed in the last 7 days are never touched. A scan runs only when a person starts it, for the date range they pick (the end date is capped at today − 7 days).
 - Every page ends in one state with its reason: would be tagged · already tagged · skipped · failed.
-- Phase 1 is READ ONLY: there is no code that writes to a bucket or to Google Ads. Writing (backup → insert → generation check → live check → undo) is phase 3, after sample pages and decisions D2–D8.
+- The scan (phase 1) only reads. Writing is the separate "Apply automatically" module (below, 30 Dec): only for websites an admin turned on, with backup, generation check, read-back, live check and Undo.
 
 ## Access
 Google Cloud service-account JSON key at `/root/.config/drx/gcp-landing-pages.json` (or `LANDING_TAGS_KEY_FILE`), chmod 600, typed in on the server by the owner. Phase 1 needs only "Storage Object Viewer" on the landing-page buckets; scope used: devstorage.read_only.
@@ -48,3 +48,32 @@ Sidebar section **Landing pages** (permission "Landing page tags"), each page wi
 - All pages `/landing-pages/all?check=N`: every page with result and reason.
 - Setup `/landing-pages/setup`: Google Cloud key, websites, start a check, past checks.
 Sidebar section **Appeals**: To appeal `/appeals`, In progress `/appeals/progress`, Report `/appeals/report` (period, per MCC with spend per currency never mixed, earlier appeals, CSV).
+
+## Apply automatically (30 Dec, owner: "one click button", "continuous", "first check, act only if missing or wrong")
+Code: `artifacts/api-server/src/agentic/landingApply.ts`; routes `GET/POST /api/agentic/landing-tags/apply`, `GET …/apply/pages?bucket=`,
+`POST …/apply/undo` (Landing pages permission; changing websites = owner/admin). UI: Pages to fix → Need the tag → **Apply automatically**
+per website; Overview → Automatic tagging card (status per website, every page with its reason, live result, record of changes, Undo).
+- Write access: the same key, asked with scope devstorage.full_control only in this module (owner approved write; the scan keeps read_only).
+  full_control is needed so the written file keeps its public access (these buckets use per-file access, not uniform).
+- Per page (planPage, pure and unit-tested): thank-you page (name thank/thanks/success…, no form) → Google tag + lead event on load;
+  ad / form page in a folder that has a thank-you page → Google tag only (keeps the ad click for the lead); codeless account → tag only;
+  Google tag already there with another id → only gtag('config') added, the loader not repeated; same account's event already on the page
+  (any label) → left alone + flag (no double count); our block for an old tag → replaced; page builder added the tag itself → our block removed.
+  Skipped with the reason: Tag Manager, iframe form, compressed file, no <head>, policy/submit pages, no thank-you page, no usable lead tag
+  (imported leads, no lead conversion, read error).
+- Our code sits between `<!-- drx-conversion-tag v1 aw=… send=… -->` and `<!-- /drx-conversion-tag -->` right before </head>; nothing else
+  in the page changes (checked before writing, whitespace-insensitive).
+- Write: backup of the exact version to `uploads/private/landing-backups/<bucket>/<file>.<generation>.html` (chmod 600) → upload with
+  ifGenerationMatch (never over a newer upload) keeping content type / cache-control / metadata / public access → read back (else the original
+  is put back) → live check on the domain (cache-busting query) → row in landing_tag_applied + landing_tag_log.
+- Keeper (startLandingKeeper, every 2 h, one process via pg advisory lock 774411): per managed website lists its files; a file whose
+  generation was already checked is skipped (cheap); a changed file (the page builder re-uploads) is read and re-tagged if needed; a file
+  changed in the last 15 min waits for the next round (still publishing). Daily full re-check of every page + ad URLs (24 h cache) + live.
+  Google 429 → backoff, then the website goes back to "queued" for the next round (never dropped); max 400 writes per website per round.
+  The 7-day rule of the scan does not apply here (owner asked continuous upkeep); only websites an admin turned on are touched.
+- Undo per website: our block removed from every page (the page builder's later changes kept), upkeep off. Backups stay for a full restore.
+- Tables: landing_tag_managed, landing_tag_applied, landing_tag_log (created at startup, ensureApplyTables).
+- First real site (owner: "You pick any 1 site"), 30 Dec 11:11 UTC: globaltechcenter.site (account 675-860-1933, AW-16696373839, lead
+  conversion …/mwafCI2OodkZEM_kuZk-): index.html + search.html got the Google tag, thanks.html tag + lead event; 4 policy/submit pages left
+  alone. Checked: live site shows the block on all 3, only our block differs from the backup, file still public (200), gtag.js serves this id,
+  second run wrote nothing. The thank-you page was not opened in a browser on purpose (it would count a fake lead).

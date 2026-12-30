@@ -289,6 +289,7 @@ export const PROMPT_LIBRARY: LibraryPrompt[] = [
   { tool: "google_create_demandgen_video_ad", category: "Demand Gen", text: "Create a Demand Gen video ad using my YouTube walkthrough video" },
   { tool: "google_video_views_plan", category: "Demand Gen", text: "Write the setup sheet for a YouTube Video views campaign for Bhumika The Icon in account 123-456-7890: ₹500 a day, target CPV ₹2, in-stream + in-feed + Shorts, our video link and the project keywords" },
   { tool: "google_video_views_plan", category: "Demand Gen", text: "Write the YouTube 1 (skippable, Reservation) sheet for Bhumika The Icon in account 123-456-7890: campaign total ₹500 from 1 Jan to 15 Jan, residential project, our video link" },
+  { tool: "google_check_video_campaign", category: "Demand Gen", text: "Check the YouTube campaign dr_youtube_04 we made by hand in account 123-456-7890 against the team's YouTube rules (Target CPV, campaign total for 2 weeks, age 35-54, Female + Male, Computers + Mobile) and tell me what to fix" },
   { tool: "google_video_views_plan", category: "Demand Gen", text: "Write the YouTube 3 (Shorts only) sheet for Bhumika The Icon in account 123-456-7890: campaign total ₹500 till 15 Jan, target CPV ₹5, the project keywords and our video link" },
 ];
 

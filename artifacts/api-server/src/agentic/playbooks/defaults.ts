@@ -741,10 +741,10 @@ const googlePmax: PlaybookDefinition = {
 // Team doc "Creating Youtube Campaign" (26 Dec 2026): a YouTube Video views campaign (goal Video views, Target CPV,
 // in-stream + in-feed + Shorts, video partners off, related videos, ad group named as the campaign, audience + custom
 // segment, keywords, topics, placements, CPV bid). Google lets no software create Video campaigns (API and Ads
-// scripts: "Video campaigns cannot be created"), so the panel builds the closest one it can, a Demand Gen video
-// campaign shown only on YouTube (PAUSED), and writes the step-by-step sheet for the Video views campaign itself.
+// scripts: "Video campaigns cannot be created"; API v26 also refuses every edit except the budget). Since 31 Dec 2026 the
+// panel makes no stand-in: it readies the account (logo, custom segment), writes the sheet and checks the hand-made campaign.
 const googleVideo: PlaybookDefinition = {
-  description: "YouTube campaign (team docs): Demand Gen video campaign on YouTube only, on the chosen format (in-stream, in-feed and / or Shorts) → logo → ad group named as the campaign → audience (custom segment) → video ad (\"Contact us\") → the setup sheet for the team's YouTube campaign (1 Skippable reservation; 2 In-feed; 3 Shorts, picked by the campaign's number as Demand Gen's audience types; else the combined Video views campaign), which only Google Ads itself can create.",
+  description: "YouTube Video views campaign (team doc \"Youtube Ads final\"): Google lets no software create or edit Video campaigns, so the panel gets the account ready (logo, the custom segment named as the campaign) and writes the step-by-step sheet; the team makes the campaign in Google Ads (paused) and the panel checks it afterwards (google_check_video_campaign, read only).",
   status: "stable",
   specKind: "google_demandgen",
   requiredBriefFields: ["adAccountId", "businessName", "product", "landingPageUrl", "dailyBudget", "locations"],
@@ -753,7 +753,9 @@ const googleVideo: PlaybookDefinition = {
     process: { ...dgDefaults.process, targetCpa: undefined, biddingStrategy: "MAXIMIZE_CLICKS",
       // Owner (30 Dec 2026): a numbered YouTube campaign follows its number, as Demand Gen's audience types: YouTube 1, 4, 7 = 1 Skippable;
       // 2, 5, 8 = 2 In-feed; 3, 6, 9 = 3 Shorts. A type the user names wins; neither = the combined Video views campaign (₹0.40 a view, ₹500 a day).
-      youtubeFormat: "views", youtubeFormatCycle: ["skippable", "infeed", "shorts"] },
+      youtubeFormat: "views", youtubeFormatCycle: ["skippable", "infeed", "shorts"],
+      // The campaign itself is made by the team in Google Ads (see buildSteps): the build checks no campaign.
+      handMade: "YouTube Video campaign" },
     targeting: TEAM_TARGETING,
     demandGen: {
       ...dgDefaults.demandGen,
@@ -862,7 +864,7 @@ const googleVideo: PlaybookDefinition = {
   },
   rules: [
     ...googleDemandGen.rules.filter((r) => !/^DG2 |^DG3 |^DG8 |^DG6 /.test(r)),
-    "YT1 YouTube campaign (team doc 26 Dec 2026): Google does not let the API or scripts create Video (Video views, Target CPV) campaigns. The panel builds a Demand Gen video campaign shown only on YouTube (skippable in-stream, in-feed, Shorts; no Discover, Gmail, Maps, Display), PAUSED, with Maximize clicks, and writes the step-by-step sheet for the Video views campaign (goal, formats, locations, budget, Target CPV, networks, related videos, ad group name = campaign name, audience, keywords, topics, placements, CPV bid) for the team to create in Google Ads.",
+    "YT1 YouTube campaign: Google lets no software create or edit Video campaigns (API v26: MUTATE_NOT_ALLOWED for create and every edit except the budget; tested 31 Dec 2026). Owner 31 Dec 2026: the Demand Gen stand-in is wrong (dr_youtube_03), the hand-made Video campaign is right (dr_youtube_02). So the panel makes no campaign: it uploads the logo, makes the custom segment (Custom search terms) named as the campaign, writes the sheet (YT6), and checks the campaign the team made with google_check_video_campaign (read only). Demand Gen video campaigns stay available as their own type (google_demandgen).",
     "YT2 Ad group name = campaign name (engine). The ad is a video ad from the YouTube links (brief.youtubeVideoUrls); without them the engine makes the videos and the build asks for their YouTube links. Locations on the campaign with Presence (engine).",
     "YT4 The team's three YouTube campaigns (team docs 30 Dec 2026), picked by brief.youtubeFormat, else by the campaign's number as Demand Gen's audience types (YouTube 1, 4, 7 = 1; 2, 5, 8 = 2; 3, 6, 9 = 3): 1 skippable = Skippable in-stream only, bought by Reservation (fixed CPM, Standard reach), campaign group frequency target 3 a week, YouTube + Google TV + video partners, demographics without Unknown, 4-5 topics and the in-market segment by project kind; 2 infeed = In-feed only, Video views, campaign group 'Increase reach', campaign total ₹500 with an end date, related videos, the Discovery audience, target CPV ₹5; 3 shorts = as 2 with Shorts only and the project's keywords. Campaign group and ad group named as the campaign. None of these can be made by software: the sheet lists the steps; the Demand Gen stand-in shows on the same YouTube format only. No type and no number = the combined Video views campaign (YT1) at target CPV ₹0.40 and ₹500 a day (owner, 30 Dec 2026).",
     "YT6 Final team doc \"Youtube Ads final\" (30 Dec 2026), for the Video views sheet and the panel's build: buy Auction → goal Video views; all three ad formats; locations added in bulk; All languages; Target CPV; Campaign total budget that ends in 2 weeks (the panel's campaign gets the same end date, counted from the build day; the total = day budget × 14 unless the brief gives one); 2 related videos from the ad video's own YouTube channel (read by the panel); age 35-54, Female + Male, devices, OS and models as TGT1; ad group, audience and its custom search terms all named as the campaign; keywords; video; display paths contact-us / enquire-now; long headline, description, business name; logo and sitelinks. Everything stays PAUSED.",
@@ -870,25 +872,19 @@ const googleVideo: PlaybookDefinition = {
   ],
   research: googleDemandGen.research,
   validation: { ...googleDemandGen.validation, counts: googleDemandGen.validation.counts.filter((c) => c.path !== "sitelinks") },
+  // Owner (31 Dec 2026, account 111-502-2076): dr_youtube_02 made by hand (Video, Target CPV) is exactly what is wanted;
+  // dr_youtube_03 made by the panel (Demand Gen) is wrong. Google refuses software for Video campaigns (create and edit:
+  // MUTATE_NOT_ALLOWED on API v26, tested 31 Dec 2026; only the budget can be changed), so the panel no longer makes a
+  // Demand Gen stand-in: it gets the account ready (logo, the custom segment named as the campaign) and writes the sheet;
+  // the team makes the Video campaign in Google Ads and google_check_video_campaign checks it afterwards (read only).
   buildSteps: [
-    ...googleDemandGen.buildSteps.filter((st) => st.id === "campaign").map((st) => ({
-      ...st, args: { ...st.args, durationDays: "{{defaults.videoTypes[spec.youtubeFormat].durationDays}}" },
-    })),
-    ...googleDemandGen.buildSteps.filter((st) => ["locations", "project_radius"].includes(st.id)),
     ...googleImageUploads.filter((st) => st.id === "upload_logo"),
-    ...googleDemandGen.buildSteps.filter((st) => st.id === "ad_group").map((st) => ({
-      ...st, title: "Create ad group (YouTube only), named as the campaign", args: { ...st.args, adGroupName: "{{spec.campaignName}}", channels: "{{defaults.videoTypes[spec.youtubeFormat].channels}}" },
-    })),
-    targetingStep,
-    ...googleDemandGen.buildSteps.filter((st) => st.id === "audience").map((st) => ({
-      // Final doc: the audience (custom search terms) is named as the campaign.
-      ...st, when: "spec.campaignName", args: { ...st.args, audienceName: "{{spec.campaignName}}", ageMin: "{{defaults.targeting.ageMin}}", ageMax: "{{defaults.targeting.ageMax}}", includeUnknownAge: "{{defaults.targeting.includeUnknownAge}}",
-        genders: "{{defaults.targeting.genders}}", includeUnknownGender: "{{defaults.targeting.includeUnknownGender}}" },
-    })),
-    ...googleDemandGen.buildSteps.filter((st) => st.id === "video_ad").map((st) => ({
-      ...st, args: { ...st.args, displayPaths: "{{defaults.videoTypes[spec.youtubeFormat].displayPaths}}" },
-    })),
-    ...googleDemandGen.buildSteps.filter((st) => st.id === "sitelinks"),
+    {
+      id: "custom_segment", title: "Make the custom segment (Custom search terms) named as the campaign", tool: "google_create_demandgen_audience",
+      when: "spec.audienceSearchTerms", optional: true,
+      args: { customerId: G, audienceName: "{{spec.campaignName}}", searchTerms: "{{spec.audienceSearchTerms}}", urls: "{{spec.audienceUrls}}", segmentOnly: true },
+      save: { key: "audienceName", from: "audience_name" },
+    },
     {
       id: "video_views_plan", title: "Write the YouTube campaign sheet (for Google Ads)", tool: "google_video_views_plan", optional: true,
       args: {
@@ -896,7 +892,7 @@ const googleVideo: PlaybookDefinition = {
         locations: "{{brief.locations}}", locationIds: "{{spec.locationIds}}", projectRadiusKm: "{{spec.projectRadiusKm}}", 
         finalUrl: "{{brief.landingPageUrl}}", youtubeVideos: "{{brief.youtubeVideoUrls}}",
         relatedVideoSearches: ["{{brief.projectName}} {{brief.builderName}}", "{{brief.projectName}} {{brief.sublocation}}", "{{brief.sublocation}} property"],
-        audienceName: "{{spec.campaignName}}", keywords: "{{spec.audienceSearchTerms}}", placements: "{{spec.audienceUrls}}",
+        audienceName: "{{entities.audienceName}}", keywords: "{{spec.audienceSearchTerms}}", placements: "{{spec.audienceUrls}}",
         displayPaths: "{{defaults.videoTypes[spec.youtubeFormat].displayPaths}}", longHeadlines: "{{spec.descriptions}}", descriptions: "{{spec.descriptions}}",
         businessName: "{{derived.projectName25}}", sitelinks: "{{spec.sitelinks}}",
         keywordFallback: ["{{brief.projectName}}", "{{brief.builderName}} {{brief.projectName}}", "{{brief.projectName}} {{brief.sublocation}}", "{{brief.typology}} in {{brief.sublocation}}"],

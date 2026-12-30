@@ -466,6 +466,14 @@ export async function processJob(job: Job): Promise<void> {
         const v = (await loadRun(run.id)).validation as { warnings?: string[] } | null;
         await updateRun(run.id, { validation: { ...(v ?? {}), warnings: [...new Set([...(v?.warnings ?? []), ...(entities.buildNotes as string[])])] } as never });
       }
+      // Made by hand (YouTube Video campaigns: Google refuses software): nothing to read back yet. The sheet and the
+      // account's ready parts are on the run; the team makes the campaign in Google Ads and the panel checks it after.
+      const handMade = (def.defaults as { process?: { handMade?: string } }).process?.handMade;
+      if (handMade && !entities.campaignId) {
+        await updateRun(run.id, { createdEntities: entities, status: "awaiting_review", stage: "review" });
+        await log("info", `${handMade}: Google lets no software create it, so nothing was created as a campaign. Ready in the account: ${[entities.logoAsset && "the logo", entities.audienceName && `the custom segment "${entities.audienceName}"`].filter(Boolean).join(" and ") || "nothing (see the notes)"}. Make the campaign in Google Ads with the sheet (keep it paused), then ask the chat to check it (google_check_video_campaign).`);
+        return;
+      }
       // Definition of Done (G14): read back what was built, compare with the spec, then run the go-live preflight
       // so the reviewer sees the checklist before deciding. Approval re-runs the preflight on fresh data.
       try {

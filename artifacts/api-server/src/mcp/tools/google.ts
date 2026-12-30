@@ -2012,10 +2012,11 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       includeUnknownAge: z.boolean().optional(),
       genders: z.array(z.string()).max(2).optional().describe("Demand Gen: only these genders (Female, Male)"),
       includeUnknownGender: z.boolean().optional(),
+      segmentOnly: z.boolean().optional().describe("true = only the custom segment (Custom search terms) in the account library, attached to nothing: for YouTube Video campaigns made by hand, where the team picks it under Add saved audience"),
     },
-    async ({ customerId, adGroupId, assetGroupId, audienceName: givenName, searchTerms, urls, apps, inMarket, ageMin, ageMax, includeUnknownAge, genders, includeUnknownGender }) => {
-      if (!adGroupId && !assetGroupId) return { content: [{ type: "text" as const, text: "Give adGroupId (Demand Gen) or assetGroupId (Performance Max)." }], isError: true };
-      const audienceName = (givenName ?? "").trim() || (adGroupId ? `Demand Gen audience ${adGroupId}` : `PMax audience signal ${assetGroupId}`);
+    async ({ customerId, adGroupId, assetGroupId, audienceName: givenName, searchTerms, urls, apps, inMarket, ageMin, ageMax, includeUnknownAge, genders, includeUnknownGender, segmentOnly }) => {
+      if (!adGroupId && !assetGroupId && !segmentOnly) return { content: [{ type: "text" as const, text: "Give adGroupId (Demand Gen) or assetGroupId (Performance Max), or segmentOnly for a custom segment on its own." }], isError: true };
+      const audienceName = (givenName ?? "").trim() || (adGroupId ? `Demand Gen audience ${adGroupId}` : assetGroupId ? `PMax audience signal ${assetGroupId}` : "Custom segment");
       const account = await getGoogleAccount(auth.userId);
       if (!account) return noAccount();
       try {
@@ -2075,6 +2076,13 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
           if (!ca) throw lastErr;
           customAudience = ca.results?.[0]?.resourceName;
           if (customAudience) segments.unshift({ customAudience: { customAudience } });
+        }
+        // Custom segment only (YouTube Video campaigns are made by hand: Add saved audience → Custom search terms → this name).
+        if (segmentOnly) {
+          if (!customAudience) return { content: [{ type: "text" as const, text: "No custom segment made: give search terms or sites." }], isError: true };
+          const usedName = /as "(.*)"$/.exec(usedType)?.[1] ?? audienceName;
+          return { content: [{ type: "text" as const, text: JSON.stringify({ custom_audience: customAudience, audience_name: usedName, search_terms: terms.length, urls: sites.length, apps: appIds.length,
+            message: `Custom segment "${usedName}" is in the account library: in Google Ads → Audience → Add saved audience → Custom search terms, search "${usedName}" and tick it.` }) }] };
         }
         if (!segments.length) return { content: [{ type: "text" as const, text: `No audience made: give search terms, sites or an in-market segment Google has.${missing.length ? ` Not found in Google's API: ${missing.join(", ")} (add by hand in Google Ads).` : ""}` }], isError: true };
         // Team (30 Dec 2026, YouTube): age and gender sit in the Demand Gen audience (Google takes them nowhere else there).
@@ -2434,6 +2442,95 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       const title = String(t.label ?? (format === "views" ? "Video views" : format));
       const plan = `YouTube campaign "${a.campaignName}" (${title}): create in Google Ads (Google allows no software to create this type)\n${steps.join("\n")}`;
       return { content: [{ type: "text" as const, text: JSON.stringify({ plan, format }) }] };
+    }
+  );
+
+  server.tool(
+    "google_check_video_campaign",
+    "Read-only check of a YouTube Video campaign made by hand in Google Ads (Google lets no software create or edit Video campaigns): compares it with the team's YouTube rules (Video views / Target CPV, campaign total ending after the set days, YouTube formats, age, gender, devices, ad group and audience named as the campaign, keywords, the video ad) and lists what is right and what to fix by hand.",
+    {
+      customerId: z.string().optional().describe("Google Ads customer ID (10 digits). Required: ask the user which account; there is no default."),
+      campaignName: z.string().max(256).optional().describe("The campaign's exact name, e.g. dr_youtube_04"),
+      campaignId: z.string().max(20).optional(),
+    },
+    async ({ customerId, campaignName, campaignId }) => {
+      const account = await getGoogleAccount(auth.userId);
+      if (!account) return noAccount();
+      const cleanId = (customerId ?? "").replace(/-/g, "");
+      if (!cleanId) return { content: [{ type: "text" as const, text: "Which Google Ads account? Pass customerId (10 digits). There is no default account: ask the user." }], isError: true };
+      if (!campaignName && !campaignId) return { content: [{ type: "text" as const, text: "Give campaignName or campaignId." }], isError: true };
+      try {
+        const login = resolveLoginCustomerId((account.metadata as any) ?? {}, cleanId);
+        const q = async (query: string) => ((await callGoogleApi(account.accessToken, `customers/${cleanId}/googleAds:search`, "POST", { query }, login)) as any).results ?? [];
+        const where = campaignId ? `campaign.id = ${campaignId.replace(/\D/g, "")}` : `campaign.name = '${String(campaignName).replace(/['\\]/g, " ")}'`;
+        const [c] = await q(`SELECT campaign.id, campaign.name, campaign.status, campaign.advertising_channel_type, campaign.bidding_strategy_type, campaign.start_date_time, campaign.end_date_time, campaign.network_settings.target_youtube, campaign.network_settings.target_content_network, campaign_budget.period, campaign_budget.amount_micros, campaign_budget.total_amount_micros FROM campaign WHERE ${where} AND campaign.status != 'REMOVED' LIMIT 1`);
+        if (!c) return { content: [{ type: "text" as const, text: `No campaign ${campaignName ?? campaignId} in account ${cleanId}.` }], isError: true };
+        const id = c.campaign.id;
+        // The team's rules: the active YouTube playbook (Team settings change them), never fixed here.
+        const { getActivePlaybook } = await import("../../agentic/playbooks/store.js");
+        const pb = await getActivePlaybook(auth.userId, "google_video");
+        const d = ((pb?.definition as any)?.defaults ?? {}) as any;
+        const tg = d.targeting ?? {}, vt = d.videoTypes?.views ?? {};
+        const ok: string[] = [], fix: string[] = [];
+        const check = (good: boolean, yes: string, no: string) => (good ? ok : fix).push(good ? yes : no);
+        check(c.campaign.advertisingChannelType === "VIDEO", "Campaign type: Video", `Campaign type is ${c.campaign.advertisingChannelType}, not Video (make it under YouTube reach, views, and engagements → Video views)`);
+        check(c.campaign.biddingStrategyType === "TARGET_CPV", "Bid strategy: Target CPV", `Bid strategy is ${c.campaign.biddingStrategyType}, not Target CPV`);
+        if (vt.budgetType === "total") check(c.campaignBudget?.period === "CUSTOM_PERIOD", "Budget: campaign total", "Budget is a daily budget, not a campaign total");
+        const days = Number(vt.durationDays) || 0;
+        if (days) {
+          const st = c.campaign.startDateTime ? new Date(c.campaign.startDateTime.slice(0, 10) + "T00:00:00Z") : null;
+          const en = c.campaign.endDateTime ? new Date(c.campaign.endDateTime.slice(0, 10) + "T00:00:00Z") : null;
+          const got = st && en ? Math.round((en.getTime() - st.getTime()) / 86400_000) : null;
+          check(got != null && Math.abs(got - days) <= 1, `Dates: ends ${c.campaign.endDateTime?.slice(0, 10)} (${got} days)`, got == null ? `No end date (team: ends ${days} days after the start)` : `Runs ${got} days (team: ${days})`);
+        }
+        const ags = await q(`SELECT ad_group.id, ad_group.name FROM ad_group WHERE campaign.id = ${id} AND ad_group.status != 'REMOVED'`);
+        check(ags.length > 0 && ags.every((g: any) => g.adGroup.name === c.campaign.name), "Ad group named as the campaign", `Ad group name(s) ${ags.map((g: any) => `"${g.adGroup.name}"`).join(", ") || "none"}: team names it as the campaign ("${c.campaign.name}")`);
+        const crit = await q(`SELECT ad_group_criterion.type, ad_group_criterion.negative, ad_group_criterion.age_range.type, ad_group_criterion.gender.type, ad_group_criterion.keyword.text, ad_group_criterion.custom_audience.custom_audience FROM ad_group_criterion WHERE campaign.id = ${id} AND ad_group_criterion.status != 'REMOVED'`);
+        const on = (type: string, field: string) => crit.filter((r: any) => r.adGroupCriterion.type === type && !r.adGroupCriterion.negative).map((r: any) => r.adGroupCriterion[field]?.type);
+        // New Video campaigns can also keep age / gender inside the audience ("People with the following demographics").
+        const auRows = await q(`SELECT ad_group_criterion.audience.audience FROM ad_group_criterion WHERE campaign.id = ${id} AND ad_group_criterion.type = 'AUDIENCE' AND ad_group_criterion.status != 'REMOVED'`);
+        const dims: any[] = [];
+        for (const r of auRows.slice(0, 3)) {
+          const rn = r.adGroupCriterion?.audience?.audience;
+          if (rn) dims.push(...(((await q(`SELECT audience.dimensions FROM audience WHERE audience.resource_name = '${rn}'`))[0]?.audience?.dimensions) ?? []));
+        }
+        const dimAge = dims.find((x) => x.age)?.age, dimGender = dims.find((x) => x.gender)?.gender;
+        const AGE: Record<string, [number, number]> = { AGE_RANGE_18_24: [18, 24], AGE_RANGE_25_34: [25, 34], AGE_RANGE_35_44: [35, 44], AGE_RANGE_45_54: [45, 54], AGE_RANGE_55_64: [55, 64], AGE_RANGE_65_UP: [65, 99] };
+        if (tg.ageMin || tg.ageMax) {
+          const want = Object.entries(AGE).filter(([, [a, b]]) => a >= (tg.ageMin ?? 18) && b <= (tg.ageMax ?? 99)).map(([k]) => k).sort();
+          const fromDim = dimAge ? Object.entries(AGE).filter(([, [a, b]]) => (dimAge.ageRanges ?? []).some((r: any) => a >= (r.minAge ?? 18) && b <= (r.maxAge ?? 99))).map(([k]) => k).concat(dimAge.includeUndetermined ? ["AGE_RANGE_UNDETERMINED"] : []) : null;
+          const ages = fromDim ?? on("AGE_RANGE", "ageRange");
+          const got = ages.filter((a: string) => a in AGE).sort();
+          const unknown = ages.includes("AGE_RANGE_UNDETERMINED");
+          check(JSON.stringify(got) === JSON.stringify(want) && unknown === !!tg.includeUnknownAge, `Age: ${tg.ageMin ?? 18} to ${tg.ageMax ?? "65+"}${tg.includeUnknownAge ? " + Unknown" : ", Unknown off"}`, `Age ticked: ${got.map((a: string) => a.replace("AGE_RANGE_", "").replace("_", "-")).join(", ") || "none"}${unknown ? " + Unknown" : ""} (team: ${tg.ageMin ?? 18} to ${tg.ageMax ?? "65+"}${tg.includeUnknownAge ? " + Unknown" : ", Unknown off"})`);
+        }
+        if (Array.isArray(tg.genders) && tg.genders.length) {
+          const want = tg.genders.map((g: string) => g.toUpperCase()).sort();
+          const gs = dimGender ? [...(dimGender.genders ?? []), ...(dimGender.includeUndetermined ? ["UNDETERMINED"] : [])] : on("GENDER", "gender");
+          const got = gs.filter((g: string) => g !== "UNDETERMINED").sort();
+          check(JSON.stringify(got) === JSON.stringify(want) && gs.includes("UNDETERMINED") === !!tg.includeUnknownGender, `Gender: ${tg.genders.join(" + ")}`, `Gender ticked: ${gs.join(", ") || "none"} (team: ${tg.genders.join(" + ")}${tg.includeUnknownGender ? " + Unknown" : ", Unknown off"})`);
+        }
+        const kws = crit.filter((r: any) => r.adGroupCriterion.type === "KEYWORD").length;
+        check(kws > 0, `Keywords: ${kws}`, "No keywords (Content → Keywords)");
+        const seg = crit.filter((r: any) => r.adGroupCriterion.type === "CUSTOM_AUDIENCE").length;
+        check(seg > 0, "Audience: custom segment added", `No custom segment (Add saved audience → Custom search terms → "${c.campaign.name}")`);
+        if (Array.isArray(tg.devices) && tg.devices.length) {
+          const dev = await q(`SELECT campaign_criterion.device.type, campaign_criterion.bid_modifier FROM campaign_criterion WHERE campaign.id = ${id} AND campaign_criterion.type = 'DEVICE'`);
+          const NAME: Record<string, string> = { DESKTOP: "Computers", MOBILE: "Mobile phones", TABLET: "Tablets", CONNECTED_TV: "TV screens" };
+          const offList = dev.filter((r: any) => r.campaignCriterion.bidModifier === 0).map((r: any) => NAME[r.campaignCriterion.device?.type] ?? r.campaignCriterion.device?.type);
+          const onList = Object.values(NAME).filter((n) => !offList.includes(n));
+          const want = tg.devices.map((x: string) => x.toLowerCase()).sort();
+          check(JSON.stringify(onList.map((x) => x.toLowerCase()).sort()) === JSON.stringify(want), `Devices: ${onList.join(", ")}`, `Devices on: ${onList.join(", ")} (team: only ${tg.devices.join(", ")})`);
+        }
+        const loc = await q(`SELECT campaign_criterion.criterion_id FROM campaign_criterion WHERE campaign.id = ${id} AND campaign_criterion.type IN ('LOCATION', 'PROXIMITY') AND campaign_criterion.negative = false`);
+        check(loc.length > 0, `Locations: ${loc.length}`, "No locations");
+        const ads = await q(`SELECT ad_group_ad.ad.type, ad_group_ad.ad.final_urls, ad_group_ad.status FROM ad_group_ad WHERE campaign.id = ${id} AND ad_group_ad.status != 'REMOVED'`);
+        check(ads.length > 0, `Video ad: ${ads.length} (${[...new Set(ads.flatMap((a: any) => a.adGroupAd.ad.finalUrls ?? []))].join(", ")})`, "No video ad");
+        return { content: [{ type: "text" as const, text: JSON.stringify({ campaign: c.campaign.name, id, status: c.campaign.status, right: ok, to_fix_by_hand: fix,
+          note: "Read only: nothing was changed. Google lets no software edit Video campaigns, so the fixes are made in Google Ads; the panel never switches it on." }) }] };
+      } catch (e: any) {
+        return { content: [{ type: "text" as const, text: formatApiError("Google Ads", e) }], isError: true };
+      }
     }
   );
 

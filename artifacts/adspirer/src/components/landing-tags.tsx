@@ -382,6 +382,44 @@ export function LandingOverview() {
 }
 
 /** Landing pages → Pages to fix: the pages that need the tag, grouped by website, with the code to copy. */
+/** Owner (30 Dec 2026): one click makes the team's lead conversion in that account (measures only, spends nothing). */
+function LeadConvButton({ accountId, site }: { accountId: string; site: string }) {
+  const { toast } = useToast();
+  const [busy, setBusy] = useState(false);
+  const [res, setRes] = useState<null | { created?: boolean; existing?: string; name?: string; sendTo?: string | null; eventSnippet?: string | null; message?: string }>(null);
+  async function make() {
+    const guess = site.replace(/^www\./, "").split(".")[0].replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+    const name = await askText({ title: `Lead conversion for account ${fmtId(accountId)}`, description: "Name it after the project (team rule), e.g. Bhumika Realty The Icon.", value: guess, confirmLabel: "Next", placeholder: "Project name" });
+    if (!name?.trim()) return;
+    if (!(await askConfirm({
+      title: `Make "${name.trim()}" in ${fmtId(accountId)}?`,
+      description: "This adds the team's lead conversion to this Google Ads account: Submit lead form, primary, value 1 in the account's currency, count One, 90 / 3 / 1 days, data-driven. It only measures leads; it spends nothing and changes no campaign. If the account already has a lead conversion, nothing new is made.",
+      confirmLabel: "Make it",
+    }))) return;
+    setBusy(true);
+    try {
+      const r = await call<NonNullable<typeof res>>(`/landing-tags/accounts/${accountId}/lead-conversion`, { method: "POST", body: JSON.stringify({ name: name.trim() }) });
+      setRes(r); toast({ title: r.created ? "Lead conversion made" : "Already there", description: r.message });
+    } catch (e) { toast({ title: "Not made", description: (e as Error).message, variant: "destructive" }); }
+    finally { setBusy(false); }
+  }
+  return (
+    <div className="space-y-1 rounded-lg bg-muted/30 p-2 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-medium">Account {fmtId(accountId)}</span>
+        {!res?.created && !res?.existing && <Button size="sm" className="h-7" disabled={busy} onClick={() => void make()}>{busy ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <Plus className="mr-1 h-3 w-3" />}Create lead conversion</Button>}
+        {res?.created && <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300"><CheckCircle2 className="h-4 w-4" />Made: {res.name}</span>}
+        {res?.existing && <span className="text-muted-foreground">Already has "{res.existing}"</span>}
+      </div>
+      {res?.eventSnippet && <>
+        <p className="text-xs text-muted-foreground">Put this event snippet on the thank-you page (after the form is sent), then run a new check.</p>
+        <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded bg-muted/50 p-2 font-mono text-[11px] [overflow-wrap:anywhere]">{res.eventSnippet}</pre>
+        <Button size="sm" variant="outline" className="h-7" onClick={() => { void navigator.clipboard.writeText(res.eventSnippet!); toast({ title: "Code copied" }); }}><Copy className="mr-1 h-3 w-3" />Copy code</Button>
+      </>}
+    </div>
+  );
+}
+
 export function LandingFix() {
   const ov = useLanding();
   const { toast } = useToast();
@@ -431,7 +469,7 @@ export function LandingFix() {
             <li>Conversion settings: <b>Primary action</b>; name = the <b>project name</b>; Value <b>Use the same value for each conversion</b> (1 in the account's currency); Count <b>One</b>; windows 90 days / 3 days / 1 day; attribution Data-driven.</li>
             <li>Done → Save and continue → <b>Finish</b>. Then put the event snippet on the thank-you page and run a new check here.</li>
           </ol>
-          <p className="mt-2 text-xs text-muted-foreground">Or ask the Ads Assistant: "Create our team's lead conversion named &lt;project name&gt; in account &lt;account number&gt;". It makes it with exactly these settings and gives back the code. It only measures leads; it spends nothing.</p>
+          <p className="mt-2 text-xs text-muted-foreground">Or open a website below and press <b>Create lead conversion</b> next to its account: the panel makes it with exactly these settings (named after the project you type) and gives back the code. It only measures leads; it spends nothing. An account that already has a lead conversion gets nothing new.</p>
         </div>
       )}
       {!data ? <p className="text-sm text-muted-foreground">Loading…</p> : !sites.length ? <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">{q ? "Nothing matches." : "Nothing here: well done."}</p> : <>
@@ -446,6 +484,7 @@ export function LandingFix() {
                 <ChevronDown className="ml-auto h-4 w-4 transition group-open:rotate-180" />
               </summary>
               <div className="space-y-3 border-t p-3">
+                {group === "noconv" && [...new Set(ps.flatMap((p) => p.accounts.map((a) => a.id)))].map((acc) => <LeadConvButton key={acc} accountId={acc} site={site} />)}
                 {ps.map((p) => {
                   const code = group === "need" ? codeFor(p) : "";
                   return (

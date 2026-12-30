@@ -591,3 +591,40 @@ export async function scanReport(ws: string, id: number) {
 export async function closeStaleScans(): Promise<void> {
   await pool.query(`UPDATE landing_tag_scans SET status='failed', error='The server restarted during the scan: start it again.', finished_at=NOW() WHERE status='running'`).catch(() => {});
 }
+
+// ───────────── making the lead conversion (button on Landing pages → No lead conversion) ─────────────
+
+export interface LeadConvResult {
+  error?: string; created?: boolean; existing?: string;
+  name?: string; sendTo?: string | null; eventSnippet?: string | null; googleTag?: string | null; message?: string;
+}
+
+/**
+ * The team's lead conversion for one Google Ads account, made only when the account has no web lead conversion at all
+ * (same reading as the check: readConv). An account that already has one, or counts leads by import, or whose lead
+ * conversion belongs to the manager account gets nothing new (two lead conversions would split the counts). Measures only.
+ */
+export async function createLeadConversion(ws: string, actorId: string, accountId: string, name: string): Promise<LeadConvResult> {
+  const cid = String(accountId ?? "").replace(/\D/g, "");
+  const nm = String(name ?? "").replace(/\s+/g, " ").trim();
+  if (!/^\d{10}$/.test(cid)) return { error: "Give the 10-digit Google Ads account number." };
+  if (nm.length < 2 || nm.length > 100) return { error: "Give the project's name (2 to 100 letters): the conversion is named after it." };
+  const { rows } = await pool.query<{ status: string; manager_id: string | null; name: string | null }>(
+    `SELECT status, manager_id, name FROM ad_account_status WHERE workspace_id = $1 AND platform = 'google_ads' AND account_id = $2 LIMIT 1`, [ws, cid]);
+  const acc = rows[0];
+  if (!acc) return { error: "This account is not in your Google Ads login (Account status lists your accounts)." };
+  if (acc.status !== "ENABLED") return { error: `This account is ${acc.status.toLowerCase()} in Google Ads: nothing was made.` };
+  const q = await adsCtx(ws);
+  const info = await readConv(q, cid, acc.manager_id);
+  if (info.tag) return { created: false, existing: info.tag.action, sendTo: info.tag.sendTo, message: `The account already has the lead conversion "${info.tag.action}". Nothing new was made: run a new check to see its code on the pages.` };
+  if (info.problem) return { error: `${info.problem}. Nothing was made, so leads are not counted twice: check it in Google Ads (Goals → Conversions).` };
+  if (info.imported) return { error: `The account already counts leads by import: ${info.imported}. Nothing was made, so leads are not counted twice.` };
+  if (info.leadActions) return { error: "The account has a lead conversion that is not on the website. Nothing was made: check it in Google Ads (Goals → Conversions)." };
+  const { callTool } = await import("./toolBridge.js");
+  const out = await callTool({ userId: ws, allowGoLive: false, actorId }, "google_create_conversion_action", { customerId: cid, name: nm, teamLeadForm: true });
+  if (!out.ok) return { error: out.text.slice(0, 600) };
+  const j = (out.json ?? {}) as Record<string, any>;
+  if (!j.resource_name) return { error: "Google gave an unexpected answer. Check Goals → Conversions in Google Ads before trying again." };
+  logger.info({ ws, cid, name: nm, conversion: j.conversion_id }, "team lead conversion made from Landing pages");
+  return { created: true, name: nm, sendTo: j.send_to ?? null, eventSnippet: j.event_snippet ?? null, googleTag: j.google_tag ?? null, message: j.message };
+}

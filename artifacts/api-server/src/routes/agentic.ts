@@ -10,7 +10,7 @@ import { ccIdentity, runBrainWork } from "../agentic/chat/claudeCode.js";
 import { autoBrainRuns, autoBrainStatus } from "../agentic/autoBrain.js";
 import { accountLogFor, accountStatusFor, checkWorkspace } from "../agentic/accountHealth.js";
 import { appealDetail, appealsFor, markAppeal, startAppeal } from "../agentic/appeals.js";
-import { importBuckets, removeKey, saveKey, saveSites, scanPages, scanReport, scansFor, startScan, testBuckets } from "../agentic/landingTags.js";
+import { createLeadConversion, importBuckets, removeKey, saveKey, saveSites, scanPages, scanReport, scansFor, startScan, testBuckets } from "../agentic/landingTags.js";
 import { deniedText, type Perm } from "../lib/permissions.js";
 import { accountSeries, periodSummary, watchItems, watchedAccounts, WATCH_LIMIT } from "../agentic/perfWatch.js";
 import { callTool } from "../agentic/toolBridge.js";
@@ -598,7 +598,7 @@ router.post("/account-status/appeals/:id/mark", async (req, res) => {
   if (r.error) { res.status(400).json({ error: r.error }); return; }
   res.json({ ok: true, ...(await appealDetail(user.id, user.actorId, Number(req.params.id))) });
 });
-// Landing page tags (admin only). Phase 1 is read only: scan + preview; there is no write route.
+// Landing page tags (admin only). The scan only reads; the one write is the team lead conversion (button, below).
 async function landingAdmin(req: Request, res: Response) {
   const user = await userOr401(req, res); if (!user) return null;
   if (!user.perms.has("landingTags.use")) { res.status(403).json({ error: deniedText("landingTags.use") }); return null; }
@@ -653,6 +653,17 @@ router.get("/landing-tags/scans/:id/pages", async (req, res) => {
   const rows = await scanPages(user.id, Number(req.params.id), typeof req.query.group === "string" ? req.query.group : undefined);
   if (!rows) { res.status(404).json({ error: "Scan not found" }); return; }
   res.json({ pages: rows });
+});
+// Owner (30 Dec 2026): a button makes the team's lead conversion in one account (measures only, spends nothing),
+// for people with the Landing pages permission and access to that account; never when one exists already.
+router.post("/landing-tags/accounts/:id/lead-conversion", async (req, res) => {
+  const user = await landingAdmin(req, res); if (!user) return;
+  if (!accountAllowed(user.access, "google_ads", req.params.id)) { res.status(403).json({ error: "You have no access to this ad account (Team page)." }); return; }
+  try {
+    const r = await createLeadConversion(user.id, user.actorId, String(req.params.id), String(req.body?.name ?? ""));
+    if (r.error) { res.status(400).json(r); return; }
+    res.json(r);
+  } catch (e) { res.status(400).json({ error: (e as Error).message }); }
 });
 router.post("/account-status/check", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;

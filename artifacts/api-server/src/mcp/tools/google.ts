@@ -1835,8 +1835,10 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       presenceOnly: z.boolean().default(false).describe("true = show only to people in or regularly in the locations (Presence); false = Google's default (presence or interest)."),
       leadFormGoal: z.boolean().default(false).describe("true = the campaign's conversion goal is only 'Submit lead forms (account default)'; the account's other goals (calls, messages, …) are switched off for this campaign."),
       viewThrough: z.boolean().default(false).describe("true = 'Include view-through conversions' (view-through conversion optimization) is on."),
+      endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Last day the campaign runs (YYYY-MM-DD)"),
+      durationDays: z.coerce.number().int().min(1).max(365).optional().describe("Or: the campaign ends this many days after today (team YouTube rule: 14 = 2 weeks)"),
     },
-    async ({ customerId, campaignName, dailyBudgetMicros, targetCpaMicros, biddingStrategy, campaignLevelLocations, presenceOnly, leadFormGoal, viewThrough }) => {
+    async ({ customerId, campaignName, dailyBudgetMicros, targetCpaMicros, biddingStrategy, campaignLevelLocations, presenceOnly, leadFormGoal, viewThrough, endDate, durationDays }) => {
       const account = await getGoogleAccount(auth.userId);
       if (!account) return noAccount();
       try {
@@ -1871,6 +1873,15 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
           } catch (err: any) { settings.push(`View-through conversion optimization: NOT set (${String(err?.message ?? err).slice(0, 160)}) - tick 'Include view-through conversions' in Google Ads`); }
         }
         if (campaignRN && leadFormGoal) settings.push(await leadFormGoalOnly(account.accessToken, cleanId, String(campaignId), loginCustomerId));
+        // Team YouTube doc (30 Dec 2026): ends 2 weeks after the start. The date is counted from today (build day, India time).
+        const end = endDate ?? (durationDays ? new Date(Date.now() + 5.5 * 3600_000 + durationDays * 86400_000).toISOString().slice(0, 10) : null);
+        if (campaignRN && end) {
+          try {
+            await callGoogleApi(account.accessToken, `customers/${cleanId}/campaigns:mutate`, "POST",
+              { operations: [{ update: { resourceName: campaignRN, endDateTime: `${end} 23:59:59` }, updateMask: "end_date_time" }] }, loginCustomerId);
+            settings.push(`End date: ${end}${durationDays && !endDate ? ` (${durationDays} days from today; move it if you switch the campaign on later)` : ""}`);
+          } catch (err: any) { settings.push(`End date ${end}: NOT set (${String(err?.message ?? err).slice(0, 160)}) - set it in Google Ads`); }
+        }
         return { content: [{ type: "text" as const, text: JSON.stringify({ campaign_id: campaignId, ...(settings.length ? { settings } : {}), message: `Demand Gen campaign "${campaignName}" created. Status: PAUSED. Add creative assets to launch.` }) }] };
       } catch (e: any) {
         return { content: [{ type: "text" as const, text: formatApiError("Google Ads", e) }], isError: true };
@@ -2121,8 +2132,9 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       descriptions: z.array(z.string().max(90)).min(1).max(5),
       logoImageAssets: z.array(z.string()).min(1).max(1).describe("Square logo asset resource name"),
       callToActionText: z.string().max(10).optional().describe("Button text, e.g. Contact us, Book now, Learn more, Get quote (Google's own list); left out = automatic"),
+      displayPaths: z.array(z.string()).max(2).optional().describe("The display URL path shown after the website (team: site-visit / enquire-now), max 15 characters each"),
     },
-    async ({ customerId, adGroupId, adName, finalUrl, businessName, youtubeVideos, headlines, longHeadlines, descriptions, logoImageAssets, callToActionText }) => {
+    async ({ customerId, adGroupId, adName, finalUrl, businessName, youtubeVideos, headlines, longHeadlines, descriptions, logoImageAssets, callToActionText, displayPaths }) => {
       const account = await getGoogleAccount(auth.userId);
       if (!account) return noAccount();
       const ids = youtubeVideos.map(youtubeVideoId);
@@ -2148,6 +2160,9 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
             logoImages: logoImageAssets.map((a) => ({ asset: a })),
           },
         };
+        const paths = (displayPaths ?? []).map((x) => String(x).trim().replace(/\s+/g, "-").slice(0, 15)).filter(Boolean);
+        if (paths[0]) ad.demandGenVideoResponsiveAd.breadcrumb1 = paths[0];
+        if (paths[1]) ad.demandGenVideoResponsiveAd.breadcrumb2 = paths[1];
         // Video ads take the button as a call-to-action asset (Google's own list, e.g. CONTACT_US).
         const ctaType = videoCtaType(callToActionText);
         let ctaUsed: string | null = null;
@@ -2162,18 +2177,40 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
           operations: [{ create: { adGroup: `customers/${cleanId}/adGroups/${adGroupId}`, status: "ENABLED", ad: body } }],
         }, loginCustomerId) as Promise<any>;
         // If Google refuses the button, the ad is made with the automatic one.
+        let pathsUsed = paths.length > 0;
         const res = await send(ad).catch((e: any) => {
-          if (!ctaUsed || !/CALL_TO_ACTION/i.test(String(e?.message ?? e))) throw e;
-          delete ad.demandGenVideoResponsiveAd.callToActions; ctaUsed = null;
-          return send(ad);
+          const m = String(e?.message ?? e);
+          if (ctaUsed && /CALL_TO_ACTION/i.test(m)) { delete ad.demandGenVideoResponsiveAd.callToActions; ctaUsed = null; return send(ad); }
+          if (pathsUsed && /breadcrumb/i.test(m)) { delete ad.demandGenVideoResponsiveAd.breadcrumb1; delete ad.demandGenVideoResponsiveAd.breadcrumb2; pathsUsed = false; return send(ad); }
+          throw e;
         });
         const rn = res.results?.[0]?.resourceName as string | undefined;
-        return { content: [{ type: "text" as const, text: JSON.stringify({ ad_resource_name: rn, ad_id: rn?.split("~").pop(), videos: ids, call_to_action: ctaUsed ?? "automatic" }) }] };
+        return { content: [{ type: "text" as const, text: JSON.stringify({ ad_resource_name: rn, ad_id: rn?.split("~").pop(), videos: ids, call_to_action: ctaUsed ?? "automatic", display_path: pathsUsed ? paths.join("/") : null, ...(paths.length && !pathsUsed ? { to_do_by_hand: [`Display URL path ${paths.join(" / ")} (Google refused it here)`] } : {}) }) }] };
       } catch (e: any) {
         return { content: [{ type: "text" as const, text: formatApiError("Google Ads", e) }], isError: true };
       }
     }
   );
+
+  // Team doc "Youtube Ads final" (30 Dec 2026): related videos = other videos from the same YouTube channel as the ad's video.
+  // Reads YouTube's public pages only (oEmbed for the channel, then its Videos and Shorts tabs, newest first).
+  async function sameChannelVideos(adVideos: string[], want: number): Promise<{ channel?: string; channelUrl?: string; videos: string[] }> {
+    const ids = adVideos.map(youtubeVideoId).filter((x): x is string => !!x);
+    if (!ids.length || want < 1) return { videos: [] };
+    const get = async (url: string) => { const r = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0", "Accept-Language": "en" }, signal: AbortSignal.timeout(15000) }); return r.ok ? r.text() : ""; };
+    try {
+      const o = JSON.parse(await get(`https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${ids[0]}`)}&format=json`) || "{}");
+      const channelUrl = typeof o.author_url === "string" && /^https:\/\/www\.youtube\.com\//.test(o.author_url) ? o.author_url : undefined;
+      if (!channelUrl) return { videos: [] };
+      const found: string[] = [];
+      for (const tab of ["videos", "shorts"]) {
+        const html = await get(`${channelUrl}/${tab}`).catch(() => "");
+        for (const m of html.matchAll(/"videoId":"([A-Za-z0-9_-]{11})"/g)) if (!ids.includes(m[1]) && !found.includes(m[1])) found.push(m[1]);
+        if (found.length >= want) break;
+      }
+      return { channel: String(o.author_name ?? "") || undefined, channelUrl, videos: found.slice(0, want).map((v) => `https://www.youtube.com/watch?v=${v}`) };
+    } catch { return { videos: [] }; }
+  }
 
   server.tool(
     "google_video_views_plan",
@@ -2213,6 +2250,12 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
       keepSame: z.string().max(300).optional(),
       targeting: z.record(z.unknown()).optional().describe("The team's age, gender and devices (playbook defaults.targeting)"),
       callToActionText: z.string().max(10).optional(),
+      displayPaths: z.array(z.string()).max(2).optional().describe("Display URL paths shown after the website (team YouTube doc: contact-us / enquire-now)"),
+      headlines: z.array(z.string()).max(5).optional(),
+      longHeadlines: z.array(z.string()).max(5).optional(),
+      descriptions: z.array(z.string()).max(5).optional(),
+      businessName: z.string().max(25).optional(),
+      sitelinks: z.array(z.object({ linkText: z.string(), finalUrl: z.string().optional() }).passthrough()).max(20).optional(),
     },
     async (args) => {
       // The playbook's values for the format, then whatever the caller gave explicitly.
@@ -2334,24 +2377,57 @@ export function registerGoogleAdsTools(server: McpServer, auth: AuthContext) {
         add(`Bid: TrueView target CPV ${money(cpv)}`);
         finish();
       } else {
-        add("Google Ads → New campaign → objective and type", [a.goal ?? "YouTube reach, views, and engagements → Video views → Video"]);
+        // Team doc "Youtube Ads final" (30 Dec 2026), in its order.
+        const days = Number(t.durationDays) || 0;
+        const related = t.relatedFromChannel ? await sameChannelVideos(videos, Number(t.relatedVideoCount) || 2) : null;
+        const plusDays = (iso: string | undefined, d: number) => {
+          const base = iso && /^\d{4}-\d{2}-\d{2}/.test(iso) ? new Date(`${iso.slice(0, 10)}T00:00:00Z`) : new Date(Date.now() + 5.5 * 3600_000);
+          return new Date(base.getTime() + d * 86400_000).toISOString().slice(0, 10);
+        };
+        add("Google Ads → + New campaign → objective", [a.goal ?? "YouTube reach, views, and engagements → Continue"]);
+        add(`Buy: ${t.buy ?? "Auction"} → Campaign goal: Video views`);
         add(`Campaign name: ${a.campaignName}`);
-        add("Ad formats: only these", (a.adFormats ?? ["Skippable in-stream ads", "In-feed ads", "Shorts ads"]).map((f: string) => `${f}: on`));
-        placesStep();
+        add("Ad formats: tick these", (a.adFormats ?? ["Skippable in-stream ads", "In-feed ads", "Shorts ads"]).map((f: string) => `${f}: on`));
+        add("Locations: Enter another location → Advanced search → Add locations in bulk → paste, one per line → Search → Save", places.length ? places : ["the project's area"]);
         add(`Languages: ${a.languages ?? "All languages"}`);
         add(`Bid strategy: ${a.bidStrategy ?? "Target CPV"}`);
-        budgetStep();
-        add(`Networks: ${a.networks ?? "YouTube only; Video partners on the Google Display Network off"}`);
-        relatedStep();
-        devicesStep();
-        add(`Additional settings: keep the same${a.keepSame ? ` (${a.keepSame})` : ""}`);
-        add(`Ad group name: ${a.campaignName} (same as the campaign name)`);
+        if (t.budgetType === "total") {
+          const total = a.totalBudget ?? (days && a.dailyBudget ? Math.round(a.dailyBudget * days) : undefined);
+          add("Budget and dates: Campaign total", [
+            total ? `Amount: ${money(total)}${a.totalBudget ? "" : ` (${money(a.dailyBudget)} a day × ${days} days)`}` : "Amount: the total given for this campaign (required)",
+            `Start date: ${a.startDate ?? "today"}`,
+            days && !a.endDate ? `End date: Ends in → ${days % 7 === 0 ? `${days / 7} weeks` : `${days} days`} (${plusDays(a.startDate, days)} when it starts ${a.startDate ?? "today"})` : `End date: ${a.endDate ?? "pick the end date (required with a campaign total)"}`,
+          ]);
+        } else budgetStep();
+        if (related) add(`Related videos: + Related videos → add ${Number(t.relatedVideoCount) || 2} other videos from the same YouTube channel as the ad video`, related.videos.length
+          ? [...related.videos, related.channel && `(channel: ${related.channel}, ${related.channelUrl})`]
+          : [videos.length ? `open the ad video's channel and pick ${Number(t.relatedVideoCount) || 2} of its other videos (the panel could not read the channel)` : "paste the ad video link first; then pick 2 other videos from the same channel"]);
+        else relatedStep();
         demoStep();
-        add("Audience", [...clean(a.audienceGroups), a.audienceName && `Custom segment already made by the panel: "${a.audienceName}" (Add saved audience / Your data and custom segments → search this name)`]);
-        add("Keywords (Content → Keywords): paste these, one per line", kws.length ? kws : ["the project's name, builder + project, typology + area"]);
-        add("Topics (Content → Topics → Search): add these", clean(a.topics));
-        add("Placements (Content → Placements): add these URLs", clean(a.placements).length ? clean(a.placements) : [a.finalUrl]);
-        videoStep();
+        devicesStep();
+        add(`Ad group name: ${a.campaignName} (same as the campaign name)`);
+        const segTerms = kws;
+        add(`Audience → Audience name: ${a.campaignName} (same as the campaign name)`, [
+          a.audienceName ? `Add saved audience → Custom search terms → search "${a.audienceName}" and tick it (made by the panel)` : `Add saved audience → Custom search terms → + New custom search terms → Name: ${a.campaignName}`,
+          !a.audienceName && segTerms.length > 0 && `Search terms (one per line): ${segTerms.join(", ")}`,
+        ]);
+        add("Content → Keywords: paste these, one per line", kws.length ? kws : ["the project's name, builder + project, typology + area"]);
+        if (t.topics && clean(a.topics).length && t.topicsStep) add("Topics (Content → Topics → Search): add these", clean(a.topics));
+        add("Create your video ads → Your YouTube video", [videos.length ? videos.join(" , ") : "paste the project's video link (upload it to YouTube as Unlisted first)"]);
+        const dp = clean(a.displayPaths).slice(0, 2);
+        add("Final URL and Display URL", [`Final URL: ${a.finalUrl}`, dp.length > 0 && `Display URL paths: ${dp.join(" / ")}`]);
+        add("Long headline, description and business name", [
+          // The Video views ad has one long headline and one description (doc picture 20).
+          clean(a.longHeadlines)[0] && `Long headline: ${clean(a.longHeadlines)[0]}`,
+          (clean(a.descriptions).find((d) => d !== clean(a.longHeadlines)[0]) ?? clean(a.descriptions)[0]) && `Description: ${clean(a.descriptions).find((d) => d !== clean(a.longHeadlines)[0]) ?? clean(a.descriptions)[0]}`,
+          a.businessName && `Business name: ${a.businessName}`,
+          !clean(a.longHeadlines).length && "Long headline and description: from the campaign's ad text",
+        ]);
+        add("Logo and sitelinks", [
+          "Logo: the brand's square logo (the panel uploaded it to this account)",
+          ...((a.sitelinks ?? []) as any[]).slice(0, 8).map((l) => `Sitelink: ${l.linkText}${l.finalUrl ? ` → ${l.finalUrl}` : ""}`),
+          !(a.sitelinks ?? []).length && "Sitelinks: add the project's sitelinks",
+        ]);
         add(`Bid: TrueView target CPV ${money(cpv)}`);
         finish();
       }

@@ -103,6 +103,9 @@ export const SETTINGS: SettingDef[] = ([
 
   // YouTube
   { id: "yt.cpv", group: G.yt, kind: "number", unit: "₹", min: 0.01, max: 100, targets: [pb("google_video", "defaults.videoTypes.views.targetCpv")], label: "Video views (combined): target cost per view" },
+  { id: "yt.days", group: G.yt, kind: "number", unit: "days", min: 1, max: 365, targets: [pb("google_video", "defaults.videoTypes.views.durationDays")], label: "Video views (combined): campaign runs for", help: "Team doc: the end date is 2 weeks (14 days) after the start. The panel's campaign gets the same end date." },
+  { id: "yt.related", group: G.yt, kind: "number", min: 0, max: 5, targets: [pb("google_video", "defaults.videoTypes.views.relatedVideoCount")], label: "Video views (combined): related videos from the same channel", help: "How many other videos from the ad video's own YouTube channel the sheet lists (team doc: 2)." },
+  { id: "yt.paths", group: G.yt, kind: "list", maxItems: 2, targets: [pb("google_video", "defaults.videoTypes.views.displayPaths")], label: "YouTube: display URL paths (2)", help: "The two words shown after the website in the video ad, e.g. contact-us and enquire-now (max 15 characters each)." },
   { id: "yt.topics", group: G.yt, kind: "list", maxItems: 30, targets: [pb("google_video", "defaults.videoTypes.views.topics")], label: "Video views (combined): topics" },
   { id: "yt.audience", group: G.yt, kind: "list", maxItems: 20, targets: [pb("google_video", "defaults.videoTypes.views.audienceGroups")], label: "Video views (combined): audience groups" },
   ...CHANNELS.slice(0, 3).map(([k, name]): SettingDef => ({ id: `yt.ch.${k}`, group: G.yt, kind: "toggle", targets: [pb("google_video", `defaults.videoTypes.views.channels.${k}`)], label: `Video views (combined): show on ${name}` })),

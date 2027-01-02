@@ -25,6 +25,10 @@ export const adAccountStatus = pgTable("ad_account_status", {
   factsAt: timestamp("facts_at"),
   /** Why Google would not let us read it (e.g. "can't be accessed … deactivated"). */
   factsError: text("facts_error"),
+  /** Payments profile of the account (appeals: whose name it runs under; same profile = linked suspended accounts). */
+  payProfileId: varchar("pay_profile_id", { length: 40 }),
+  payProfileName: varchar("pay_profile_name", { length: 300 }),
+  payChecked: boolean("pay_checked").notNull().default(false),
 }, (t) => [primaryKey({ columns: [t.workspaceId, t.platform, t.accountId] })]);
 
 /** Appeal helper (agentic/appeals.ts): one row per prepared appeal; outcome set by the hourly status check. */
@@ -51,7 +55,28 @@ export const accountAppeals = pgTable("account_appeals", {
   outcomeAt: timestamp("outcome_at"),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
   fix: jsonb("fix"),
+  /** What the team wants to tell Google (checked against the account, not trusted). */
+  claims: text("claims"),
+  /** auto | agency (our company's name) | client (the client's name) */
+  runsUnder: varchar("runs_under", { length: 10 }).notNull().default("auto"),
+  /** decideOwner() result: whose name the appeal and the documents are in. */
+  owner: jsonb("owner"),
 }, (t) => [index("account_appeals_ws_idx").on(t.workspaceId, t.accountId, t.id.desc())]);
+
+/** Our company's details for appeals run in our name (Appeals → Our company details), one row per workspace. */
+export const appealCompany = pgTable("appeal_company", {
+  workspaceId: varchar("workspace_id", { length: 36 }).primaryKey(),
+  legalName: varchar("legal_name", { length: 300 }).notNull().default(""),
+  otherNames: text("other_names").notNull().default(""),
+  gst: varchar("gst", { length: 40 }).notNull().default(""),
+  address: text("address").notNull().default(""),
+  website: varchar("website", { length: 300 }).notNull().default(""),
+  phone: varchar("phone", { length: 40 }).notNull().default(""),
+  email: varchar("email", { length: 200 }).notNull().default(""),
+  documents: text("documents").notNull().default(""),
+  updatedBy: varchar("updated_by", { length: 255 }),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
 
 /** One-click landing page fix for an appeal (agentic/appealFix.ts, 30 Dec 2026): one row per page file. */
 export const appealFixPages = pgTable("appeal_fix_pages", {

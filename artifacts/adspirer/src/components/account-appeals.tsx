@@ -25,6 +25,7 @@ type Detail = {
   report: null | { summary: string; likelyCause: { text: string; confidence: string; evidence: string[] }; findings: { text: string; severity: string; evidence: string[] }[];
     fixes: { text: string; evidence: string[] }[]; documents: string[]; draft: string; droppedFindings?: number; via?: string;
     tally?: { claim: string; from: "google" | "team"; verdict: "matches" | "contradicts" | "not_shown"; evidence: string[]; note: string }[] };
+  answers?: AnswersV; questions?: Ask[]; documentsOffered?: string[];
   claims: string | null; runsUnder: RunsUnder; owner: null | { runsUnder: "agency" | "client" | "unknown"; chosen: RunsUnder; detected: "agency" | "client" | "unknown"; payName: string | null; why: string; warning: string | null };
   createdBy: string | null; createdAt: string; preparedAt: string | null; sentBy: string | null; sentAt: string | null; outcomeAt: string | null;
   fix: Fix | null; nextSendAt: string | null; lastSentAt: string | null;
@@ -197,32 +198,88 @@ export function AccountAppeals({ mcc, view = "todo" }: { mcc: string; view?: "to
   );
 }
 
+type Ask = { id: string; q: string; type: "yesno" | "text"; hint?: string };
+type Intake = { reasonType: string; reasonLabel: string; help: string; readError: string | null; companyFilled: boolean; companyName: string | null; questions: Ask[]; documents: string[];
+  owner: { runsUnder: "agency" | "client" | "unknown"; detected: "agency" | "client" | "unknown"; payName: string | null; why: string; warning: string | null } };
+type AnswersV = { values: Record<string, string>; docs: string[] };
+
+/** The questions for this reason + the documents to tick. */
+function Questions({ questions, documents, v, setV }: { questions: Ask[]; documents: string[]; v: AnswersV; setV: (x: AnswersV) => void }) {
+  const set = (id: string, val: string) => setV({ ...v, values: { ...v.values, [id]: val } });
+  return (
+    <div className="space-y-3">
+      <div className="space-y-2">
+        <div className="text-sm font-medium">Questions for this reason <span className="font-normal text-muted-foreground">(answer what you know; empty = left out of the appeal, never made up)</span></div>
+        {questions.map((a) => (
+          <div key={a.id} className="space-y-1 text-sm">
+            <div>{a.q}</div>
+            {a.type === "yesno" ? (
+              <div className="flex gap-1">{["yes", "no", "not sure"].map((o) => (
+                <Button key={o} type="button" size="sm" variant={v.values[a.id] === o ? "default" : "outline"} className="h-7" onClick={() => set(a.id, v.values[a.id] === o ? "" : o)}>{o}</Button>
+              ))}</div>
+            ) : <Input className="h-8" value={v.values[a.id] ?? ""} placeholder={a.hint ?? ""} onChange={(e) => set(a.id, e.target.value)} />}
+          </div>
+        ))}
+      </div>
+      {documents.length > 0 && <div className="space-y-1 text-sm">
+        <div className="font-medium">Documents you have ready <span className="font-normal text-muted-foreground">(only ticked ones are named as attached)</span></div>
+        {documents.map((d) => (
+          <label key={d} className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={v.docs.includes(d)} onChange={(e) => setV({ ...v, docs: e.target.checked ? [...v.docs, d] : v.docs.filter((x) => x !== d) })} /><span>{d}</span></label>
+        ))}
+      </div>}
+    </div>
+  );
+}
+
 function PrepareDialog({ row, onClose, onStarted }: { row: Row; onClose: () => void; onStarted: (id: number) => void }) {
   const { toast } = useToast(); const qc = useQueryClient();
   const [text, setText] = useState("");
+  const [intake, setIntake] = useState<Intake | null>(null);
   const [runsUnder, setRunsUnder] = useState<RunsUnder>("auto");
   const [claims, setClaims] = useState("");
+  const [answers, setAnswers] = useState<AnswersV>({ values: {}, docs: [] });
+  const next = useMutation({
+    mutationFn: () => call<Intake>("/account-status/appeals/intake", { method: "POST", body: JSON.stringify({ accountId: row.accountId, reasonText: text }) }),
+    onSuccess: (r) => { setIntake(r); setRunsUnder(r.owner.detected === "unknown" ? "auto" : r.owner.detected); },
+    onError: (e: Error) => toast({ title: "Could not continue", description: e.message, variant: "destructive" }),
+  });
   const start = useMutation({
-    mutationFn: () => call<{ id: number }>("/account-status/appeals", { method: "POST", body: JSON.stringify({ accountId: row.accountId, reasonText: text, runsUnder, claims }) }),
+    mutationFn: () => call<{ id: number }>("/account-status/appeals", { method: "POST", body: JSON.stringify({ accountId: row.accountId, reasonText: text, runsUnder, claims, answers }) }),
     onSuccess: (r) => { qc.invalidateQueries({ queryKey: ["appeals"] }); onStarted(r.id); },
     onError: (e: Error) => toast({ title: "Not started", description: e.message, variant: "destructive" }),
   });
+  const undecided = intake && runsUnder === "auto" && intake.owner.detected === "unknown";
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[92vh] max-w-2xl overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Prepare appeal: {name(row)} ({fmtId(row.accountId)})</DialogTitle>
+          <DialogTitle>Prepare appeal: {name(row)} ({fmtId(row.accountId)}) · step {intake ? 2 : 1} of 2</DialogTitle>
           <DialogDescription>
-            1. Open this account in Google Ads. 2. Copy the text of the notice at the top (it names the policy, e.g. "Circumventing systems"), and Admin → Policy → Account if it shows more. 3. Paste it here.
-            The panel then reads the account and its landing pages (only reads) and writes the report: about 1–2 minutes.
+            {!intake ? <>1. Open this account in Google Ads. 2. Copy the text of the notice at the top (it names the policy, e.g. "Circumventing systems"), and Admin → Policy → Account if it shows more. 3. Paste it here.</>
+              : <>Policy: <b>{intake.reasonLabel}</b> · <a className="text-primary underline" href={intake.help} target="_blank" rel="noreferrer">Google's page</a>. Answer what you know; then the panel reads the account and its pages (only reads) and writes the report (about 1–2 minutes). Every answer is checked against the account.</>}
           </DialogDescription>
         </DialogHeader>
-        <Textarea className="min-h-[120px]" placeholder="Paste Google's suspension notice here" value={text} onChange={(e) => setText(e.target.value)} />
-        <OwnerAndClaims runsUnder={runsUnder} setRunsUnder={setRunsUnder} claims={claims} setClaims={setClaims} />
-        <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button disabled={text.trim().length < 10 || start.isPending} onClick={() => start.mutate()}>{start.isPending ? "Starting…" : "Prepare report"}</Button>
-        </div>
+        {!intake ? <>
+          <Textarea className="min-h-[140px]" placeholder="Paste Google's suspension notice here" value={text} onChange={(e) => setText(e.target.value)} />
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={onClose}>Cancel</Button>
+            <Button disabled={text.trim().length < 10 || next.isPending} onClick={() => next.mutate()}>{next.isPending ? "Reading the account…" : "Next: questions"}</Button>
+          </div>
+        </> : <>
+          <div className={cn("rounded-xl border p-3 text-sm", intake.owner.detected === "unknown" ? "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200" : "bg-muted/30")}>
+            <b>Who pays for this account (Google's payments profile): {intake.owner.payName ?? "not shown"}</b>
+            <p className="text-xs">{intake.owner.detected === "agency" ? "This is our company: the appeal will be in our name." : intake.owner.detected === "client" ? "This is not our company: a client's account. The appeal and documents will be in this name." : intake.owner.why + "."}
+              {!intake.companyFilled && " Fill in Our company details (button on the Appeals page) so the panel can tell our accounts from clients'."}{intake.readError ? ` (Google: ${intake.readError})` : ""}</p>
+          </div>
+          <OwnerAndClaims runsUnder={runsUnder} setRunsUnder={setRunsUnder} claims={claims} setClaims={setClaims} />
+          <Questions questions={intake.questions} documents={intake.documents} v={answers} setV={setAnswers} />
+          {undecided && <p className="text-xs font-medium text-amber-700 dark:text-amber-300">Choose whose name the account runs under: without it the appeal has [advertiser name] blanks.</p>}
+          <div className="flex justify-between gap-2">
+            <Button variant="ghost" onClick={() => setIntake(null)}>Back</Button>
+            <div className="flex gap-2"><Button variant="ghost" onClick={onClose}>Cancel</Button>
+              <Button disabled={start.isPending} onClick={() => start.mutate()}>{start.isPending ? "Starting…" : "Prepare report"}</Button></div>
+          </div>
+        </>}
       </DialogContent>
     </Dialog>
   );
@@ -276,15 +333,17 @@ function RedoSection({ d }: { d: Detail }) {
   const [open, setOpen] = useState(false);
   const [runsUnder, setRunsUnder] = useState<RunsUnder>(d.runsUnder ?? "auto");
   const [claims, setClaims] = useState(d.claims ?? "");
+  const [answers, setAnswers] = useState<AnswersV>(d.answers ?? { values: {}, docs: [] });
   const redo = useMutation({
-    mutationFn: () => call(`/account-status/appeals/${d.id}/redo`, { method: "POST", body: JSON.stringify({ runsUnder, claims }) }),
+    mutationFn: () => call(`/account-status/appeals/${d.id}/redo`, { method: "POST", body: JSON.stringify({ runsUnder, claims, answers }) }),
     onSuccess: () => { setOpen(false); qc.invalidateQueries({ queryKey: ["appeal", d.id] }); qc.invalidateQueries({ queryKey: ["appeals"] }); toast({ title: "Preparing again" }); },
     onError: (e: Error) => toast({ title: "Not started", description: e.message, variant: "destructive" }),
   });
-  if (!open) return <Button size="sm" variant="outline" onClick={() => setOpen(true)}>Change whose name / what you say, and prepare again</Button>;
+  if (!open) return <Button size="sm" variant="outline" onClick={() => setOpen(true)}>Change answers / whose name, and prepare again</Button>;
   return (
     <div className="space-y-2 rounded-xl border p-3">
       <OwnerAndClaims runsUnder={runsUnder} setRunsUnder={setRunsUnder} claims={claims} setClaims={setClaims} />
+      <Questions questions={d.questions ?? []} documents={d.documentsOffered ?? []} v={answers} setV={setAnswers} />
       <div className="flex justify-end gap-2"><Button size="sm" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button><Button size="sm" disabled={redo.isPending} onClick={() => redo.mutate()}>{redo.isPending ? "Starting…" : "Prepare again"}</Button></div>
     </div>
   );

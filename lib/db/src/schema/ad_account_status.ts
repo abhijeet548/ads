@@ -61,6 +61,8 @@ export const accountAppeals = pgTable("account_appeals", {
   runsUnder: varchar("runs_under", { length: 10 }).notNull().default("auto"),
   /** decideOwner() result: whose name the appeal and the documents are in. */
   owner: jsonb("owner"),
+  /** Answers to the questions asked before the appeal ({ values, docs }). */
+  answers: jsonb("answers"),
 }, (t) => [index("account_appeals_ws_idx").on(t.workspaceId, t.accountId, t.id.desc())]);
 
 /** Our company's details for appeals run in our name (Appeals → Our company details), one row per workspace. */

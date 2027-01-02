@@ -10,7 +10,7 @@ import { processJob } from "../agentic/pipeline.js";
 import { ccIdentity, runBrainWork } from "../agentic/chat/claudeCode.js";
 import { autoBrainRuns, autoBrainStatus } from "../agentic/autoBrain.js";
 import { accountLogFor, accountStatusFor, checkWorkspace } from "../agentic/accountHealth.js";
-import { appealDetail, appealsFor, getCompany, markAppeal, redoAppeal, rewriteReport, saveCompany, startAppeal } from "../agentic/appeals.js";
+import { appealDetail, appealIntake, appealsFor, getCompany, markAppeal, redoAppeal, rewriteReport, saveCompany, startAppeal } from "../agentic/appeals.js";
 import { fixPages, startFix, undoFix } from "../agentic/appealFix.js";
 import { createLeadConversion, importBuckets, removeKey, saveKey, saveSites, scanPages, scanReport, scansFor, startScan, testBuckets } from "../agentic/landingTags.js";
 import { deniedText, type Perm } from "../lib/permissions.js";
@@ -581,7 +581,7 @@ router.post("/account-status/appeals", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
   if (!need(user, "appeals.use", res)) return;
   const [me] = await db.select({ email: users.email }).from(users).where(eq(users.id, user.actorId)).limit(1);
-  const r = await startAppeal(user.id, { actorId: user.actorId, email: me?.email ?? "" }, String(req.body?.accountId ?? ""), String(req.body?.reasonText ?? ""), { claims: req.body?.claims, runsUnder: req.body?.runsUnder });
+  const r = await startAppeal(user.id, { actorId: user.actorId, email: me?.email ?? "" }, String(req.body?.accountId ?? ""), String(req.body?.reasonText ?? ""), { claims: req.body?.claims, runsUnder: req.body?.runsUnder, answers: req.body?.answers });
   if (r.error) { res.status(400).json({ error: r.error }); return; }
   res.json(r);
 });
@@ -597,11 +597,19 @@ router.put("/account-status/appeal-company", async (req, res) => {
   const [me] = await db.select({ email: users.email }).from(users).where(eq(users.id, user.actorId)).limit(1);
   res.json(await saveCompany(user.id, me?.email ?? "", req.body ?? {}));
 });
+// Step 1 of Prepare appeal: questions for this reason and whose name the account runs under (one read, nothing saved).
+router.post("/account-status/appeals/intake", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  if (!need(user, "appeals.use", res)) return;
+  const r = await appealIntake(user.id, user.actorId, String(req.body?.accountId ?? ""), String(req.body?.reasonText ?? ""));
+  if ("error" in r && r.error) { res.status(400).json({ error: r.error }); return; }
+  res.json(r);
+});
 router.post("/account-status/appeals/:id/redo", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
   if (!need(user, "appeals.use", res)) return;
   const [me] = await db.select({ email: users.email }).from(users).where(eq(users.id, user.actorId)).limit(1);
-  const r = await redoAppeal(user.id, { actorId: user.actorId, email: me?.email ?? "" }, Number(req.params.id), { claims: req.body?.claims, runsUnder: req.body?.runsUnder });
+  const r = await redoAppeal(user.id, { actorId: user.actorId, email: me?.email ?? "" }, Number(req.params.id), { claims: req.body?.claims, runsUnder: req.body?.runsUnder, answers: req.body?.answers });
   if (r.error) { res.status(400).json({ error: r.error }); return; }
   res.json({ ok: true });
 });

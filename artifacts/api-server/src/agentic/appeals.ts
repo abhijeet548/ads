@@ -57,6 +57,51 @@ export const REASONS: Record<string, { label: string; match: RegExp; help: strin
   },
   other: { label: "Other / not sure", match: /$^/, help: OVERVIEW, check: ["Read Google's notice carefully: it names the policy", "Check Admin → Policy → Account in Google Ads for details"], documents: ["Business registration / GST certificate", "Builder authorisation letter", "Photo ID of the account owner"] },
 };
+// ───────────── questions asked before the appeal is written (owner, 2 Jan 2027: "take inputs before making the appeal") ─────────────
+export interface Ask { id: string; q: string; type: "yesno" | "text"; hint?: string }
+/** Asked for every appeal. */
+const ASK_COMMON: Ask[] = [
+  { id: "business", q: "Which builder / brand and project(s) do the ads promote?", type: "text", hint: "e.g. ATS Kingston Heath, Noida" },
+  { id: "rera", q: "RERA number(s): project and / or our agent registration", type: "text", hint: "Leave empty if you do not have them: the appeal will not invent one" },
+];
+/** Asked per suspension reason (what Google checks for that policy). */
+const ASK: Record<string, Ask[]> = {
+  circumventing: [
+    { id: "otherAccounts", q: "Other Google Ads accounts for the same business, website or card: which, and why does each exist?", type: "text" },
+    { id: "earlierSuspended", q: "Was another account for this business suspended before this one?", type: "yesno" },
+    { id: "pagesChanged", q: "Were the ads or pages changed again and again to get past a disapproval?", type: "yesno" },
+  ],
+  unacceptable: [
+    { id: "authLetter", q: "Do we have the builder's authorisation / channel-partner letter?", type: "yesno" },
+    { id: "identityOnPage", q: "Does the page say who we are (company name, address, phone) and that we are not the builder?", type: "yesno" },
+  ],
+  misrepresentation: [
+    { id: "authLetter", q: "Do we have the builder's authorisation / channel-partner letter?", type: "yesno" },
+    { id: "claimsBacked", q: "Are prices / offers in the ads shown the same on the page or in the builder's material?", type: "yesno" },
+  ],
+  payment: [
+    { id: "unpaid", q: "Is there an unpaid balance in Billing → Summary?", type: "yesno" },
+    { id: "cardName", q: "Is the card / bank account in the same name as the payments profile?", type: "yesno" },
+    { id: "chargeback", q: "Was any Google Ads charge disputed with the bank (chargeback)?", type: "yesno" },
+  ],
+  verification: [
+    { id: "verifyStatus", q: "What does Google Ads show under Billing → Advertiser verification (not started / in review / failed, tries used)?", type: "text", hint: "The software cannot read this: copy it from Google Ads" },
+    { id: "docsMatch", q: "Do the documents show exactly the payments profile name?", type: "yesno" },
+  ],
+  compromised: [
+    { id: "unknownUsers", q: "Were there users or changes nobody on the team made?", type: "yesno" },
+    { id: "secured", q: "Were unknown users removed and passwords + 2-step verification reset?", type: "yesno" },
+  ],
+  other: [],
+};
+export function questionsFor(reasonType: string): Ask[] { return [...ASK_COMMON, ...(ASK[reasonType] ?? [])]; }
+/** Documents to tick, for the reason and for whose name the account runs under. */
+export function documentsFor(reasonType: string, owner: { runsUnder: string; payName: string | null }): string[] {
+  const base = (REASONS[reasonType] ?? REASONS.other).documents;
+  if (owner.runsUnder === "client") return base.map((d) => /GST|registration|ID|address/i.test(d) ? `${d} (in the name "${owner.payName}")` : d);
+  return base;
+}
+
 export function reasonOf(text: string): keyof typeof REASONS {
   for (const [k, r] of Object.entries(REASONS)) if (k !== "other" && r.match.test(text)) return k as keyof typeof REASONS;
   return "other";
@@ -89,6 +134,7 @@ export async function ensureAppealTables() {
     ALTER TABLE account_appeals ADD COLUMN IF NOT EXISTS claims TEXT;
     ALTER TABLE account_appeals ADD COLUMN IF NOT EXISTS runs_under VARCHAR(10) NOT NULL DEFAULT 'auto';
     ALTER TABLE account_appeals ADD COLUMN IF NOT EXISTS owner JSONB;
+    ALTER TABLE account_appeals ADD COLUMN IF NOT EXISTS answers JSONB;
     ALTER TABLE ad_account_status ADD COLUMN IF NOT EXISTS pay_profile_id VARCHAR(40);
     ALTER TABLE ad_account_status ADD COLUMN IF NOT EXISTS pay_profile_name VARCHAR(300);
     ALTER TABLE ad_account_status ADD COLUMN IF NOT EXISTS pay_checked BOOLEAN NOT NULL DEFAULT FALSE;
@@ -362,6 +408,15 @@ async function writeReport(appealId: number, workspaceId: string, people: { acto
     await pool.query(`UPDATE account_appeals SET evidence = $2, owner = $3, updated_at = NOW() WHERE id = $1`, [appealId, JSON.stringify({ items: evidence, problems }), JSON.stringify(owner)]);
     const company = owner.runsUnder === "agency" ? await getCompany(workspaceId) : null;
     const claims = String(a.claims ?? "").trim();
+    const answers: Answers = a.answers ?? { values: {}, docs: [] };
+    const qs = questionsFor(a.reason_type);
+    const answered = qs.filter((x) => answers.values?.[x.id]);
+    // Text answers (builder, project, RERA numbers…) become proof items marked as the team's word, so the appeal may use
+    // them (and the number check lets them through); the tally still compares them with the account.
+    for (const x of answered) evidence.push({ id: `E${evidence.length + 1}`, kind: "team_answer", source: `Team's answer (not checked against the account): ${x.q}`, text: answers.values[x.id].slice(0, 600) });
+    const docsAll = documentsFor(a.reason_type, owner);
+    const docsMissing = docsAll.filter((d) => !(answers.docs ?? []).includes(d));
+    if (answered.length) await pool.query(`UPDATE account_appeals SET evidence = $2 WHERE id = $1`, [appealId, JSON.stringify({ items: evidence, problems })]);
     const reason = REASONS[a.reason_type] ?? REASONS.other;
     let prompt = `Suspension reason (copied from Google's notice): """${String(a.reason_text).slice(0, 1500)}"""
 Google policy: ${reason.label}. Checklist for this policy:\n- ${reason.check.join("\n- ")}
@@ -369,6 +424,9 @@ Documents usually asked for this policy:\n- ${reason.documents.join("\n- ")}
 Account: ${a.account_id}${a.name ? ` (${a.name})` : ""}.
 OWNER: ${owner.runsUnder === "agency" ? `our company${company?.legalName ? ` "${company.legalName}"` : " (details not filled in: use [company name] placeholders)"}${company?.documents ? `. Documents our company has: ${company.documents}` : ""}` : owner.runsUnder === "client" ? `the client, payments profile "${owner.payName}"` : "not decided"}. ${owner.why}.${owner.warning ? ` WARNING: ${owner.warning}` : ""}
 WHAT THE TEAM SAYS (check it, do not trust it): ${claims ? `"""${claims.slice(0, 2000)}"""` : "nothing added"}
+TEAM'S ANSWERS (their word, check each against the PROOF in the tally, from "team"):\n${qs.map((x) => `- ${x.q} → ${answers.values?.[x.id] ?? "not answered (use a [placeholder] or leave it out)"}`).join("\n")}
+DOCUMENTS THE TEAM HAS (the appeal may say these are attached): ${(answers.docs ?? []).length ? answers.docs.join("; ") : "none ticked"}
+DOCUMENTS NOT READY (never say they are attached; list getting them in fixes if Google will want them): ${docsMissing.length ? docsMissing.join("; ") : "none"}
 PROOF:\n${evidence.map((e) => `${e.id} [${e.kind}] ${e.source}${e.url ? ` <${e.url}>` : ""}: ${e.text}`).join("\n")}
 ${problems.length ? `Not readable: ${problems.join("; ")}` : ""}${a.fix?.state === "done" && a.fix.done?.length ? `
 FIXES MADE on the landing pages by the panel (done and checked):\n- ${a.fix.done.join("\n- ")}${a.fix.human?.length ? `\nStill to do by a person (not done yet):\n- ${a.fix.human.join("\n- ")}` : ""}` : ""}`;
@@ -405,15 +463,31 @@ export async function rewriteReport(appealId: number) {
   await writeReport(appealId, a.workspace_id, people).finally(() => running.delete(appealId));
 }
 
+/** Only known questions, short values; documents only from the offered list. */
+export interface Answers { values: Record<string, string>; docs: string[] }
+function cleanAnswers(reasonType: string, x: unknown): Answers {
+  const o = (x && typeof x === "object" ? x : {}) as { values?: Record<string, unknown>; docs?: unknown };
+  const values: Record<string, string> = {};
+  for (const a of questionsFor(reasonType)) {
+    const v = String(o.values?.[a.id] ?? "").trim().slice(0, 600);
+    if (!v) continue;
+    if (a.type === "yesno" && !["yes", "no", "not sure"].includes(v)) continue;
+    values[a.id] = v;
+  }
+  const docs = Array.isArray(o.docs) ? [...new Set(o.docs.map((d) => String(d).trim().slice(0, 200)).filter(Boolean))].slice(0, 15) : [];
+  return { values, docs };
+}
+
 /** Prepare the report again with a new choice of whose name the account runs under and / or new points from the team. */
-export async function redoAppeal(workspaceId: string, actor: { actorId: string; email: string }, appealId: number, x: { claims?: string; runsUnder?: string }): Promise<{ error?: string }> {
-  const { rows } = await pool.query(`SELECT account_id, status FROM account_appeals WHERE id = $1 AND workspace_id = $2`, [appealId, workspaceId]);
+export async function redoAppeal(workspaceId: string, actor: { actorId: string; email: string }, appealId: number, x: { claims?: string; runsUnder?: string; answers?: unknown }): Promise<{ error?: string }> {
+  const { rows } = await pool.query(`SELECT account_id, status, reason_type FROM account_appeals WHERE id = $1 AND workspace_id = $2`, [appealId, workspaceId]);
   if (!rows[0]) return { error: "Appeal not found." };
   if (!(await canSee(actor.actorId, rows[0].account_id))) return { error: "You do not have access to this account." };
   if (!["ready", "failed"].includes(rows[0].status)) return { error: `It can be prepared again only before it is sent (now: ${rows[0].status}).` };
   if (running.has(appealId)) return { error: "It is being prepared right now." };
   const runsUnder = ["agency", "client"].includes(String(x.runsUnder)) ? String(x.runsUnder) : "auto";
-  await pool.query(`UPDATE account_appeals SET claims = $2, runs_under = $3, updated_at = NOW() WHERE id = $1`, [appealId, String(x.claims ?? "").trim().slice(0, 3000) || null, runsUnder]);
+  await pool.query(`UPDATE account_appeals SET claims = $2, runs_under = $3, answers = COALESCE($4::jsonb, answers), updated_at = NOW() WHERE id = $1`,
+    [appealId, String(x.claims ?? "").trim().slice(0, 3000) || null, runsUnder, x.answers === undefined ? null : JSON.stringify(cleanAnswers(rows[0].reason_type, x.answers))]);
   void rewriteReport(appealId);
   return {};
 }
@@ -436,7 +510,29 @@ async function canSee(actorId: string, accountId: string) {
   return access.full || (platformAllowed(access, "google_ads") && accountAllowed(access, "google_ads", accountId));
 }
 
-export async function startAppeal(workspaceId: string, actor: { actorId: string; email: string }, accountId: string, reasonText: string, extra: { claims?: string; runsUnder?: string } = {}): Promise<{ id?: number; error?: string }> {
+/** Step 1 of "Prepare appeal": from the pasted reason and one read of the account, what to ask the team. Nothing is saved. */
+export async function appealIntake(workspaceId: string, actorId: string, accountId: string, reasonText: string) {
+  const id = String(accountId).replace(/\D/g, "");
+  if (!(await canSee(actorId, id))) return { error: "You do not have access to this account." };
+  const text = String(reasonText ?? "").trim();
+  if (text.length < 10) return { error: "Paste the reason from Google's notice (the red bar at the top of the suspended account)." };
+  const { rows: s } = await pool.query(`SELECT manager_id, pay_profile_name FROM ad_account_status WHERE workspace_id = $1 AND platform = 'google_ads' AND account_id = $2`, [workspaceId, id]);
+  if (!s[0]) return { error: "This account is not in your MCCs." };
+  let payName: string | null = null, readError: string | null = null;
+  try {
+    const q = await googleCtx(workspaceId);
+    const bill = await q(id, s[0].manager_id, `SELECT billing_setup.status, billing_setup.payments_account_info.payments_profile_name FROM billing_setup`);
+    payName = (bill.find((b) => b.billingSetup?.status === "APPROVED") ?? bill[0])?.billingSetup?.paymentsAccountInfo?.paymentsProfileName ?? null;
+  } catch (e) { readError = (e as Error).message.slice(0, 200); payName = s[0].pay_profile_name ?? null; }
+  const company = await getCompany(workspaceId);
+  const owner = decideOwner(payName, company, "auto");
+  const reasonType = reasonOf(text);
+  const reason = REASONS[reasonType] ?? REASONS.other;
+  return { reasonType, reasonLabel: reason.label, help: reason.help, owner, readError, companyFilled: !!company.legalName, companyName: company.legalName || null,
+    questions: questionsFor(reasonType), documents: documentsFor(reasonType, owner) };
+}
+
+export async function startAppeal(workspaceId: string, actor: { actorId: string; email: string }, accountId: string, reasonText: string, extra: { claims?: string; runsUnder?: string; answers?: unknown } = {}): Promise<{ id?: number; error?: string }> {
   const id = String(accountId).replace(/\D/g, "");
   if (!(await canSee(actor.actorId, id))) return { error: "You do not have access to this account." };
   const text = String(reasonText ?? "").trim();
@@ -451,8 +547,8 @@ export async function startAppeal(workspaceId: string, actor: { actorId: string;
   const { rows: busy } = await pool.query(`SELECT COUNT(*)::int AS n FROM account_appeals WHERE workspace_id = $1 AND status = 'preparing'`, [workspaceId]);
   if ((busy[0]?.n ?? 0) >= 3) return { error: "3 reports are being prepared already. Try again in a minute." };
   const runsUnder = ["agency", "client"].includes(String(extra.runsUnder)) ? String(extra.runsUnder) : "auto";
-  const { rows } = await pool.query<{ id: number }>(`INSERT INTO account_appeals (workspace_id, account_id, name, manager_id, reason_text, reason_type, created_by, claims, runs_under) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
-    [workspaceId, id, s[0].name, s[0].manager_id, text.slice(0, 4000), reasonOf(text), actor.email, String(extra.claims ?? "").trim().slice(0, 3000) || null, runsUnder]);
+  const { rows } = await pool.query<{ id: number }>(`INSERT INTO account_appeals (workspace_id, account_id, name, manager_id, reason_text, reason_type, created_by, claims, runs_under, answers) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+    [workspaceId, id, s[0].name, s[0].manager_id, text.slice(0, 4000), reasonOf(text), actor.email, String(extra.claims ?? "").trim().slice(0, 3000) || null, runsUnder, JSON.stringify(cleanAnswers(reasonOf(text), extra.answers))]);
   const appealId = rows[0].id;
   const { rows: owner } = await pool.query<{ email: string }>(`SELECT email FROM users WHERE id = $1`, [workspaceId]);
   const people = [actor, ...(owner[0] && actor.actorId !== workspaceId ? [{ actorId: workspaceId, email: owner[0].email }] : [])];
@@ -549,6 +645,7 @@ export async function appealDetail(workspaceId: string, actorId: string, appealI
   const lock = await sendLock(workspaceId, a.account_id);
   return {
     claims: a.claims ?? null, runsUnder: a.runs_under ?? "auto", owner: a.owner ?? null,
+    answers: a.answers ?? { values: {}, docs: [] }, questions: questionsFor(a.reason_type), documentsOffered: documentsFor(a.reason_type, a.owner ?? { runsUnder: "unknown", payName: null }),
     fix: a.fix ?? null, nextSendAt: lock.nextSendAt?.toISOString() ?? null, lastSentAt: lock.lastSentAt?.toISOString() ?? null,
     id: a.id, accountId: a.account_id, name: a.name, status: a.status, reasonText: a.reason_text, reasonType: a.reason_type, reasonLabel: reason.label,
     help: reason.help, overview: OVERVIEW, checklist: reason.check, rules: APPEAL_RULES,

@@ -10,7 +10,7 @@ import { processJob } from "../agentic/pipeline.js";
 import { ccIdentity, runBrainWork } from "../agentic/chat/claudeCode.js";
 import { autoBrainRuns, autoBrainStatus } from "../agentic/autoBrain.js";
 import { accountLogFor, accountStatusFor, checkWorkspace } from "../agentic/accountHealth.js";
-import { appealDetail, appealsFor, markAppeal, rewriteReport, startAppeal } from "../agentic/appeals.js";
+import { appealDetail, appealsFor, getCompany, markAppeal, redoAppeal, rewriteReport, saveCompany, startAppeal } from "../agentic/appeals.js";
 import { fixPages, startFix, undoFix } from "../agentic/appealFix.js";
 import { createLeadConversion, importBuckets, removeKey, saveKey, saveSites, scanPages, scanReport, scansFor, startScan, testBuckets } from "../agentic/landingTags.js";
 import { deniedText, type Perm } from "../lib/permissions.js";
@@ -581,9 +581,29 @@ router.post("/account-status/appeals", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;
   if (!need(user, "appeals.use", res)) return;
   const [me] = await db.select({ email: users.email }).from(users).where(eq(users.id, user.actorId)).limit(1);
-  const r = await startAppeal(user.id, { actorId: user.actorId, email: me?.email ?? "" }, String(req.body?.accountId ?? ""), String(req.body?.reasonText ?? ""));
+  const r = await startAppeal(user.id, { actorId: user.actorId, email: me?.email ?? "" }, String(req.body?.accountId ?? ""), String(req.body?.reasonText ?? ""), { claims: req.body?.claims, runsUnder: req.body?.runsUnder });
   if (r.error) { res.status(400).json({ error: r.error }); return; }
   res.json(r);
+});
+// Our company's details for appeals run in our name (Appeals → Our company details): read by the team, changed by an admin.
+router.get("/account-status/appeal-company", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  if (!need(user, "accountStatus.view", res)) return;
+  res.json({ ...(await getCompany(user.id)), canEdit: await isAdminUser(user.actorId) });
+});
+router.put("/account-status/appeal-company", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  if (!(await isAdminUser(user.actorId))) { res.status(403).json({ error: "Only an admin can change the company details" }); return; }
+  const [me] = await db.select({ email: users.email }).from(users).where(eq(users.id, user.actorId)).limit(1);
+  res.json(await saveCompany(user.id, me?.email ?? "", req.body ?? {}));
+});
+router.post("/account-status/appeals/:id/redo", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  if (!need(user, "appeals.use", res)) return;
+  const [me] = await db.select({ email: users.email }).from(users).where(eq(users.id, user.actorId)).limit(1);
+  const r = await redoAppeal(user.id, { actorId: user.actorId, email: me?.email ?? "" }, Number(req.params.id), { claims: req.body?.claims, runsUnder: req.body?.runsUnder });
+  if (r.error) { res.status(400).json({ error: r.error }); return; }
+  res.json({ ok: true });
 });
 router.get("/account-status/appeals/:id", async (req, res) => {
   const user = await userOr401(req, res); if (!user) return;

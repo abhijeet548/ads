@@ -23,11 +23,15 @@ type Detail = {
   id: number; accountId: string; name: string | null; status: string; reasonText: string; reasonLabel: string; help: string; overview: string; checklist: string[]; rules: string[];
   evidence: Ev[]; unreadable: string[]; error: string | null; notes: string | null; draft: string | null;
   report: null | { summary: string; likelyCause: { text: string; confidence: string; evidence: string[] }; findings: { text: string; severity: string; evidence: string[] }[];
-    fixes: { text: string; evidence: string[] }[]; documents: string[]; draft: string; droppedFindings?: number; via?: string };
+    fixes: { text: string; evidence: string[] }[]; documents: string[]; draft: string; droppedFindings?: number; via?: string;
+    tally?: { claim: string; from: "google" | "team"; verdict: "matches" | "contradicts" | "not_shown"; evidence: string[]; note: string }[] };
+  claims: string | null; runsUnder: RunsUnder; owner: null | { runsUnder: "agency" | "client" | "unknown"; chosen: RunsUnder; detected: "agency" | "client" | "unknown"; payName: string | null; why: string; warning: string | null };
   createdBy: string | null; createdAt: string; preparedAt: string | null; sentBy: string | null; sentAt: string | null; outcomeAt: string | null;
   fix: Fix | null; nextSendAt: string | null; lastSentAt: string | null;
 };
 
+type RunsUnder = "auto" | "agency" | "client";
+type Company = { legalName: string; otherNames: string; gst: string; address: string; website: string; phone: string; email: string; documents: string; canEdit?: boolean; updatedBy?: string | null; updatedAt?: string | null };
 const fmtId = (id: string) => id.replace(/^(\d{3})(\d{3})(\d{4})$/, "$1-$2-$3");
 const when = (d: string | null) => (d ? new Date(d).toLocaleString([], { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "");
 const dayOf = (d: string) => new Date(d).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" });
@@ -47,6 +51,73 @@ async function call<T = any>(url: string, init?: RequestInit): Promise<T> {
   return j as T;
 }
 
+/** Whose name the account runs under + what the team wants to tell Google (checked against the account, not trusted). */
+function OwnerAndClaims({ runsUnder, setRunsUnder, claims, setClaims }: { runsUnder: RunsUnder; setRunsUnder: (v: RunsUnder) => void; claims: string; setClaims: (v: string) => void }) {
+  const opts: [RunsUnder, string, string][] = [
+    ["auto", "Find out from the account", "The panel reads the payments profile name in the account and compares it with Our company details."],
+    ["agency", "Our company", "Ads run in our company's name: appeal and documents in our name (builder's authorisation letter, our GST)."],
+    ["client", "The client", "Ads run in the client's name: appeal in the client's name, documents of the client (ID / GST in exactly the payments profile name)."],
+  ];
+  return (
+    <div className="space-y-3">
+      <div className="space-y-1">
+        <div className="text-sm font-medium">Whose name does this account run under?</div>
+        <div className="grid gap-2 sm:grid-cols-3">
+          {opts.map(([k, t, d]) => (
+            <button key={k} type="button" onClick={() => setRunsUnder(k)}
+              className={cn("rounded-lg border p-2 text-left text-xs transition", runsUnder === k ? "border-primary bg-primary/5 ring-1 ring-primary" : "hover:bg-muted/50")}>
+              <div className="text-sm font-medium">{runsUnder === k ? "● " : "○ "}{t}</div><p className="mt-0.5 text-muted-foreground">{d}</p>
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="space-y-1">
+        <div className="text-sm font-medium">What you want to tell Google (optional)</div>
+        <Textarea className="min-h-[80px]" placeholder="e.g. We are the builder's authorised channel partner. The RERA number is on the page. We never made a second account." value={claims} onChange={(e) => setClaims(e.target.value)} />
+        <p className="text-xs text-muted-foreground">Each point is checked against the account. A point the account contradicts never goes into the appeal; a point the account cannot show goes in only with a document.</p>
+      </div>
+    </div>
+  );
+}
+
+/** Our company's details, used when an account runs in our name (admin edits, everyone reads). */
+function CompanyDialog({ onClose }: { onClose: () => void }) {
+  const { toast } = useToast(); const qc = useQueryClient();
+  const { data } = useQuery<Company>({ queryKey: ["appeal-company"], queryFn: () => call("/account-status/appeal-company") });
+  const [v, setV] = useState<Company | null>(null);
+  const cur = v ?? data ?? null;
+  const save = useMutation({
+    mutationFn: () => call("/account-status/appeal-company", { method: "PUT", body: JSON.stringify(cur) }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["appeal-company"] }); toast({ title: "Saved" }); onClose(); },
+    onError: (e: Error) => toast({ title: "Not saved", description: e.message, variant: "destructive" }),
+  });
+  const field = (k: keyof Company, label: string, ph: string, long = false) => (
+    <label className="block space-y-1 text-sm"><span className="font-medium">{label}</span>
+      {long ? <Textarea disabled={!data?.canEdit} value={String(cur?.[k] ?? "")} placeholder={ph} onChange={(e) => setV({ ...(cur as Company), [k]: e.target.value })} />
+        : <Input disabled={!data?.canEdit} value={String(cur?.[k] ?? "")} placeholder={ph} onChange={(e) => setV({ ...(cur as Company), [k]: e.target.value })} />}
+    </label>
+  );
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-h-[92vh] max-w-xl overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Our company details (for appeals)</DialogTitle>
+          <DialogDescription>Used when an account runs in our company's name. The legal name must be exactly as on the payments profile and GST, so the panel can tell our accounts from clients' accounts.{data?.canEdit ? "" : " Only an admin can change them."}{data?.updatedBy ? ` Last changed by ${data.updatedBy}.` : ""}</DialogDescription>
+        </DialogHeader>
+        {!cur ? <p className="text-sm">Loading…</p> : <div className="space-y-3">
+          {field("legalName", "Legal name (as on the payments profile)", "Company name exactly as registered")}
+          {field("otherNames", "Other names used on payments profiles (comma-separated)", "Brand or older names, if any")}
+          {field("gst", "GST number", "GSTIN")}
+          {field("address", "Registered address", "Address as on the GST certificate", true)}
+          <div className="grid gap-3 sm:grid-cols-3">{field("website", "Website", "https://…")}{field("phone", "Phone", "Business phone")}{field("email", "Email", "Business email")}</div>
+          {field("documents", "Documents we have ready", "e.g. GST certificate, incorporation certificate, builder authorisation letters, RERA agent registration", true)}
+          {data?.canEdit && <div className="flex justify-end gap-2"><Button variant="ghost" onClick={onClose}>Cancel</Button><Button disabled={save.isPending || !cur.legalName.trim()} onClick={() => save.mutate()}>{save.isPending ? "Saving…" : "Save"}</Button></div>}
+        </div>}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 /** Account status → Appeals: priority list of suspended accounts, prepare (study + report + draft), track. */
 export function AccountAppeals({ mcc, view = "todo" }: { mcc: string; view?: "todo" | "progress" }) {
   const [days, setDays] = useState(30);
@@ -54,6 +125,7 @@ export function AccountAppeals({ mcc, view = "todo" }: { mcc: string; view?: "to
   const [q, setQ] = useState("");
   const [limit, setLimit] = useState(100);
   const [prep, setPrep] = useState<Row | null>(null);
+  const [company, setCompany] = useState(false);
   const [open, setOpen] = useState<number | null>(null);
   const from = useMemo(() => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - (days - 1)); return d.toISOString(); }, [days]);
   const { data, isLoading } = useQuery<ListData>({ queryKey: ["appeals", from], queryFn: () => call(`/account-status/appeals?from=${from}`), refetchInterval: 60_000 });
@@ -83,6 +155,7 @@ export function AccountAppeals({ mcc, view = "todo" }: { mcc: string; view?: "to
           <Button key={k} size="sm" variant={f === k ? "default" : "outline"} onClick={() => { setF(k); setLimit(100); }}>{l} ({cnt[k]})</Button>
         ))}
         <Input className="h-8 max-w-xs" placeholder="Search account, ID, MCC or website" value={q} onChange={(e) => setQ(e.target.value)} />
+        {view === "todo" && <Button size="sm" variant="outline" className="ml-auto" onClick={() => setCompany(true)}>Our company details</Button>}
       </div>
       {(data?.factsPending ?? 0) > 0 && <p className="text-xs text-muted-foreground">Spend and websites are read for {data!.factsPending} more suspended account(s), a few each hour; their rows say "not read yet".</p>}
 
@@ -119,6 +192,7 @@ export function AccountAppeals({ mcc, view = "todo" }: { mcc: string; view?: "to
 
       {prep && <PrepareDialog row={prep} onClose={() => setPrep(null)} onStarted={(id) => { setPrep(null); setOpen(id); }} />}
       {open !== null && <AppealDialog id={open} onClose={() => setOpen(null)} />}
+      {company && <CompanyDialog onClose={() => setCompany(false)} />}
     </div>
   );
 }
@@ -126,14 +200,16 @@ export function AccountAppeals({ mcc, view = "todo" }: { mcc: string; view?: "to
 function PrepareDialog({ row, onClose, onStarted }: { row: Row; onClose: () => void; onStarted: (id: number) => void }) {
   const { toast } = useToast(); const qc = useQueryClient();
   const [text, setText] = useState("");
+  const [runsUnder, setRunsUnder] = useState<RunsUnder>("auto");
+  const [claims, setClaims] = useState("");
   const start = useMutation({
-    mutationFn: () => call<{ id: number }>("/account-status/appeals", { method: "POST", body: JSON.stringify({ accountId: row.accountId, reasonText: text }) }),
+    mutationFn: () => call<{ id: number }>("/account-status/appeals", { method: "POST", body: JSON.stringify({ accountId: row.accountId, reasonText: text, runsUnder, claims }) }),
     onSuccess: (r) => { qc.invalidateQueries({ queryKey: ["appeals"] }); onStarted(r.id); },
     onError: (e: Error) => toast({ title: "Not started", description: e.message, variant: "destructive" }),
   });
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-xl">
+      <DialogContent className="max-h-[92vh] max-w-2xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Prepare appeal: {name(row)} ({fmtId(row.accountId)})</DialogTitle>
           <DialogDescription>
@@ -141,7 +217,8 @@ function PrepareDialog({ row, onClose, onStarted }: { row: Row; onClose: () => v
             The panel then reads the account and its landing pages (only reads) and writes the report: about 1–2 minutes.
           </DialogDescription>
         </DialogHeader>
-        <Textarea className="min-h-[140px]" placeholder="Paste Google's suspension notice here" value={text} onChange={(e) => setText(e.target.value)} />
+        <Textarea className="min-h-[120px]" placeholder="Paste Google's suspension notice here" value={text} onChange={(e) => setText(e.target.value)} />
+        <OwnerAndClaims runsUnder={runsUnder} setRunsUnder={setRunsUnder} claims={claims} setClaims={setClaims} />
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
           <Button disabled={text.trim().length < 10 || start.isPending} onClick={() => start.mutate()}>{start.isPending ? "Starting…" : "Prepare report"}</Button>
@@ -194,6 +271,25 @@ function FixSection({ d }: { d: Detail }) {
   );
 }
 
+function RedoSection({ d }: { d: Detail }) {
+  const { toast } = useToast(); const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [runsUnder, setRunsUnder] = useState<RunsUnder>(d.runsUnder ?? "auto");
+  const [claims, setClaims] = useState(d.claims ?? "");
+  const redo = useMutation({
+    mutationFn: () => call(`/account-status/appeals/${d.id}/redo`, { method: "POST", body: JSON.stringify({ runsUnder, claims }) }),
+    onSuccess: () => { setOpen(false); qc.invalidateQueries({ queryKey: ["appeal", d.id] }); qc.invalidateQueries({ queryKey: ["appeals"] }); toast({ title: "Preparing again" }); },
+    onError: (e: Error) => toast({ title: "Not started", description: e.message, variant: "destructive" }),
+  });
+  if (!open) return <Button size="sm" variant="outline" onClick={() => setOpen(true)}>Change whose name / what you say, and prepare again</Button>;
+  return (
+    <div className="space-y-2 rounded-xl border p-3">
+      <OwnerAndClaims runsUnder={runsUnder} setRunsUnder={setRunsUnder} claims={claims} setClaims={setClaims} />
+      <div className="flex justify-end gap-2"><Button size="sm" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button><Button size="sm" disabled={redo.isPending} onClick={() => redo.mutate()}>{redo.isPending ? "Starting…" : "Prepare again"}</Button></div>
+    </div>
+  );
+}
+
 function AppealDialog({ id, onClose }: { id: number; onClose: () => void }) {
   const { toast } = useToast(); const qc = useQueryClient();
   const { data: d } = useQuery<Detail>({ queryKey: ["appeal", id], queryFn: () => call(`/account-status/appeals/${id}`), refetchInterval: (q) => { const x = q.state.data as Detail | undefined; return x?.status === "preparing" || x?.fix?.state === "running" ? 4000 : false; } });
@@ -218,14 +314,30 @@ function AppealDialog({ id, onClose }: { id: number; onClose: () => void }) {
           </DialogHeader>
 
           {d.status === "preparing" && <p className="flex items-center gap-2 rounded-xl border p-3 text-sm"><Loader2 className="h-4 w-4 animate-spin" /> Reading the account and its pages, then writing the report (about 1–2 minutes)…</p>}
+          {["ready", "failed"].includes(d.status) && <RedoSection d={d} />}
           {d.status === "failed" && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">The report could not be made: {d.error}</p>}
           {d.nextSendAt && <p className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
             An appeal for this account was sent on <b>{dayOf(d.lastSentAt!)}</b>. Do not send another one before <b>{dayOf(d.nextSendAt)}</b>: Google may stop looking at appeals for 7 days if you send too many.</p>}
           {!["won", "cancelled", "active_again"].includes(d.status) && <FixSection d={d} />}
           {d.unreadable.length > 0 && <p className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">Google did not let the panel read: {d.unreadable.join(" · ")}. The report uses only what could be read.</p>}
 
+          {d.owner && <div className={cn("rounded-xl border p-3 text-sm", d.owner.warning ? "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200" : "bg-muted/30")}>
+            <b>Runs under: {d.owner.runsUnder === "agency" ? "our company" : d.owner.runsUnder === "client" ? `the client (${d.owner.payName})` : "not decided"}</b>
+            {d.owner.chosen === "auto" ? " (found from the account)" : " (chosen by the team)"}. <span className="text-xs">{d.owner.why}.</span>
+            {d.owner.warning && <p className="mt-1 text-xs font-medium">{d.owner.warning}</p>}
+          </div>}
           {d.report && <div className="space-y-4 text-sm">
             <section><h4 className="font-semibold">Summary</h4><p>{d.report.summary}</p></section>
+            {(d.report.tally?.length ?? 0) > 0 && <section><h4 className="font-semibold">Checked against the account</h4>
+              <p className="text-xs text-muted-foreground">Google's reason and what the team said, point by point, compared with what the account really shows.</p>
+              <ul className="mt-1 space-y-1">{d.report.tally!.map((t, i) => (
+                <li key={i} className="flex gap-2">
+                  <span className={cn("mt-0.5 h-fit shrink-0 rounded px-1.5 text-[10px] font-semibold uppercase", t.verdict === "matches" ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300" : t.verdict === "contradicts" ? "bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300" : "bg-muted")}>
+                    {t.verdict === "matches" ? "account shows it" : t.verdict === "contradicts" ? "account says no" : "not shown"}</span>
+                  <span><span className="text-xs text-muted-foreground">{t.from === "google" ? "Google: " : "Team: "}</span>{t.claim}<Proof ids={t.evidence} />{t.note && <span className="block text-xs text-muted-foreground">{t.note}</span>}</span>
+                </li>))}</ul>
+              {d.report.tally!.some((t) => t.verdict === "contradicts") && <p className="mt-1 text-xs font-medium text-red-700 dark:text-red-300">Points marked "account says no" are left out of the appeal text. Fix them in the account first, or correct what was said.</p>}
+            </section>}
             <section><h4 className="font-semibold">Most likely cause <span className="font-normal text-muted-foreground">({d.report.likelyCause.confidence})</span></h4><p>{d.report.likelyCause.text}<Proof ids={d.report.likelyCause.evidence} /></p></section>
             {d.report.findings.length > 0 && <section><h4 className="font-semibold">What the panel found</h4>
               <ul className="space-y-1">{d.report.findings.map((x, i) => <li key={i} className="flex gap-2"><span className={cn("mt-0.5 h-fit rounded px-1.5 text-[10px] font-semibold uppercase", x.severity === "high" ? "bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300" : x.severity === "medium" ? "bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200" : "bg-muted")}>{x.severity}</span><span>{x.text}<Proof ids={x.evidence} /></span></li>)}</ul>

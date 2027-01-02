@@ -86,7 +86,56 @@ export async function ensureAppealTables() {
       sent_by VARCHAR(255), sent_at TIMESTAMP, outcome_at TIMESTAMP, updated_at TIMESTAMP NOT NULL DEFAULT NOW()
     );
     CREATE INDEX IF NOT EXISTS account_appeals_ws_idx ON account_appeals (workspace_id, account_id, id DESC);
+    ALTER TABLE account_appeals ADD COLUMN IF NOT EXISTS claims TEXT;
+    ALTER TABLE account_appeals ADD COLUMN IF NOT EXISTS runs_under VARCHAR(10) NOT NULL DEFAULT 'auto';
+    ALTER TABLE account_appeals ADD COLUMN IF NOT EXISTS owner JSONB;
+    ALTER TABLE ad_account_status ADD COLUMN IF NOT EXISTS pay_profile_id VARCHAR(40);
+    ALTER TABLE ad_account_status ADD COLUMN IF NOT EXISTS pay_profile_name VARCHAR(300);
+    ALTER TABLE ad_account_status ADD COLUMN IF NOT EXISTS pay_checked BOOLEAN NOT NULL DEFAULT FALSE;
+    CREATE TABLE IF NOT EXISTS appeal_company (
+      workspace_id VARCHAR(36) PRIMARY KEY, legal_name VARCHAR(300) NOT NULL DEFAULT '', other_names TEXT NOT NULL DEFAULT '',
+      gst VARCHAR(40) NOT NULL DEFAULT '', address TEXT NOT NULL DEFAULT '', website VARCHAR(300) NOT NULL DEFAULT '',
+      phone VARCHAR(40) NOT NULL DEFAULT '', email VARCHAR(200) NOT NULL DEFAULT '', documents TEXT NOT NULL DEFAULT '',
+      updated_by VARCHAR(255), updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+    );
   `);
+}
+
+// ───────────── who the account runs under: our company or the client ─────────────
+/** Our company's details for appeals (Account status → Appeals → Our company details). Empty until the team fills them. */
+export interface Company { legalName: string; otherNames: string; gst: string; address: string; website: string; phone: string; email: string; documents: string }
+const EMPTY_COMPANY: Company = { legalName: "", otherNames: "", gst: "", address: "", website: "", phone: "", email: "", documents: "" };
+export async function getCompany(workspaceId: string): Promise<Company & { updatedBy?: string | null; updatedAt?: string | null }> {
+  const { rows } = await pool.query(`SELECT legal_name AS "legalName", other_names AS "otherNames", gst, address, website, phone, email, documents, updated_by AS "updatedBy", updated_at AS "updatedAt" FROM appeal_company WHERE workspace_id = $1`, [workspaceId]);
+  return rows[0] ?? { ...EMPTY_COMPANY };
+}
+export async function saveCompany(workspaceId: string, by: string, x: Partial<Company>): Promise<Company> {
+  const v: Company = { ...EMPTY_COMPANY };
+  const max: Record<keyof Company, number> = { legalName: 300, otherNames: 600, gst: 40, address: 600, website: 300, phone: 40, email: 200, documents: 1500 };
+  for (const k of Object.keys(max) as (keyof Company)[]) v[k] = String(x[k] ?? "").trim().slice(0, max[k]);
+  await pool.query(`INSERT INTO appeal_company (workspace_id, legal_name, other_names, gst, address, website, phone, email, documents, updated_by, updated_at)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NOW()) ON CONFLICT (workspace_id) DO UPDATE SET legal_name=$2, other_names=$3, gst=$4, address=$5, website=$6, phone=$7, email=$8, documents=$9, updated_by=$10, updated_at=NOW()`,
+    [workspaceId, v.legalName, v.otherNames, v.gst, v.address, v.website, v.phone, v.email, v.documents, by]);
+  return v;
+}
+/** Names compared without case, dots, "pvt ltd / private limited / llp / opc" and spaces. */
+const normName = (n: string) => n.toLowerCase().replace(/&/g, " and ").replace(/\b(pvt|private|ltd|limited|llp|opc|inc|co|company|the)\b/g, " ").replace(/[^a-z0-9]+/g, "");
+export interface Owner { runsUnder: "agency" | "client" | "unknown"; chosen: "auto" | "agency" | "client"; detected: "agency" | "client" | "unknown"; payName: string | null; why: string; warning: string | null }
+/** Google checks that the appeal and the documents are in the name of the payments profile (advertiser verification). */
+export function decideOwner(payName: string | null, company: Company, chosen: "auto" | "agency" | "client"): Owner {
+  const ours = [company.legalName, ...company.otherNames.split(/[,\n]/)].map((x) => x.trim()).filter((x) => normName(x).length >= 3);
+  const p = payName ? normName(payName) : "";
+  let detected: Owner["detected"] = "unknown", why: string;
+  if (!payName) why = "Google did not show the payments profile name of this account";
+  else if (!ours.length) why = `Payments profile: "${payName}". Our company details are not filled in (Appeals → Our company details), so the panel cannot tell if this is us`;
+  else if (ours.some((o) => { const n = normName(o); return p.includes(n) || n.includes(p); })) { detected = "agency"; why = `Payments profile "${payName}" is our company`; }
+  else { detected = "client"; why = `Payments profile "${payName}" is not our company (${ours[0]}): a client's account`; }
+  const runsUnder = chosen === "auto" ? detected : chosen;
+  let warning: string | null = null;
+  if (chosen !== "auto" && detected !== "unknown" && chosen !== detected)
+    warning = `You chose "${chosen === "agency" ? "our company" : "the client"}", but the account's payments profile is "${payName}" (${detected === "agency" ? "our company" : "not our company"}). Google checks the appeal and the documents against the payments profile name: use documents in the name "${payName}", or correct the choice.`;
+  if (runsUnder === "unknown") warning = warning ?? `Not clear whose name this account runs under (${why}). Choose "Our company" or "The client" and prepare again, so the appeal and the documents are in the right name.`;
+  return { runsUnder, chosen, detected, payName, why, warning };
 }
 
 // ───────────── Google reads ─────────────
@@ -112,27 +161,29 @@ const domainOf = (u: string) => { try { return new URL(u).hostname.replace(/^www
 export async function refreshSuspendedFacts(workspaceId: string, limit = FACTS_PER_CHECK): Promise<number> {
   const { rows } = await pool.query<{ account_id: string; manager_id: string | null }>(
     `SELECT account_id, manager_id FROM ad_account_status WHERE workspace_id = $1 AND platform = 'google_ads' AND status = 'SUSPENDED'
-       AND (facts_at IS NULL OR facts_at < NOW() - make_interval(secs => $3)) ORDER BY facts_at NULLS FIRST LIMIT $2`, [workspaceId, limit, FACTS_MAX_AGE_MS / 1000]);
+       AND (facts_at IS NULL OR facts_at < NOW() - make_interval(secs => $3) OR NOT pay_checked) ORDER BY facts_at NULLS FIRST LIMIT $2`, [workspaceId, limit, FACTS_MAX_AGE_MS / 1000]);
   if (!rows.length) return 0;
   const q = await googleCtx(workspaceId);
   const to = new Date(), from = new Date(Date.now() - 90 * 86400_000);
   let n = 0;
   for (const r of rows) {
     try {
-      const [cur, cost, ads] = await Promise.all([
+      const [cur, cost, ads, bill] = await Promise.all([
         q(r.account_id, r.manager_id, `SELECT customer.currency_code FROM customer`),
         q(r.account_id, r.manager_id, `SELECT segments.date, metrics.cost_micros FROM customer WHERE segments.date BETWEEN '${day(from)}' AND '${day(to)}'`),
         q(r.account_id, r.manager_id, `SELECT ad_group_ad.ad.final_urls FROM ad_group_ad WHERE ad_group_ad.status != 'REMOVED' LIMIT 1000`),
+        q(r.account_id, r.manager_id, `SELECT billing_setup.status, billing_setup.payments_account_info.payments_profile_id, billing_setup.payments_account_info.payments_profile_name FROM billing_setup`).catch(() => []),
       ]);
+      const pay = (bill.find((b: any) => b.billingSetup?.status === "APPROVED") ?? bill[0])?.billingSetup?.paymentsAccountInfo;
       const spend = cost.reduce((a, x) => a + Number(x.metrics?.costMicros ?? 0), 0) / 1e6;
       const currency = cur[0]?.customer?.currencyCode ?? null;
       const domains = [...new Set(ads.flatMap((x) => (x.adGroupAd?.ad?.finalUrls ?? []) as string[]).map(domainOf).filter(Boolean))].slice(0, 20);
-      await pool.query(`UPDATE ad_account_status SET spend90 = $3, currency = COALESCE($4, currency), domains = $5, facts_at = NOW(), facts_error = NULL WHERE workspace_id = $1 AND platform = 'google_ads' AND account_id = $2`,
-        [workspaceId, r.account_id, Math.round(spend), currency, JSON.stringify(domains)]);
+      await pool.query(`UPDATE ad_account_status SET spend90 = $3, currency = COALESCE($4, currency), domains = $5, pay_profile_id = $6, pay_profile_name = $7, pay_checked = TRUE, facts_at = NOW(), facts_error = NULL WHERE workspace_id = $1 AND platform = 'google_ads' AND account_id = $2`,
+        [workspaceId, r.account_id, Math.round(spend), currency, JSON.stringify(domains), pay?.paymentsProfileId ?? null, pay?.paymentsProfileName ?? null]);
       n++;
     } catch (e) {
       // Not readable now: try again next week (keeps calls low); the list says "not read".
-      await pool.query(`UPDATE ad_account_status SET facts_at = NOW(), facts_error = $3 WHERE workspace_id = $1 AND platform = 'google_ads' AND account_id = $2`, [workspaceId, r.account_id, (e as Error).message.slice(0, 300)]);
+      await pool.query(`UPDATE ad_account_status SET facts_at = NOW(), pay_checked = TRUE, facts_error = $3 WHERE workspace_id = $1 AND platform = 'google_ads' AND account_id = $2`, [workspaceId, r.account_id, (e as Error).message.slice(0, 300)]);
       logger.warn({ id: r.account_id, err: (e as Error).message.slice(0, 200) }, "appeal facts: account not readable");
     }
   }
@@ -142,7 +193,7 @@ export async function refreshSuspendedFacts(workspaceId: string, limit = FACTS_P
 // ───────────── proof collection (one account, on click) ─────────────
 interface Evidence { id: string; kind: string; source: string; url?: string; text: string }
 
-async function collectEvidence(workspaceId: string, accountId: string, managerId: string | null): Promise<{ evidence: Evidence[]; problems: string[] }> {
+async function collectEvidence(workspaceId: string, accountId: string, managerId: string | null, chosen: "auto" | "agency" | "client" = "auto"): Promise<{ evidence: Evidence[]; problems: string[]; owner: Owner }> {
   const q = await googleCtx(workspaceId);
   const ev: Evidence[] = []; const problems: string[] = [];
   const add = (e: Omit<Evidence, "id">) => { ev.push({ id: `E${ev.length + 1}`, ...e, text: e.text.slice(0, 600) }); };
@@ -154,9 +205,37 @@ async function collectEvidence(workspaceId: string, accountId: string, managerId
     safe("change history", () => q(accountId, managerId, `SELECT change_event.change_date_time, change_event.change_resource_type, change_event.user_email, change_event.client_type, change_event.resource_change_operation FROM change_event WHERE change_event.change_date_time >= '${day(new Date(Date.now() - 29 * 86400_000))}' AND change_event.change_date_time <= '${day(new Date(Date.now() + 86400_000))}' ORDER BY change_event.change_date_time DESC LIMIT 200`)),
     safe("account", () => q(accountId, managerId, `SELECT customer.descriptive_name, customer.currency_code, customer.time_zone, customer.status FROM customer`)),
   ]);
+  const [bill, users, mgrs, kws] = await Promise.all([
+    safe("billing", () => q(accountId, managerId, `SELECT billing_setup.status, billing_setup.start_date_time, billing_setup.payments_account_info.payments_account_name, billing_setup.payments_account_info.payments_profile_id, billing_setup.payments_account_info.payments_profile_name FROM billing_setup`)),
+    safe("users", () => q(accountId, managerId, `SELECT customer_user_access.email_address, customer_user_access.access_role, customer_user_access.inviter_user_email_address, customer_user_access.access_creation_date_time FROM customer_user_access`)),
+    safe("manager links", () => q(accountId, managerId, `SELECT customer_manager_link.manager_customer, customer_manager_link.status FROM customer_manager_link`)),
+    safe("keywords", () => q(accountId, managerId, `SELECT campaign.name, ad_group_criterion.keyword.text, ad_group_criterion.approval_status, ad_group_criterion.policy_summary.policy_topic_entries FROM ad_group_criterion WHERE ad_group_criterion.type = 'KEYWORD' AND ad_group_criterion.approval_status IN ('DISAPPROVED', 'APPROVED_LIMITED') LIMIT 50`)),
+  ]);
   const c = cust[0]?.customer;
   if (c) add({ kind: "account", source: `Account ${accountId}`, text: `Name "${c.descriptiveName ?? ""}", currency ${c.currencyCode ?? "?"}, time zone ${c.timeZone ?? "?"}, status ${c.status}` });
   else add({ kind: "account", source: `Account ${accountId}`, text: `Google does not let the panel read this account: ${problems.find((p) => p.startsWith("account"))?.replace(/^account: /, "") ?? "no answer"}. Status in the MCC list: suspended.` });
+
+  // Who pays = whose name the account runs under (Google checks the appeal + documents against this name).
+  const pay = (bill.find((b) => b.billingSetup?.status === "APPROVED") ?? bill[0])?.billingSetup;
+  const company = await getCompany(workspaceId);
+  const owner = decideOwner(pay?.paymentsAccountInfo?.paymentsProfileName ?? null, company, chosen);
+  if (bill.length) add({ kind: "billing", source: `Billing of account ${accountId}`, text: bill.slice(0, 3).map((b) => { const i = b.billingSetup.paymentsAccountInfo ?? {}; return `Billing setup ${String(b.billingSetup.status).toLowerCase()} since ${String(b.billingSetup.startDateTime ?? "?").slice(0, 10)}: payments profile "${i.paymentsProfileName ?? "?"}" (profile ${i.paymentsProfileId ?? "?"}), payments account "${i.paymentsAccountName ?? "?"}"`; }).join("; ") + ". Unpaid balances and card details are not shown to software: check Billing → Summary." });
+  else if (!problems.some((p) => p.startsWith("billing"))) add({ kind: "billing", source: `Billing of account ${accountId}`, text: "No billing setup on the account." });
+  add({ kind: "owner", source: "Whose name the account runs under", text: `${owner.why}. Appeal written for: ${owner.runsUnder === "agency" ? `our company${company.legalName ? ` (${company.legalName})` : ""}` : owner.runsUnder === "client" ? `the client (${owner.payName})` : "not decided"}${owner.warning ? `. WARNING: ${owner.warning}` : ""}` });
+  if (owner.runsUnder === "agency" && company.legalName) add({ kind: "company", source: "Our company details (Appeals → Our company details)", url: company.website || undefined, text: [`Legal name ${company.legalName}`, company.gst && `GST ${company.gst}`, company.address && `Address ${company.address}`, company.phone && `Phone ${company.phone}`, company.email && `Email ${company.email}`, company.website && `Website ${company.website}`].filter(Boolean).join(". ") });
+  if (users.length) add({ kind: "users", source: `Users with access to account ${accountId} (${users.length})`, text: users.slice(0, 15).map((u) => { const a = u.customerUserAccess; return `${a.emailAddress ?? "?"} (${String(a.accessRole ?? "").toLowerCase()}, added ${String(a.accessCreationDateTime ?? "?").slice(0, 10)}${a.inviterUserEmailAddress ? ` by ${a.inviterUserEmailAddress}` : ""})`; }).join("; ") });
+  if (mgrs.length) add({ kind: "managers", source: "Manager accounts linked to this account", text: mgrs.map((m) => `${String(m.customerManagerLink.managerCustomer ?? "").replace("customers/", "")} (${String(m.customerManagerLink.status ?? "").toLowerCase()})`).join(", ") });
+  for (const k of kws.slice(0, 10)) {
+    const c = k.adGroupCriterion;
+    add({ kind: "keyword_policy", source: `Keyword "${c.keyword?.text ?? ""}" in campaign "${k.campaign?.name ?? ""}"`, text: `Google: ${String(c.approvalStatus).toLowerCase().replace(/_/g, " ")} — ${(c.policySummary?.policyTopicEntries ?? []).map((t: any) => t.topic).join(", ") || "no topic given"}` });
+  }
+  const payId = pay?.paymentsAccountInfo?.paymentsProfileId;
+  if (payId) {
+    const { rows: same } = await pool.query<{ account_id: string; changed_at: Date; since_first_check: boolean }>(
+      `SELECT account_id, changed_at, since_first_check FROM ad_account_status WHERE workspace_id = $1 AND status = 'SUSPENDED' AND account_id <> $2 AND pay_profile_id = $3`, [workspaceId, accountId, payId]);
+    const { rows: checked } = await pool.query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM ad_account_status WHERE workspace_id = $1 AND status = 'SUSPENDED' AND pay_checked`, [workspaceId]);
+    add({ kind: "related_payment", source: `Other suspended accounts with the same payments profile ${payId}`, text: same.length ? `${same.length}: ${same.slice(0, 10).map((r) => `${r.account_id}${r.since_first_check ? " (suspended before checks began)" : ` (suspended ${day(r.changed_at)})`}`).join(", ")}` : `None (payments profile read for ${checked[0]?.n ?? 0} suspended accounts so far; the rest are read a few per hour)` });
+  }
 
   // Ads: policy problems first (each its own proof), then a sample of ad texts (max 12) so the AI sees the claims.
   const urls = new Set<string>();
@@ -217,7 +296,7 @@ async function collectEvidence(workspaceId: string, accountId: string, managerId
       `SELECT account_id, name, changed_at, since_first_check FROM ad_account_status WHERE workspace_id = $1 AND status = 'SUSPENDED' AND account_id <> $2 AND domains ?| $3::text[]`, [workspaceId, accountId, doms]);
     add({ kind: "related", source: "Other suspended accounts with the same website", text: rows.length ? `${rows.length}: ${rows.slice(0, 10).map((r) => `${r.account_id}${r.since_first_check ? " (suspended before checks began)" : ` (suspended ${day(r.changed_at)})`}`).join(", ")}` : "None found (websites of all suspended accounts are read a few per hour; the list may still be filling)." });
   }
-  return { evidence: ev, problems };
+  return { evidence: ev, problems, owner };
 }
 
 // ───────────── AI report ─────────────
@@ -227,21 +306,30 @@ const ReportSchema = z.object({
   findings: z.array(z.object({ text: z.string().min(5).max(400), severity: z.enum(["high", "medium", "low"]), evidence: z.array(z.string()).min(1) })).max(15),
   fixes: z.array(z.object({ text: z.string().min(5).max(400), evidence: z.array(z.string()).default([]) })).max(12),
   documents: z.array(z.string().min(3).max(200)).max(10),
+  // Every point of Google's reason and of what the team said, checked against the account (proof).
+  tally: z.array(z.object({ claim: z.string().min(3).max(300), from: z.enum(["google", "team"]), verdict: z.enum(["matches", "contradicts", "not_shown"]), evidence: z.array(z.string()).default([]), note: z.string().max(400).default("") })).min(1).max(20),
   draft: z.string().min(150).max(2000),
 });
 type Report = z.infer<typeof ReportSchema>;
 
 /** Code checks: every proof id exists, the draft names no URL, phone or ID that is not in the proof. */
-function checkReport(r: Report, ev: Evidence[]): { report: Report; errors: string[]; dropped: number } {
+function checkReport(r: Report, ev: Evidence[], teamClaims: boolean): { report: Report; errors: string[]; dropped: number } {
   const ids = new Set(ev.map((e) => e.id));
   const all = ev.map((e) => `${e.source} ${e.url ?? ""} ${e.text}`).join(" ").toLowerCase();
   const allDigits = all.replace(/[\s\-\/]/g, "");
   const findings = r.findings.map((f) => ({ ...f, evidence: f.evidence.filter((x) => ids.has(x)) })).filter((f) => f.evidence.length);
   const dropped = r.findings.length - findings.length;
   const errors: string[] = [];
+  const tally = r.tally.map((t) => {
+    const evidence = t.evidence.filter((x) => ids.has(x));
+    if ((t.verdict === "matches" || t.verdict === "contradicts") && !evidence.length) return { ...t, evidence, verdict: "not_shown" as const, note: `${t.note ? `${t.note} ` : ""}(no proof given, so not counted as shown)`.trim() };
+    return { ...t, evidence };
+  });
+  if (!tally.some((t) => t.from === "google")) errors.push("tally: check Google's reason against the account too (from: \"google\")");
+  if (teamClaims && !tally.some((t) => t.from === "team")) errors.push("tally: check each point the team said (from: \"team\") against the account");
   for (const u of r.draft.match(/https?:\/\/[^\s)]+|www\.[^\s)]+/gi) ?? []) if (!all.includes(domainOf(u.startsWith("http") ? u : `https://${u}`))) errors.push(`draft: the link ${u} is not in the proof; remove it`);
   for (const n of r.draft.match(/\d[\d\s\-\/]{5,}\d/g) ?? []) if (!allDigits.includes(n.replace(/[\s\-\/]/g, "").toLowerCase())) errors.push(`draft: the number "${n}" is not in the proof; remove it or use a placeholder like [RERA number]`);
-  return { report: { ...r, findings, likelyCause: { ...r.likelyCause, evidence: r.likelyCause.evidence.filter((x) => ids.has(x)) }, fixes: r.fixes.map((f) => ({ ...f, evidence: f.evidence.filter((x) => ids.has(x)) })) }, errors, dropped };
+  return { report: { ...r, tally, findings, likelyCause: { ...r.likelyCause, evidence: r.likelyCause.evidence.filter((x) => ids.has(x)) }, fixes: r.fixes.map((f) => ({ ...f, evidence: f.evidence.filter((x) => ids.has(x)) })) }, errors, dropped };
 }
 
 const SYSTEM = `You are a Google Ads policy expert helping an Indian real-estate digital agency (channel partner for builders) prepare an appeal for a suspended Google Ads account.
@@ -252,8 +340,11 @@ Rules:
 - Fixes: concrete, small steps the team can do before appealing (page text, ad text, account users, billing).
 - documents: only those that fit this reason.
 - FIXES MADE lists what the panel already changed on the landing pages (real changes, checked): the draft may say these were done. Do not list them again under fixes.
+- tally: check the claims, do not trust them. Split Google's reason (from "google") and what the team said (from "team") into single points and check each against the PROOF: "matches" (proof shows it, list the ids), "contradicts" (proof shows the opposite, list the ids and say what the account really shows), "not_shown" (the account cannot show it, e.g. documents, authorisation, unpaid balance: say what the team must check or attach). The team can be wrong or hopeful: believe the account, not the words.
+- draft: never state a "contradicts" point; state a "not_shown" point only as something the team will prove with a document, or leave it out. Do not claim that ads or pages follow the policy when the proof shows a disapproval or a missing item that is not fixed.
+- OWNER says whose name the account runs under (Google checks the appeal and the documents against the payments profile name). Agency: write as our company, use its details from the "company" proof, say we run the ads as the builder's authorised channel partner, documents in our company's name. Client: write in the client's name as shown in the payments profile (we manage the account for them through our manager account, with their permission), documents in exactly that name (the client's ID / GST / business proof). Not decided: use [advertiser name] placeholders and put "decide whose name the account runs under" first in fixes.
 - draft: the appeal text for Google's form, in simple professional English, 120-250 words, first person plural ("we"), polite, honest, no promises Google will not believe, no blame. Write it as if the fixes listed are done (the team sends it only after doing them). Use placeholders in square brackets for facts not in the proof (e.g. [RERA number], [builder name]).
-Reply with ONE JSON object: {"summary": string, "likelyCause": {"text": string, "confidence": "likely"|"possible"|"unclear", "evidence": [ids]}, "findings": [{"text": string, "severity": "high"|"medium"|"low", "evidence": [ids]}], "fixes": [{"text": string, "evidence": [ids]}], "documents": [string], "draft": string}`;
+Reply with ONE JSON object: {"summary": string, "likelyCause": {"text": string, "confidence": "likely"|"possible"|"unclear", "evidence": [ids]}, "findings": [{"text": string, "severity": "high"|"medium"|"low", "evidence": [ids]}], "fixes": [{"text": string, "evidence": [ids]}], "documents": [string], "tally": [{"claim": string, "from": "google"|"team", "verdict": "matches"|"contradicts"|"not_shown", "evidence": [ids], "note": string}], "draft": string}`;
 
 async function askAi(people: { actorId: string; email: string }[], workspaceId: string, prompt: string): Promise<{ text: string; via: string }> {
   const cc = await claudeOnce(people, SYSTEM, prompt).catch(() => null);
@@ -266,13 +357,18 @@ async function writeReport(appealId: number, workspaceId: string, people: { acto
   const { rows } = await pool.query(`SELECT a.*, s.manager_id AS mgr FROM account_appeals a LEFT JOIN ad_account_status s ON s.workspace_id = a.workspace_id AND s.platform = a.platform AND s.account_id = a.account_id WHERE a.id = $1`, [appealId]);
   const a = rows[0]; if (!a) return;
   try {
-    const { evidence, problems } = await collectEvidence(workspaceId, a.account_id, a.mgr ?? a.manager_id);
-    await pool.query(`UPDATE account_appeals SET evidence = $2, updated_at = NOW() WHERE id = $1`, [appealId, JSON.stringify({ items: evidence, problems })]);
+    const chosen = (["agency", "client"].includes(a.runs_under) ? a.runs_under : "auto") as "auto" | "agency" | "client";
+    const { evidence, problems, owner } = await collectEvidence(workspaceId, a.account_id, a.mgr ?? a.manager_id, chosen);
+    await pool.query(`UPDATE account_appeals SET evidence = $2, owner = $3, updated_at = NOW() WHERE id = $1`, [appealId, JSON.stringify({ items: evidence, problems }), JSON.stringify(owner)]);
+    const company = owner.runsUnder === "agency" ? await getCompany(workspaceId) : null;
+    const claims = String(a.claims ?? "").trim();
     const reason = REASONS[a.reason_type] ?? REASONS.other;
     let prompt = `Suspension reason (copied from Google's notice): """${String(a.reason_text).slice(0, 1500)}"""
 Google policy: ${reason.label}. Checklist for this policy:\n- ${reason.check.join("\n- ")}
 Documents usually asked for this policy:\n- ${reason.documents.join("\n- ")}
 Account: ${a.account_id}${a.name ? ` (${a.name})` : ""}.
+OWNER: ${owner.runsUnder === "agency" ? `our company${company?.legalName ? ` "${company.legalName}"` : " (details not filled in: use [company name] placeholders)"}${company?.documents ? `. Documents our company has: ${company.documents}` : ""}` : owner.runsUnder === "client" ? `the client, payments profile "${owner.payName}"` : "not decided"}. ${owner.why}.${owner.warning ? ` WARNING: ${owner.warning}` : ""}
+WHAT THE TEAM SAYS (check it, do not trust it): ${claims ? `"""${claims.slice(0, 2000)}"""` : "nothing added"}
 PROOF:\n${evidence.map((e) => `${e.id} [${e.kind}] ${e.source}${e.url ? ` <${e.url}>` : ""}: ${e.text}`).join("\n")}
 ${problems.length ? `Not readable: ${problems.join("; ")}` : ""}${a.fix?.state === "done" && a.fix.done?.length ? `
 FIXES MADE on the landing pages by the panel (done and checked):\n- ${a.fix.done.join("\n- ")}${a.fix.human?.length ? `\nStill to do by a person (not done yet):\n- ${a.fix.human.join("\n- ")}` : ""}` : ""}`;
@@ -282,7 +378,7 @@ FIXES MADE on the landing pages by the panel (done and checked):\n- ${a.fix.done
       let parsed: Report | null = null;
       try { const p = ReportSchema.safeParse(extractJson(text)); if (p.success) parsed = p.data; else last = p.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`); } catch (e) { last = [`not JSON: ${(e as Error).message}`]; }
       if (parsed) {
-        const c = checkReport(parsed, evidence);
+        const c = checkReport(parsed, evidence, !!claims);
         if (!c.errors.length) {
           await pool.query(`UPDATE account_appeals SET status = 'ready', report = $2, draft = $3, error = NULL, prepared_at = NOW(), updated_at = NOW() WHERE id = $1`,
             [appealId, JSON.stringify({ ...c.report, droppedFindings: c.dropped, via }), c.report.draft]);
@@ -309,6 +405,19 @@ export async function rewriteReport(appealId: number) {
   await writeReport(appealId, a.workspace_id, people).finally(() => running.delete(appealId));
 }
 
+/** Prepare the report again with a new choice of whose name the account runs under and / or new points from the team. */
+export async function redoAppeal(workspaceId: string, actor: { actorId: string; email: string }, appealId: number, x: { claims?: string; runsUnder?: string }): Promise<{ error?: string }> {
+  const { rows } = await pool.query(`SELECT account_id, status FROM account_appeals WHERE id = $1 AND workspace_id = $2`, [appealId, workspaceId]);
+  if (!rows[0]) return { error: "Appeal not found." };
+  if (!(await canSee(actor.actorId, rows[0].account_id))) return { error: "You do not have access to this account." };
+  if (!["ready", "failed"].includes(rows[0].status)) return { error: `It can be prepared again only before it is sent (now: ${rows[0].status}).` };
+  if (running.has(appealId)) return { error: "It is being prepared right now." };
+  const runsUnder = ["agency", "client"].includes(String(x.runsUnder)) ? String(x.runsUnder) : "auto";
+  await pool.query(`UPDATE account_appeals SET claims = $2, runs_under = $3, updated_at = NOW() WHERE id = $1`, [appealId, String(x.claims ?? "").trim().slice(0, 3000) || null, runsUnder]);
+  void rewriteReport(appealId);
+  return {};
+}
+
 /** Google (help page): too many appeals for the same suspension may not be processed for 7 days → one appeal at a time,
  *  and a new one only 7 days after the last one was sent. */
 const RESEND_DAYS = 7;
@@ -327,7 +436,7 @@ async function canSee(actorId: string, accountId: string) {
   return access.full || (platformAllowed(access, "google_ads") && accountAllowed(access, "google_ads", accountId));
 }
 
-export async function startAppeal(workspaceId: string, actor: { actorId: string; email: string }, accountId: string, reasonText: string): Promise<{ id?: number; error?: string }> {
+export async function startAppeal(workspaceId: string, actor: { actorId: string; email: string }, accountId: string, reasonText: string, extra: { claims?: string; runsUnder?: string } = {}): Promise<{ id?: number; error?: string }> {
   const id = String(accountId).replace(/\D/g, "");
   if (!(await canSee(actor.actorId, id))) return { error: "You do not have access to this account." };
   const text = String(reasonText ?? "").trim();
@@ -341,8 +450,9 @@ export async function startAppeal(workspaceId: string, actor: { actorId: string;
   if (lock.waitingId) return { error: `An appeal for this account was sent on ${dayText(lock.lastSentAt!)} and is waiting for Google's answer. One appeal at a time: wait for the answer (or mark it "Google rejected it" first).` };
   const { rows: busy } = await pool.query(`SELECT COUNT(*)::int AS n FROM account_appeals WHERE workspace_id = $1 AND status = 'preparing'`, [workspaceId]);
   if ((busy[0]?.n ?? 0) >= 3) return { error: "3 reports are being prepared already. Try again in a minute." };
-  const { rows } = await pool.query<{ id: number }>(`INSERT INTO account_appeals (workspace_id, account_id, name, manager_id, reason_text, reason_type, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-    [workspaceId, id, s[0].name, s[0].manager_id, text.slice(0, 4000), reasonOf(text), actor.email]);
+  const runsUnder = ["agency", "client"].includes(String(extra.runsUnder)) ? String(extra.runsUnder) : "auto";
+  const { rows } = await pool.query<{ id: number }>(`INSERT INTO account_appeals (workspace_id, account_id, name, manager_id, reason_text, reason_type, created_by, claims, runs_under) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+    [workspaceId, id, s[0].name, s[0].manager_id, text.slice(0, 4000), reasonOf(text), actor.email, String(extra.claims ?? "").trim().slice(0, 3000) || null, runsUnder]);
   const appealId = rows[0].id;
   const { rows: owner } = await pool.query<{ email: string }>(`SELECT email FROM users WHERE id = $1`, [workspaceId]);
   const people = [actor, ...(owner[0] && actor.actorId !== workspaceId ? [{ actorId: workspaceId, email: owner[0].email }] : [])];
@@ -438,6 +548,7 @@ export async function appealDetail(workspaceId: string, actorId: string, appealI
   const reason = REASONS[a.reason_type] ?? REASONS.other;
   const lock = await sendLock(workspaceId, a.account_id);
   return {
+    claims: a.claims ?? null, runsUnder: a.runs_under ?? "auto", owner: a.owner ?? null,
     fix: a.fix ?? null, nextSendAt: lock.nextSendAt?.toISOString() ?? null, lastSentAt: lock.lastSentAt?.toISOString() ?? null,
     id: a.id, accountId: a.account_id, name: a.name, status: a.status, reasonText: a.reason_text, reasonType: a.reason_type, reasonLabel: reason.label,
     help: reason.help, overview: OVERVIEW, checklist: reason.check, rules: APPEAL_RULES,

@@ -1,4 +1,5 @@
 import { pool } from "@workspace/db";
+import { googleAdsFetch } from "../lib/googleGate.js";
 import { logger } from "../lib/logger.js";
 import { getFreshGoogleAccessToken } from "../lib/googleToken.js";
 import { accessOf, accountAllowed, platformAllowed } from "../lib/access.js";
@@ -96,7 +97,7 @@ export async function checkWorkspace(workspaceId: string, manual = false): Promi
       const query = t.isManager
         ? "SELECT customer_client.id, customer_client.descriptive_name, customer_client.status, customer_client.manager FROM customer_client WHERE customer_client.level <= 10"
         : "SELECT customer.id, customer.descriptive_name, customer.status FROM customer";
-      const r = await fetch(`${API}/customers/${t.id}/googleAds:search`, { method: "POST", headers: H(t.id), body: JSON.stringify({ query }) }).then((x) => x.json()).catch(() => null) as any;
+      const r = await googleAdsFetch(`${API}/customers/${t.id}/googleAds:search`, { method: "POST", headers: H(t.id), body: JSON.stringify({ query }) }).then((x) => x.json()).catch(() => null) as any;
       if (!r || r.error) { logger.warn({ id: t.id, err: JSON.stringify(r?.error ?? "no answer").slice(0, 200) }, "account status: manager not readable"); continue; }
       readOk.add(t.id);
       for (const x of r.results ?? []) {

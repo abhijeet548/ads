@@ -11,6 +11,7 @@
  * Access: a Google Cloud service-account key file on the server (KEY_FILE, chmod 600), never in chat or git.
  */
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { googleAdsFetch } from "../lib/googleGate.js";
 import { dirname } from "node:path";
 import { GoogleAuth } from "google-auth-library";
 import { pool } from "@workspace/db";
@@ -264,7 +265,7 @@ export async function adsCtx(ws: string) {
   return async (cid: string, login: string | null, query: string): Promise<any[]> => {
     if (Date.now() - tokAt > 30 * 60_000) await refresh(false);
     for (let attempt = 0; ; attempt++) {
-      const r = await fetch(`${ADS_API}/customers/${cid}/googleAds:search`, { method: "POST",
+      const r = await googleAdsFetch(`${ADS_API}/customers/${cid}/googleAds:search`, { method: "POST",
         headers: { Authorization: `Bearer ${tok}`, "developer-token": process.env.GOOGLE_ADS_DEVELOPER_TOKEN ?? "", "Content-Type": "application/json", ...(login ? { "login-customer-id": login } : {}) },
         body: JSON.stringify({ query }) });
       const j: any = await r.json().catch(() => ({}));

@@ -866,6 +866,21 @@ router.put("/build-mode", async (req, res) => {
   res.json(v);
 });
 
+// ─────────────── Google Ads connection: speed limit (lib/googleGate.ts) ───────────────
+
+router.get("/google-rate", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  const { getGoogleRate, googleGateStatus } = await import("../lib/googleGate.js");
+  res.json({ ...(await getGoogleRate()), canEdit: await isAdminUser(user.actorId), status: googleGateStatus() });
+});
+
+router.put("/google-rate", async (req, res) => {
+  const user = await userOr401(req, res); if (!user) return;
+  if (!(await isAdminUser(user.actorId))) { res.status(403).json({ error: "Only an admin can change the Google Ads speed limit" }); return; }
+  const { setGoogleRate } = await import("../lib/googleGate.js");
+  res.json(await setGoogleRate(req.body ?? {}));
+});
+
 // ─────────────── AI keys (LLM pool) ───────────────
 
 router.get("/llm-keys", async (req, res) => {

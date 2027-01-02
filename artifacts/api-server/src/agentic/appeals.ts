@@ -8,6 +8,7 @@
  * Priority list: spend in the last 90 days + the websites of every suspended account, read a few per hourly check.
  */
 import { z } from "zod";
+import { googleAdsFetch } from "../lib/googleGate.js";
 import { domainToUnicode } from "node:url";
 import { pool } from "@workspace/db";
 import { logger } from "../lib/logger.js";
@@ -96,7 +97,7 @@ async function googleCtx(workspaceId: string) {
   const tok = await getFreshGoogleAccessToken(rows[0]);
   if (!tok) throw new Error("The Google login needs a reconnect (Ad accounts page).");
   return async (cid: string, login: string | null, query: string): Promise<any[]> => {
-    const r = await fetch(`${API}/customers/${cid}/googleAds:search`, { method: "POST",
+    const r = await googleAdsFetch(`${API}/customers/${cid}/googleAds:search`, { method: "POST",
       headers: { Authorization: `Bearer ${tok}`, "developer-token": process.env.GOOGLE_ADS_DEVELOPER_TOKEN ?? "", "Content-Type": "application/json", ...(login ? { "login-customer-id": login } : {}) },
       body: JSON.stringify({ query }) });
     const j: any = await r.json().catch(() => ({}));

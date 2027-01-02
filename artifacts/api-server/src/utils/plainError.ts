@@ -84,9 +84,12 @@ const RULES: Rule[] = [
     action: "Nothing to do; the panel shows your own data instead." },
 
   // ── Limits / outages / network ──
+  { test: /Retry in\s+\d{3,}\d\s*seconds|Retry in\s+([3-9]\d\d)\s*seconds/i,
+    plain: "Google Ads says the panel's API connection has used its limit for today.",
+    action: "Google opens it again the next day (Pacific time). The panel already sends calls slowly (Campaigns → Settings → Google Ads connection). For more each day, ask Google for Standard access for the developer token." },
   { test: /rate limit|RESOURCE_EXHAUSTED|QUOTA|too many (calls|requests)|\(#(4|17|80004)\)|status\s*\(?429/i,
     plain: "The ad platform is limiting how fast we can send requests.",
-    action: "Wait a minute and try again. The Factory retries automatically." },
+    action: "The panel already waited and tried again a few times. Wait a minute and try again; if it keeps happening, lower the speed in Campaigns → Settings → Google Ads connection." },
   { test: /Service Unavailable|temporarily unavailable|INTERNAL_ERROR|status\s*\(?5\d\d|\b50[234]\b|DEADLINE_EXCEEDED/i,
     plain: "The ad platform had a temporary problem on its side.",
     action: "Try again in a few minutes." },

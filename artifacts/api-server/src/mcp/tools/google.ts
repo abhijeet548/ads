@@ -1,4 +1,5 @@
 import { platformEnabled, platformOffMessage } from "../../lib/platformKeys.js";
+import { googleAdsFetch } from "../../lib/googleGate.js";
 import { getFreshGoogleAccessToken } from "../../lib/googleToken.js";
 import { withRetry, formatApiError, isRejectedBeforeWrite, isGoogleAdsRead } from "../../utils/retry.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -149,7 +150,7 @@ async function callGoogleApi(
     if (loginCustomerId) {
       headers["login-customer-id"] = loginCustomerId;
     }
-    const res = await fetch(`https://googleads.googleapis.com/${GOOGLE_ADS_API_VERSION}/${path}`, {
+    const res = await googleAdsFetch(`https://googleads.googleapis.com/${GOOGLE_ADS_API_VERSION}/${path}`, {
       method,
       headers,
       body: body ? JSON.stringify(body) : undefined,
@@ -193,7 +194,8 @@ async function callGoogleApi(
       throw new Error(`Google Ads API error ${res.status}: ${detail}`);
     }
     return res.json() as Promise<unknown>;
-  }, { maxAttempts: 3, initialDelayMs: 1000, ...(isGoogleAdsRead(method, path) ? {} : { retryOn: isRejectedBeforeWrite }) });
+    // 429s were already waited out and retried by the gate (lib/googleGate.ts); here only network blips on reads.
+  }, { maxAttempts: 3, initialDelayMs: 1000, retryOn: (e: Error) => isGoogleAdsRead(method, path) && !/\b429\b/.test(e.message) && /503|timeout|network|econnreset|enotfound|fetch failed/i.test(e.message) });
 }
 
 /** 11-character YouTube video ID from a watch / youtu.be / shorts / embed URL, or the ID itself. */

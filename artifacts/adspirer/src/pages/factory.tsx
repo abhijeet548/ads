@@ -17,7 +17,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
 import { Link, useSearch } from "wouter";
-import { Bot, CheckCircle2, XCircle, RotateCcw, Upload, KeyRound, BookOpen, Rocket, ListChecks, Factory, MessageSquare, FileText, Library, Megaphone, Download, Settings2, Sparkles, Loader2 } from "lucide-react";
+import { Bot, CheckCircle2, XCircle, RotateCcw, Upload, KeyRound, BookOpen, Rocket, ListChecks, Factory, MessageSquare, FileText, Library, Megaphone, Download, Settings2, Sparkles, Loader2, Gauge } from "lucide-react";
 import { useSuspendedAccounts } from "@/components/factory-plain";
 import { TeamSettings } from "@/components/team-settings";
 import { BuildProgress, CHANGE, PLATFORM_NAME, CampaignRow, PlainProposal, PlainSpec, PlainTimeline, StatusPill, SummaryCards, accountLabel, campaignTitle, groupOf, plainStatus, typeName, useAccountMap, useCampaignFilters, type Group, type PlainAccount, type PlainRun } from "@/components/factory-plain";
@@ -312,6 +312,7 @@ function FactorySettings({ onOpen, aiCost }: { onOpen: (id: string) => void; aiC
         <TabsTrigger value="knowledge"><Library className="mr-1 h-4 w-4" />Knowledge</TabsTrigger>
         <TabsTrigger value="playbooks"><BookOpen className="mr-1 h-4 w-4" />Playbooks</TabsTrigger>
         <TabsTrigger value="keys"><KeyRound className="mr-1 h-4 w-4" />AI keys</TabsTrigger>
+        <TabsTrigger value="google"><Gauge className="mr-1 h-4 w-4" />Google Ads connection</TabsTrigger>
       </TabsList>
       <p className="mt-2 text-xs text-muted-foreground">For admins and trainers.{aiCost > 0 && <> AI usage so far: ${aiCost.toFixed(2)} (billed by the AI provider in US dollars; ad spend is always in your account currency).</>}</p>
       <TabsContent value="team"><TeamSettings /></TabsContent>
@@ -320,6 +321,7 @@ function FactorySettings({ onOpen, aiCost }: { onOpen: (id: string) => void; aiC
       <TabsContent value="knowledge"><Knowledge /></TabsContent>
       <TabsContent value="playbooks"><Playbooks /></TabsContent>
       <TabsContent value="keys"><AiKeys /></TabsContent>
+      <TabsContent value="google"><GoogleRateCard /></TabsContent>
     </Tabs>
   );
 }
@@ -1045,6 +1047,71 @@ function BuildModeCard() {
             For more speed with many people, each member links their own Claude in the chat, or add more API keys here.
           </p>
         </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+// ───────────── Google Ads connection (speed limit, against 429 "Too many requests") ─────────────
+
+type GoogleRateView = {
+  perSecond: number; atOnce: number; perAccount: number; retries: number; cacheSeconds: number; canEdit: boolean;
+  status: { since: string; calls: number; fromCache: number; limited: number; limitedLast24h: number; retriedOk: number; gaveUp: number; waitedMs: number; last429At: string | null; lastGaveUp: string | null; open: number; pausedForSec: number; waitingNow: number };
+};
+
+function GoogleRateCard() {
+  const { toast } = useToast();
+  const qc = useQueryClient();
+  const { data } = useQuery<GoogleRateView>({ queryKey: ["google-rate"], queryFn: () => api("/google-rate"), refetchInterval: 10000 });
+  const save = useMutation({
+    mutationFn: (body: Partial<GoogleRateView>) => api("/google-rate", { method: "PUT", body: JSON.stringify({ perSecond: data?.perSecond, atOnce: data?.atOnce, perAccount: data?.perAccount, retries: data?.retries, cacheSeconds: data?.cacheSeconds, ...body }) }),
+    onSuccess: () => { toast({ title: "Saved" }); qc.invalidateQueries({ queryKey: ["google-rate"] }); },
+    onError: (e: Error) => toast({ title: "Not saved", description: e.message, variant: "destructive" }),
+  });
+  if (!data) return null;
+  const st = data.status;
+  const when = (x: string | null) => (x ? new Date(x).toLocaleString() : "never");
+  const pick = (label: string, key: "perSecond" | "atOnce" | "perAccount" | "retries" | "cacheSeconds", options: number[], help: string) => (
+    <div className="space-y-1">
+      <div className="flex items-center gap-2 text-sm">
+        <span className="font-medium">{label}</span>
+        <Select value={String(data[key])} disabled={!data.canEdit || save.isPending} onValueChange={(v) => save.mutate({ [key]: Number(v) })}>
+          <SelectTrigger className="w-20"><SelectValue /></SelectTrigger>
+          <SelectContent>{[...new Set([...options, data[key]])].sort((a, b) => a - b).map((n) => <SelectItem key={n} value={String(n)}>{n}</SelectItem>)}</SelectContent>
+        </Select>
+      </div>
+      <p className="text-xs text-muted-foreground">{help}</p>
+    </div>
+  );
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Google Ads connection: speed limit</CardTitle>
+        <CardDescription>
+          All team members and all ad accounts share one Google Ads API connection, so Google's limit is shared too. When the panel asks too fast, Google answers
+          "429 Too many requests". Every Google call now waits its turn here; on a 429 the whole panel pauses for the time Google asks and tries again by itself.
+          {data.canEdit ? "" : " Only an admin can change it."}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="grid gap-3 rounded-lg border bg-muted/50 p-3 text-sm md:grid-cols-4">
+          <div><div className="text-muted-foreground">Google calls (since {when(st.since)})</div><div className="text-lg font-semibold">{st.calls}</div><div className="text-xs text-muted-foreground">+ {st.fromCache} answered from a read a moment ago</div></div>
+          <div><div className="text-muted-foreground">429 from Google, last 24 h</div><div className={`text-lg font-semibold ${st.limitedLast24h ? "text-amber-600" : ""}`}>{st.limitedLast24h}</div><div className="text-xs text-muted-foreground">last: {when(st.last429At)}</div></div>
+          <div><div className="text-muted-foreground">Done after waiting / failed</div><div className="text-lg font-semibold">{st.retriedOk} / <span className={st.gaveUp ? "text-red-600" : ""}>{st.gaveUp}</span></div><div className="text-xs text-muted-foreground">{st.lastGaveUp ?? "nothing failed"}</div></div>
+          <div><div className="text-muted-foreground">Right now</div><div className="text-lg font-semibold">{st.open} open, {st.waitingNow} waiting</div><div className="text-xs text-muted-foreground">{st.pausedForSec ? `paused ${st.pausedForSec} s (Google asked)` : "not paused"}</div></div>
+        </div>
+        <div className="grid gap-4 md:grid-cols-2">
+          {pick("New calls a second", "perSecond", [1, 2, 3, 5, 8, 10, 15, 20], "For the whole panel. Lower it if the 429 count above keeps growing.")}
+          {pick("Calls open at once", "atOnce", [1, 2, 3, 4, 6, 8, 10], "For the whole panel.")}
+          {pick("At once on one ad account", "perAccount", [1, 2, 3, 4], "Google also limits each ad account on its own.")}
+          {pick("Tries after a 429", "retries", [0, 2, 3, 5, 8], "Waits 5 s, 10 s, 20 s… (or what Google asks). Google refuses a 429 before doing anything, so a retry never makes a double.")}
+          {pick("Reuse the same read for (seconds)", "cacheSeconds", [0, 15, 30, 60, 120], "The same report asked again within this time is not sent to Google again. Any change in an ad account clears its saved reads, so a check after a change always reads fresh.")}
+        </div>
+        <p className="text-xs text-muted-foreground">
+          If Google asks to wait more than 5 minutes, the connection has used its daily limit: nothing is retried until the next day (Pacific time), and the failed
+          count shows it. Then ask Google for Standard access for the developer token (Google Ads API Center). The panel does not switch between several developer
+          tokens: Google allows one per company.
+        </p>
       </CardContent>
     </Card>
   );
